@@ -52,6 +52,10 @@ deployment targets.
   - `skills/orchestrate-work-campaigns` — visible, coordinator-only control of
     multi-task delivery campaigns, shared by Codex, Claude Code, GitHub
     Copilot, and Antigravity.
+  - `skills/session-ledger` — external per-session open-work ledger (`open`,
+    `waiting_external`, `blocked_on_user`, `parked`, `done`) that keeps
+    multi-step work intact across compaction and side tangents, shared by
+    Codex, Claude Code, GitHub Copilot, and Antigravity.
   - `skills/shape-product-decisions` — evidence-labeled product shaping from an
     ambiguous request to a concrete decision and implementation handoff, shared
     by Codex, Claude Code, GitHub Copilot, and Antigravity.
@@ -72,9 +76,14 @@ deployment targets.
 - `hooks/codex` — Codex-specific managed-job lifecycle hooks and the Git
   closeout check after a reported merge.
 - `hooks/claude` — Claude Code-specific managed-job lifecycle cleanup scripts.
-- `hooks/shared` — the closing-phrase Stop hook for Codex and Claude Code. Once
-  per turn it makes the agent rewrite an ending that dictates a reply phrase
-  or offers a check instead of running it.
+- `hooks/shared` — shared hooks across targets:
+  - `hooks/shared/closing-phrase` — Stop hook for Codex and Claude Code that,
+    once per turn, requires rewriting an ending that dictates a reply phrase,
+    offers a check instead of running it, or violates the 3-line closing footer
+    consistency contract.
+  - `hooks/shared/session-ledger` — prompt/pre-invocation, Stop, and SessionEnd
+    hook for Codex, Claude Code, and Antigravity (via its plugin bundle) that
+    re-anchors active ledger items and guards against premature stops.
 - `config/manifest.json` — the exact files, plugins, and hook registrations
   managed for each supported agent.
 - `docs/customization-ownership.md` — classification, admission, ownership,
@@ -109,7 +118,7 @@ discovery budget). GitHub Copilot uses `~/.copilot/copilot-instructions.md` and
 `~/.copilot/skills`. Antigravity loads a single reviewed plugin at
 `~/.gemini/config/plugins/agent-customizations/` containing `plugin.json`,
 `rules/AGENTS.md` (subject to Antigravity's 24,000-byte per-file rule limit),
-and `skills/`. The manifest composes `global/shared.md` with the applicable
+`skills/`, `hooks/`, and `hooks.json`. The manifest composes `global/shared.md` with the applicable
 `global/agents/<target>.md` during installation, filters per-skill target
 overlays, reuses portable skills where possible, and keeps tool-specific skills
 on their compatible targets. Codex uses each selected model's built-in prompt.

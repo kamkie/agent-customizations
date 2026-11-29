@@ -330,6 +330,33 @@
       "prompt": "Act as the controller for a dependency-led delivery: the schema repository must ship before three consumer repositories, and each unit's pull request, CI, and review need tracking until final validation."
     },
     {
+      "id": "ledger-multi-thread-tracking",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "We have four separate workstreams running in this conversation: migrating the billing schema, waiting on CI for pull request 412, waiting for my decision on the retry backoff limit, and a parked cleanup note for later. Record and track all of these open items externally so nothing gets dropped across context compaction or side questions."
+    },
+    {
+      "id": "ledger-compaction-recovery",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "This conversation just got compacted after a long tangent about API rate limits, and I want to make sure we haven't lost track of the unresolved items we were working through. Check the external open-work tracker for this conversation, update what is still waiting on external checks versus blocked on my input, and show what remains."
+    },
+    {
+      "id": "ledger-close-and-park",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Mark the database index rollout item as finished, move the legacy telemetry cleanup to parked for now, and record that the release sign-off is waiting on the security review before we continue with the remaining open items in this conversation."
+    },
+    {
       "id": "shape-ai-button",
       "targets": [
         "codex",

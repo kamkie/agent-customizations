@@ -62,7 +62,8 @@ $declaredPlugins = [Collections.Generic.HashSet[string]]::new([StringComparer]::
 $supportedHookEvents = @(
     'SessionStart', 'SessionEnd', 'SubagentStart', 'SubagentStop',
     'PreToolUse', 'PostToolUse', 'PermissionRequest',
-    'UserPromptSubmit', 'PreCompact', 'PostCompact', 'Stop', 'StopFailure'
+    'UserPromptSubmit', 'PreCompact', 'PostCompact', 'Stop', 'StopFailure',
+    'PreInvocation', 'PostInvocation'
 )
 $codexDiscoveryLimit = 32768
 $codexInstructionBytes = $null
@@ -262,18 +263,39 @@ foreach ($targetName in $targetNames) {
     }
 
     if ($target.PSObject.Properties.Name -contains 'hooks') {
-        if ([string]::IsNullOrWhiteSpace([string]$target.hooks.destination)) {
+        $hooksDestination = [string]$target.hooks.destination
+        if ([string]::IsNullOrWhiteSpace($hooksDestination)) {
             $errors.Add("Target '$targetName' hooks have no destination")
+        } elseif ([IO.Path]::IsPathRooted($hooksDestination) -or $hooksDestination -match '(^|[\\/])\.\.([\\/]|$)') {
+            $errors.Add("Target '$targetName' hooks destination must be a safe relative path: $hooksDestination")
         }
-        if ($target.hooks.PSObject.Properties.Name -contains 'handlerFormat' -and
-            [string]$target.hooks.handlerFormat -notin @('codex', 'claude')) {
-            $errors.Add("Target '$targetName' hooks have unsupported handlerFormat '$($target.hooks.handlerFormat)'")
+        $handlerFormat = if ($target.hooks.PSObject.Properties.Name -contains 'handlerFormat') {
+            [string]$target.hooks.handlerFormat
+        } else {
+            'codex'
         }
+        if ($handlerFormat -notin @('codex', 'claude', 'antigravity')) {
+            $errors.Add("Target '$targetName' hooks have unsupported handlerFormat '$handlerFormat'")
+        }
+        $bundlePrefixForHooks = if ($pluginBundleProperty -and $pluginBundleProperty.Value -and -not [string]::IsNullOrWhiteSpace([string]$pluginBundleProperty.Value.root)) {
+            ([string]$pluginBundleProperty.Value.root).TrimEnd('/', '\').Replace('\', '/') + '/'
+        } else {
+            $null
+        }
+        $hooksDestInBundle = (-not [string]::IsNullOrWhiteSpace($bundlePrefixForHooks)) -and
+            $hooksDestination.Replace('\', '/').StartsWith($bundlePrefixForHooks, [StringComparison]::OrdinalIgnoreCase)
         $hookIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($entry in @($target.hooks.entries)) {
             foreach ($field in @('id', 'event', 'source', 'script', 'timeout')) {
                 if ([string]::IsNullOrWhiteSpace([string]$entry.$field)) {
                     $errors.Add("Target '$targetName' hook entry has no $field")
+                }
+            }
+            if ($handlerFormat -eq 'antigravity') {
+                $hookNameProp = $entry.PSObject.Properties['hookName']
+                $hookNameValue = if ($hookNameProp) { [string]$hookNameProp.Value } else { '' }
+                if ([string]::IsNullOrWhiteSpace($hookNameValue)) {
+                    $errors.Add("Target '$targetName' antigravity hook '$($entry.id)' has no hookName")
                 }
             }
             if (-not [string]::IsNullOrWhiteSpace([string]$entry.id) -and -not $hookIds.Add([string]$entry.id)) {
@@ -290,6 +312,13 @@ foreach ($targetName in $targetNames) {
             }
             if ([string]$entry.event -eq 'SessionEnd' -and [int]$entry.timeout -gt 3) {
                 $errors.Add("Target '$targetName' SessionEnd hook '$($entry.id)' exceeds Codex's three-second limit")
+            }
+            $scriptPathValue = [string]$entry.script
+            if (-not [string]::IsNullOrWhiteSpace($scriptPathValue) -and
+                ([IO.Path]::IsPathRooted($scriptPathValue) -or $scriptPathValue -match '(^|[\\/])\.\.([\\/]|$)')) {
+                $errors.Add("Target '$targetName' hook '$($entry.id)' script must be a safe relative path: $scriptPathValue")
+            } elseif ($hooksDestInBundle -and -not $scriptPathValue.Replace('\', '/').StartsWith($bundlePrefixForHooks, [StringComparison]::OrdinalIgnoreCase)) {
+                $errors.Add("Target '$targetName' bundle hook '$($entry.id)' script must reside inside pluginBundle root '$bundlePrefixForHooks': $scriptPathValue")
             }
             $hookScript = Join-Path $repositoryRoot ([string]$entry.source)
             if (-not (Test-Path -LiteralPath $hookScript -PathType Leaf)) {

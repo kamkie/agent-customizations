@@ -9,7 +9,7 @@ This repository is the reviewed source for the global guidance, skills, plugins,
 - Never import sessions, memories, logs, artifacts, managed-job records, credentials, plugin caches, or machine-generated configuration. Keep examples portable: no usernames, home paths, repository-specific absolute paths, tokens, or session identifiers.
 - Develop on an agent-owned branch or worktree. `install.ps1` activates live configuration and requires deployment authority under [Request authority](#request-authority); it is not validation. Deploy from clean `main` unless explicitly authorized otherwise.
 
-The manifest owns the managed-jobs and closing-phrase hooks for Codex and Claude Code and the Git closeout hooks for Codex, preserving unrelated machine-local entries. GitHub Copilot and Antigravity receive `managed-jobs` without automatic lifecycle hooks (see [hook application](docs/deployment.md#apply-hook-changes) and their target overlays). Other machine-specific hooks stay outside this repository unless given a portable reviewed installer.
+The manifest owns the managed-jobs, closing-phrase, and session-ledger hooks for Codex and Claude Code, the Git closeout hooks for Codex, and the session-ledger plugin hooks inside Antigravity's managed `plugins/agent-customizations/hooks.json` bundle, preserving unrelated machine-local entries. GitHub Copilot receives `managed-jobs` and `session-ledger` without automatic lifecycle hooks, and Antigravity receives `managed-jobs` without automatic lifecycle hooks (see [hook application](docs/deployment.md#apply-hook-changes) and their target overlays). Other machine-specific hooks stay outside this repository unless given a portable reviewed installer.
 
 ## Request authority
 

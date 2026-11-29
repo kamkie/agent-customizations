@@ -115,6 +115,15 @@
     "campaign-dependency-led": {
       "skill": "orchestrate-work-campaigns"
     },
+    "ledger-multi-thread-tracking": {
+      "skill": "session-ledger"
+    },
+    "ledger-compaction-recovery": {
+      "skill": "session-ledger"
+    },
+    "ledger-close-and-park": {
+      "skill": "session-ledger"
+    },
     "shape-ai-button": {
       "skill": "shape-product-decisions"
     },

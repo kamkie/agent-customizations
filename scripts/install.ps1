@@ -117,11 +117,14 @@ foreach ($targetName in $selectedTargets) {
             $directoryItems = @(Get-CustomizationDirectoryItems -TargetName $targetName)
             $bundleItemKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
             $instructionsInBundle = $false
+            $hooksInBundle = $false
             if ($hasPluginBundle) {
                 Assert-CustomizationPluginBundleOwnership -Target $targetConfig -HomePath $resolvedHome
-                $bundleRootRelative = ([string]$targetConfig.pluginBundle.root).TrimEnd('/', '\').Replace('\', '/')
+                $bundleSubSpec = Get-CustomizationPluginBundleSubdirectorySpec -Target $targetConfig
+                $bundleRootRelative = $bundleSubSpec.BundleRootRelative
                 $bundleRootPrefix = $bundleRootRelative + '/'
-                $instructionsInBundle = ([string]$targetConfig.instructions.destination).Replace('\', '/').StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)
+                $instructionsInBundle = -not [string]::IsNullOrWhiteSpace($bundleSubSpec.InstructionRelInsideBundle)
+                $hooksInBundle = [bool]$bundleSubSpec.HooksInBundle
                 foreach ($item in $directoryItems) {
                     if (([string]$item.Destination).Replace('\', '/').StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
                         [void]$bundleItemKeys.Add("$($item.Kind):$($item.Name)")
@@ -141,6 +144,7 @@ foreach ($targetName in $selectedTargets) {
                         $_.State -ne 'InSync' -and (
                             $_.Kind -eq 'PluginBundle' -or
                             ($instructionsInBundle -and $_.Kind -eq 'Instructions') -or
+                            ($hooksInBundle -and $_.Kind -eq 'Hook') -or
                             $bundleItemKeys.Contains("$($_.Kind):$($_.Name)")
                         )
                     })
@@ -234,35 +238,37 @@ foreach ($targetName in $selectedTargets) {
                     }
                 }
 
-                $hookDrift = @($status | Where-Object { $_.Kind -eq 'Hook' -and $_.State -ne 'InSync' })
-                if ($hookDrift.Count -gt 0) {
-                    $hookEntriesToRepair = @($targetConfig.hooks.entries | Where-Object {
-                        $hookDrift.Name -contains [string]$_.id
-                    })
-                    foreach ($entry in $hookEntriesToRepair) {
-                        $hookScriptSource = Join-Path $repositoryRoot ([string]$entry.source)
-                        $hookScriptTarget = Join-Path $resolvedHome ([string]$entry.script)
-                        $hookScriptBackup = Join-Path $backupRoot ([string]$entry.script)
-                        $hookScriptDirectory = Split-Path -Parent $hookScriptTarget
-                        $null = New-Item -ItemType Directory -Path $hookScriptDirectory -Force
-                        if (Test-Path -LiteralPath $hookScriptTarget -PathType Leaf) {
-                            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $hookScriptBackup) -Force
-                            Copy-Item -LiteralPath $hookScriptTarget -Destination $hookScriptBackup -Force
+                if (-not $hooksInBundle) {
+                    $hookDrift = @($status | Where-Object { $_.Kind -eq 'Hook' -and $_.State -ne 'InSync' })
+                    if ($hookDrift.Count -gt 0) {
+                        $hookEntriesToRepair = @($targetConfig.hooks.entries | Where-Object {
+                            $hookDrift.Name -contains [string]$_.id
+                        })
+                        foreach ($entry in $hookEntriesToRepair) {
+                            $hookScriptSource = Join-Path $repositoryRoot ([string]$entry.source)
+                            $hookScriptTarget = Join-Path $resolvedHome ([string]$entry.script)
+                            $hookScriptBackup = Join-Path $backupRoot ([string]$entry.script)
+                            $hookScriptDirectory = Split-Path -Parent $hookScriptTarget
+                            $null = New-Item -ItemType Directory -Path $hookScriptDirectory -Force
+                            if (Test-Path -LiteralPath $hookScriptTarget -PathType Leaf) {
+                                $null = New-Item -ItemType Directory -Path (Split-Path -Parent $hookScriptBackup) -Force
+                                Copy-Item -LiteralPath $hookScriptTarget -Destination $hookScriptBackup -Force
+                            }
+                            $temporaryHookScript = Join-Path $hookScriptDirectory ('.hook.install-' + [guid]::NewGuid().ToString('N'))
+                            Copy-Item -LiteralPath $hookScriptSource -Destination $temporaryHookScript -Force
+                            Move-Item -LiteralPath $temporaryHookScript -Destination $hookScriptTarget -Force
                         }
-                        $temporaryHookScript = Join-Path $hookScriptDirectory ('.hook.install-' + [guid]::NewGuid().ToString('N'))
-                        Copy-Item -LiteralPath $hookScriptSource -Destination $temporaryHookScript -Force
-                        Move-Item -LiteralPath $temporaryHookScript -Destination $hookScriptTarget -Force
-                    }
 
-                    $hooksTarget = Join-Path $resolvedHome ([string]$targetConfig.hooks.destination)
-                    if (Test-Path -LiteralPath $hooksTarget -PathType Leaf) {
-                        Copy-Item -LiteralPath $hooksTarget -Destination (Join-Path $backupRoot ([string]$targetConfig.hooks.destination)) -Force
+                        $hooksTarget = Join-Path $resolvedHome ([string]$targetConfig.hooks.destination)
+                        if (Test-Path -LiteralPath $hooksTarget -PathType Leaf) {
+                            Copy-Item -LiteralPath $hooksTarget -Destination (Join-Path $backupRoot ([string]$targetConfig.hooks.destination)) -Force
+                        }
+                        Update-CustomizationHookFile `
+                            -HooksPath $hooksTarget `
+                            -Entries $hookEntriesToRepair `
+                            -HomePath $resolvedHome `
+                            -Format (Get-CustomizationHookHandlerFormat -Target $targetConfig)
                     }
-                    Update-CustomizationHookFile `
-                        -HooksPath $hooksTarget `
-                        -Entries $hookEntriesToRepair `
-                        -HomePath $resolvedHome `
-                        -Format (Get-CustomizationHookHandlerFormat -Target $targetConfig)
                 }
 
                 $remaining = @(Get-CustomizationStatus -TargetName $targetName -HomePath $resolvedHome | Where-Object State -ne 'InSync')

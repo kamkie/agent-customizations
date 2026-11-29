@@ -237,6 +237,39 @@ try {
             Path = Join-Path $fixture 'scripts/hazard-fixture.ps1'
             Mutate = { param($text) '# ' + 'ghp' + '_' + ('a' * 24) + "`n" }
             Expected = 'Possible credential or personal absolute path in:'
+        },
+        @{
+            Name = 'antigravity hook missing hookName'
+            Path = $manifestPath
+            Mutate = {
+                param($text)
+                $manifest = $text | ConvertFrom-Json
+                $manifest.targets.antigravity.hooks.entries[0].PSObject.Properties.Remove('hookName')
+                $manifest | ConvertTo-Json -Depth 20
+            }
+            Expected = "Target 'antigravity' antigravity hook 'session-ledger-pre-invocation' has no hookName"
+        },
+        @{
+            Name = 'unsupported hook handlerFormat'
+            Path = $manifestPath
+            Mutate = {
+                param($text)
+                $manifest = $text | ConvertFrom-Json
+                $manifest.targets.antigravity.hooks.handlerFormat = 'unknown-format'
+                $manifest | ConvertTo-Json -Depth 20
+            }
+            Expected = "Target 'antigravity' hooks have unsupported handlerFormat 'unknown-format'"
+        },
+        @{
+            Name = 'unsupported hook event'
+            Path = $manifestPath
+            Mutate = {
+                param($text)
+                $manifest = $text | ConvertFrom-Json
+                $manifest.targets.antigravity.hooks.entries[0].event = 'BogusEvent'
+                $manifest | ConvertTo-Json -Depth 20
+            }
+            Expected = "Target 'antigravity' hook 'session-ledger-pre-invocation' has unsupported event 'BogusEvent'"
         }
     )
     foreach ($case in $cases) {

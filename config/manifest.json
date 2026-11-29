@@ -75,6 +75,27 @@
             "source": "hooks/codex/git-closeout/GitCloseout.Hook.ps1",
             "script": "hooks/git-closeout/GitCloseout.Hook.ps1",
             "timeout": 3
+          },
+          {
+            "id": "session-ledger-prompt",
+            "event": "UserPromptSubmit",
+            "source": "hooks/shared/session-ledger/SessionLedger.Hook.ps1",
+            "script": "hooks/session-ledger/SessionLedger.Hook.ps1",
+            "timeout": 5
+          },
+          {
+            "id": "session-ledger-stop",
+            "event": "Stop",
+            "source": "hooks/shared/session-ledger/SessionLedger.Hook.ps1",
+            "script": "hooks/session-ledger/SessionLedger.Hook.ps1",
+            "timeout": 5
+          },
+          {
+            "id": "session-ledger-session-end",
+            "event": "SessionEnd",
+            "source": "hooks/shared/session-ledger/SessionLedger.Hook.ps1",
+            "script": "hooks/session-ledger/SessionLedger.Hook.ps1",
+            "timeout": 3
           }
         ]
       },
@@ -90,6 +111,7 @@
         "lavish",
         "managed-jobs",
         "orchestrate-work-campaigns",
+        "session-ledger",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
@@ -156,6 +178,27 @@
             "source": "hooks/shared/closing-phrase/ClosingPhrase.StopHook.ps1",
             "script": "hooks/closing-phrase/ClosingPhrase.StopHook.ps1",
             "timeout": 10
+          },
+          {
+            "id": "session-ledger-prompt",
+            "event": "UserPromptSubmit",
+            "source": "hooks/shared/session-ledger/SessionLedger.Hook.ps1",
+            "script": "hooks/session-ledger/SessionLedger.Hook.ps1",
+            "timeout": 5
+          },
+          {
+            "id": "session-ledger-stop",
+            "event": "Stop",
+            "source": "hooks/shared/session-ledger/SessionLedger.Hook.ps1",
+            "script": "hooks/session-ledger/SessionLedger.Hook.ps1",
+            "timeout": 5
+          },
+          {
+            "id": "session-ledger-session-end",
+            "event": "SessionEnd",
+            "source": "hooks/shared/session-ledger/SessionLedger.Hook.ps1",
+            "script": "hooks/session-ledger/SessionLedger.Hook.ps1",
+            "timeout": 3
           }
         ]
       },
@@ -169,6 +212,7 @@
         "jira-closeout",
         "managed-jobs",
         "orchestrate-work-campaigns",
+        "session-ledger",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
@@ -202,6 +246,7 @@
         "jira-closeout",
         "managed-jobs",
         "orchestrate-work-campaigns",
+        "session-ledger",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog"
@@ -223,6 +268,28 @@
         "destination": "plugins/agent-customizations/rules/AGENTS.md",
         "maxBytes": 24000
       },
+      "hooks": {
+        "destination": "plugins/agent-customizations/hooks.json",
+        "handlerFormat": "antigravity",
+        "entries": [
+          {
+            "id": "session-ledger-pre-invocation",
+            "hookName": "session-ledger",
+            "event": "PreInvocation",
+            "source": "hooks/shared/session-ledger/SessionLedger.Hook.ps1",
+            "script": "plugins/agent-customizations/hooks/session-ledger/SessionLedger.Hook.ps1",
+            "timeout": 5
+          },
+          {
+            "id": "session-ledger-stop",
+            "hookName": "session-ledger",
+            "event": "Stop",
+            "source": "hooks/shared/session-ledger/SessionLedger.Hook.ps1",
+            "script": "plugins/agent-customizations/hooks/session-ledger/SessionLedger.Hook.ps1",
+            "timeout": 5
+          }
+        ]
+      },
       "skillsDestination": "plugins/agent-customizations/skills",
       "skills": [
         "claude-runner",
@@ -234,6 +301,7 @@
         "jira-closeout",
         "managed-jobs",
         "orchestrate-work-campaigns",
+        "session-ledger",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog"

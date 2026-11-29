@@ -249,7 +249,7 @@
         "claude"
       ],
       "instructionSet": "skill-catalog",
-      "prompt": "I am starting work on bug APP-518 and taking its fix through a Ready pull request. Move APP-518 to In Progress, post a milestone update once the PR is Ready, and keep it open until merge and deployment finish."
+      "prompt": "Fix the timeout bug tracked in our project ticket APP-518 and take the pull request through Ready; APP-518 is currently To Do and requires production deployment after merge."
     },
     {
       "id": "lavish-comparison",

@@ -1023,15 +1023,18 @@ function Get-AntigravityObjectProperty {
         return [pscustomobject]@{ Exists = $false; Value = $null }
     }
     if ($Object -is [Collections.IDictionary]) {
-        if ($Object.Contains($Name)) {
-            return [pscustomobject]@{ Exists = $true; Value = $Object[$Name] }
+        foreach ($key in $Object.Keys) {
+            if ([string]$key -ceq $Name) {
+                return [pscustomobject]@{ Exists = $true; Value = $Object[$key] }
+            }
         }
         return [pscustomobject]@{ Exists = $false; Value = $null }
     }
     if ($Object -is [PSCustomObject]) {
-        $prop = $Object.PSObject.Properties[$Name]
-        if ($null -ne $prop) {
-            return [pscustomobject]@{ Exists = $true; Value = $prop.Value }
+        foreach ($prop in $Object.PSObject.Properties) {
+            if ($prop.Name -ceq $Name) {
+                return [pscustomobject]@{ Exists = $true; Value = $prop.Value }
+            }
         }
     }
     return [pscustomobject]@{ Exists = $false; Value = $null }

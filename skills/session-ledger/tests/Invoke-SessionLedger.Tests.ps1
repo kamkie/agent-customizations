@@ -404,6 +404,17 @@ try {
     Assert-True ([IO.File]::Exists($lockedLedgerPath)) 'Locked expired .ledger.json must be skipped safely during pruning.'
     Assert-True ([IO.File]::Exists($touchedLedgerPath)) 'Aged ledger refreshed by CLI show must not be pruned.'
     Assert-True ([IO.File]::Exists($lastSeenLedgerPath)) 'Ledger with fresh lastSeenAtUtc must not be pruned.'
+
+    # 13. Sol-R3-2: stale invalid/unmapped drive in an unrelated agent home env var must not abort session resolution.
+    $staleHomeRoot = Join-Path $tempRoot 'stale-home-root'
+    $staleHomeRes = Invoke-LedgerCli -Arguments @(
+        'set', '-Id', 's1', '-Title', 'Stale other home', '-Status', 'open'
+    ) -EnvironmentOverrides @{
+        SESSION_LEDGER_ROOT = $staleHomeRoot
+        CODEX_THREAD_ID     = 'codex-valid-stale-other'
+        CLAUDE_CONFIG_DIR   = 'Q:\nonexistent-unmapped-drive\invalid<>path'
+    }
+    Assert-True ($staleHomeRes.ExitCode -eq 0) "Stale invalid CLAUDE_CONFIG_DIR aborted valid CODEX_THREAD_ID resolution: $($staleHomeRes.Output)"
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

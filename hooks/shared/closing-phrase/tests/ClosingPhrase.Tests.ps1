@@ -267,6 +267,20 @@ Actually, CI is still running on PR #12.
 **Done:** Pushed PR #12.
 **Not done:** PR #12 CI
 **Next:** Waiting on: PR #12 CI
+"@,
+    @"
+I cannot confirm the session is finished and can be archived.
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+I can't say the session is finished and can be archived yet.
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
 "@
 )
 foreach ($ending in $footerAllowed) {

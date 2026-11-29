@@ -95,13 +95,53 @@ function Write-JsonAtomic {
     }
 }
 
+function Get-StopDecisionFromLedgerSnapshot {
+    param(
+        [Parameter(Mandatory)][string]$LedgerPath,
+        [Parameter(Mandatory)][ValidateSet('block', 'continue')][string]$DecisionValue
+    )
+
+    if (-not [IO.File]::Exists($LedgerPath)) { return $null }
+    try {
+        $ledger = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($LedgerPath, $utf8)) -NoEnumerate
+        if ($ledger -isnot [Management.Automation.PSCustomObject] -or $null -eq $ledger.PSObject.Properties['items']) {
+            return $null
+        }
+        $allItems = @($ledger.items | Where-Object {
+            $_ -is [Management.Automation.PSCustomObject] -and
+            $null -ne $_.PSObject.Properties['status'] -and
+            $_.status -is [string]
+        })
+        $openItems = @($allItems | Where-Object { $_.status -ceq 'open' })
+        if ($openItems.Count -eq 0) { return $null }
+
+        $openSummary = Format-LedgerItemSummary -Items $openItems -Cap 10
+        $reason = "Open session-ledger items remain: $openSummary. Complete them now or update each item's status in the session ledger (waiting_external, blocked_on_user, parked, or done) with the concrete reason before stopping."
+        return ([ordered]@{
+            decision = $DecisionValue
+            reason   = $reason
+        } | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii)
+    } catch {
+        return $null
+    }
+}
+
 function Invoke-WithSessionLock {
     param(
         [Parameter(Mandatory)][string]$LockPath,
         [Parameter(Mandatory)][scriptblock]$Body,
         [int]$TimeoutMs = 2000,
-        [int]$RetryDelayMs = 25
+        [int]$RetryDelayMs = 25,
+        [ref]$Acquired
     )
+
+    if ($null -ne $Acquired) { $Acquired.Value = $false }
+    if (-not [string]::IsNullOrWhiteSpace($env:SESSION_LEDGER_LOCK_TIMEOUT_MS)) {
+        $parsedMs = 0
+        if ([int]::TryParse($env:SESSION_LEDGER_LOCK_TIMEOUT_MS, [ref]$parsedMs) -and $parsedMs -ge 0) {
+            $TimeoutMs = $parsedMs
+        }
+    }
 
     $parent = Split-Path -Parent $LockPath
     $null = [IO.Directory]::CreateDirectory($parent)
@@ -124,6 +164,7 @@ function Invoke-WithSessionLock {
                 [Threading.Thread]::Sleep($RetryDelayMs)
             }
         }
+        if ($null -ne $Acquired) { $Acquired.Value = $true }
         return & $Body
     } finally {
         if ($null -ne $lockStream) {
@@ -425,7 +466,20 @@ try {
             }
 
             $fingerprint = Get-ActiveItemsFingerprint -Items $activeItems
-            if ($null -ne $priorFingerprint -and $priorFingerprint -ceq $fingerprint) {
+            # Include the current turn's user input in the reminder key when supplied so a new
+            # turn still re-anchors even if a prior Stop timed out on lock and could not delete the marker.
+            $turnInput = if ($null -ne $payload.PSObject.Properties['lastUserInput'] -and $payload.lastUserInput -is [string]) {
+                $payload.lastUserInput
+            } else {
+                ''
+            }
+            $reminderKey = if ([string]::IsNullOrEmpty($turnInput)) {
+                $fingerprint
+            } else {
+                $turnHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($turnInput))).ToLowerInvariant()
+                "$fingerprint|$turnHash"
+            }
+            if ($null -ne $priorFingerprint -and $priorFingerprint -ceq $reminderKey) {
                 Touch-LedgerActivity -Path $agyReminderPath
                 return $null
             }
@@ -441,7 +495,7 @@ try {
             $reminder = "Session ledger ($($activeItems.Count) active: $($countParts -join ', ')) - keep statuses current before stopping:`n$summary"
 
             Write-JsonAtomic -Path $agyReminderPath -HashPrefix $sha256Hex -Payload ([ordered]@{
-                fingerprint  = $fingerprint
+                fingerprint  = $reminderKey
                 updatedAtUtc = (Get-UtcTimestamp)
             })
 
@@ -515,29 +569,15 @@ try {
             Invoke-PruneExpiredLedgers -Root $root -ExcludeHash $sha256Hex
             if (-not [IO.File]::Exists($ledgerPath)) { exit 0 }
 
-            $stopOutput = Invoke-WithSessionLock -LockPath $lockPath -Body {
+            $lockAcquired = $false
+            $stopOutput = Invoke-WithSessionLock -LockPath $lockPath -Acquired ([ref]$lockAcquired) -Body {
                 if (-not [IO.File]::Exists($ledgerPath)) { return $null }
-                $ledger = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath, $utf8)) -NoEnumerate
-                if ($ledger -isnot [Management.Automation.PSCustomObject] -or $null -eq $ledger.PSObject.Properties['items']) {
-                    return $null
-                }
                 Touch-LedgerActivity -Path $ledgerPath
-
-                $allItems = @($ledger.items | Where-Object {
-                    $_ -is [Management.Automation.PSCustomObject] -and
-                    $null -ne $_.PSObject.Properties['status'] -and
-                    $_.status -is [string]
-                })
-                $openItems = @($allItems | Where-Object { $_.status -ceq 'open' })
-                if ($openItems.Count -eq 0) { return $null }
-
-                $openSummary = Format-LedgerItemSummary -Items $openItems -Cap 10
-                $reason = "Open session-ledger items remain: $openSummary. Complete them now or update each item's status in the session ledger (waiting_external, blocked_on_user, parked, or done) with the concrete reason before stopping."
-
-                return ([ordered]@{
-                    decision = 'block'
-                    reason   = $reason
-                } | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii)
+                return Get-StopDecisionFromLedgerSnapshot -LedgerPath $ledgerPath -DecisionValue 'block'
+            }
+            if (-not $lockAcquired) {
+                # Lock contention must not silently bypass the Stop guard; evaluate the last committed snapshot read-only.
+                $stopOutput = Get-StopDecisionFromLedgerSnapshot -LedgerPath $ledgerPath -DecisionValue 'block'
             }
 
             if (-not [string]::IsNullOrWhiteSpace($stopOutput)) {
@@ -564,33 +604,13 @@ try {
             exit 0
         }
 
-        $agStopOutput = Invoke-WithSessionLock -LockPath $lockPath -Body {
+        $agLockAcquired = $false
+        $agStopOutput = Invoke-WithSessionLock -LockPath $lockPath -Acquired ([ref]$agLockAcquired) -Body {
             $decisionJson = $null
             if ([IO.File]::Exists($ledgerPath)) {
-                try {
-                    $ledger = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath, $utf8)) -NoEnumerate
-                    if ($ledger -is [Management.Automation.PSCustomObject] -and $null -ne $ledger.PSObject.Properties['items']) {
-                        Touch-LedgerActivity -Path $ledgerPath
-                        if ($canContinue) {
-                            $allItems = @($ledger.items | Where-Object {
-                                $_ -is [Management.Automation.PSCustomObject] -and
-                                $null -ne $_.PSObject.Properties['status'] -and
-                                $_.status -is [string]
-                            })
-                            $openItems = @($allItems | Where-Object { $_.status -ceq 'open' })
-                            if ($openItems.Count -gt 0) {
-                                $openSummary = Format-LedgerItemSummary -Items $openItems -Cap 10
-                                $reason = "Open session-ledger items remain: $openSummary. Complete them now or update each item's status in the session ledger (waiting_external, blocked_on_user, parked, or done) with the concrete reason before stopping."
-                                $decisionJson = ([ordered]@{
-                                    decision = 'continue'
-                                    reason   = $reason
-                                } | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii)
-                            }
-                        }
-                    }
-                } catch {
-                    # Fail open on corrupt ledger while still allowing turn finish below.
-                    $decisionJson = $null
+                Touch-LedgerActivity -Path $ledgerPath
+                if ($canContinue) {
+                    $decisionJson = Get-StopDecisionFromLedgerSnapshot -LedgerPath $ledgerPath -DecisionValue 'continue'
                 }
             }
 
@@ -598,6 +618,10 @@ try {
                 [IO.File]::Delete($agyReminderPath)
             }
             return $decisionJson
+        }
+        if (-not $agLockAcquired -and $canContinue) {
+            # Evaluate the last committed snapshot read-only without mutating marker files outside the lock.
+            $agStopOutput = Get-StopDecisionFromLedgerSnapshot -LedgerPath $ledgerPath -DecisionValue 'continue'
         }
 
         if (-not [string]::IsNullOrWhiteSpace($agStopOutput)) {

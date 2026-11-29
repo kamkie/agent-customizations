@@ -108,6 +108,10 @@ function Test-AffirmativeArchiveClaim {
             [regex]::IsMatch($sentenceSuffix, '\b(?:if|when|once|until|unless)\b', 'IgnoreCase', [timespan]::FromSeconds(1))) {
             continue
         }
+        # Ignore negated statements preceding the archive phrase in the same sentence.
+        if ([regex]::IsMatch($sentencePrefix, "\b(?:not|never|cannot|can['\u2019]t|won['\u2019]t|don['\u2019]t|doesn['\u2019]t|isn['\u2019]t|aren['\u2019]t|haven['\u2019]t|hasn['\u2019]t|unable|no\s+longer|hardly)\b", 'IgnoreCase', [timespan]::FromSeconds(1))) {
+            continue
+        }
 
         return $true
     }

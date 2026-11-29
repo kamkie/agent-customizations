@@ -685,6 +685,30 @@ try {
     $strayMalformedStaging = @(Get-ChildItem -LiteralPath $malformedAgyHome -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
     Assert-True ($strayMalformedStaging.Count -eq 0) 'Rejected malformed hooks.json install left behind a staging directory.'
 
+    # Sol-R3-3: status and install must agree on case-sensitive Antigravity handler property names (e.g. 'Command' vs 'command').
+    $caseVariantHome = Join-Path $root 'antigravity-case-variant-hook'
+    & $installer -Target Antigravity -AntigravityHome $caseVariantHome -AllowDirty -AllowNonMain | Out-Null
+    $caseVariantHooksPath = Join-Path $caseVariantHome 'plugins/agent-customizations/hooks.json'
+    $caseVariantDoc = Get-Content -LiteralPath $caseVariantHooksPath -Raw | ConvertFrom-Json -AsHashtable
+    $caseVariantDoc['session-ledger']['PreInvocation'] = @(
+        $caseVariantDoc['session-ledger']['PreInvocation'][0],
+        [ordered]@{
+            type    = 'command'
+            Command = 'echo case-variant-key'
+            timeout = 5
+        }
+    )
+    [IO.File]::WriteAllText($caseVariantHooksPath, (($caseVariantDoc | ConvertTo-Json -Depth 10).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"), [Text.UTF8Encoding]::new($false))
+    $caseVariantStatus = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $caseVariantHome -SummaryOnly)
+    Assert-True ($LASTEXITCODE -eq 1) 'status.ps1 must reject case-variant Command key in Antigravity PreInvocation handler (matching install.ps1).'
+    $caseVariantInstallErr = ''
+    try {
+        & $installer -Target Antigravity -AntigravityHome $caseVariantHome -AllowDirty -AllowNonMain | Out-Null
+    } catch {
+        $caseVariantInstallErr = $_.Exception.Message
+    }
+    Assert-True ($caseVariantInstallErr -match 'session-ledger\.PreInvocation' -and $caseVariantInstallErr -match 'invalid entry') "install.ps1 must reject case-variant Command key consistently with status.ps1: $caseVariantInstallErr"
+
     Write-Host "Instruction installation precondition tests: OK ($assertions assertions)"
 } finally {
     $full = [IO.Path]::GetFullPath($root)

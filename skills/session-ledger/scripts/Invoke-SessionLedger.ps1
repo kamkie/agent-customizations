@@ -48,6 +48,26 @@ function Get-CanonicalFilePath {
     }
 }
 
+function Get-CanonicalChildFilePath {
+    param(
+        [string]$Parent,
+        [Parameter(Mandatory)][string[]]$ChildSegments
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Parent)) {
+        return $null
+    }
+    try {
+        $combined = $Parent
+        foreach ($segment in $ChildSegments) {
+            $combined = [IO.Path]::Combine($combined, $segment)
+        }
+        return [IO.Path]::GetFullPath($combined)
+    } catch {
+        return $null
+    }
+}
+
 function Resolve-SessionId {
     param(
         [string]$ExplicitSessionId,
@@ -70,17 +90,17 @@ function Resolve-SessionId {
     $targets = @(
         [pscustomobject]@{
             Name                = 'Codex'
-            InstalledScriptPath = if ($null -ne $codexHome) { Get-CanonicalFilePath -Path (Join-Path $codexHome 'skills/session-ledger/scripts/Invoke-SessionLedger.ps1') } else { $null }
+            InstalledScriptPath = Get-CanonicalChildFilePath -Parent $codexHome -ChildSegments @('skills', 'session-ledger', 'scripts', 'Invoke-SessionLedger.ps1')
             EnvVar              = 'CODEX_THREAD_ID'
         },
         [pscustomobject]@{
             Name                = 'Claude Code'
-            InstalledScriptPath = if ($null -ne $claudeHome) { Get-CanonicalFilePath -Path (Join-Path $claudeHome 'skills/session-ledger/scripts/Invoke-SessionLedger.ps1') } else { $null }
+            InstalledScriptPath = Get-CanonicalChildFilePath -Parent $claudeHome -ChildSegments @('skills', 'session-ledger', 'scripts', 'Invoke-SessionLedger.ps1')
             EnvVar              = 'CLAUDE_CODE_SESSION_ID'
         },
         [pscustomobject]@{
             Name                = 'Antigravity'
-            InstalledScriptPath = if ($null -ne $antigravityHome) { Get-CanonicalFilePath -Path (Join-Path $antigravityHome 'plugins/agent-customizations/skills/session-ledger/scripts/Invoke-SessionLedger.ps1') } else { $null }
+            InstalledScriptPath = Get-CanonicalChildFilePath -Parent $antigravityHome -ChildSegments @('plugins', 'agent-customizations', 'skills', 'session-ledger', 'scripts', 'Invoke-SessionLedger.ps1')
             EnvVar              = 'ANTIGRAVITY_CONVERSATION_ID'
         }
     )

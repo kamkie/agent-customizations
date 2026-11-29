@@ -557,6 +557,56 @@ try {
         $refreshedDoc = [IO.File]::ReadAllText($raceReminderPath, $utf8) | ConvertFrom-Json
         Assert-True ($refreshedDoc.fingerprint -cne "stale-$trial") "Race trial $trial left stale fingerprint in .agy-reminder.json."
     }
+
+    # 13. Sol-R3-1: Stop guard evaluates last committed ledger snapshot even when session lock times out,
+    # and a new Antigravity turn (lastUserInput change) still re-anchors even if a prior Stop timed out on lock.
+    $lockContentionRoot = Join-Path $tempRoot 'lock-contention'
+    $null = [IO.Directory]::CreateDirectory($lockContentionRoot)
+    $contendCodexSess = 'contend-codex-stop'
+    $contendCodexHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($contendCodexSess))).ToLowerInvariant()
+    $contendCodexLedger = Join-Path $lockContentionRoot "$contendCodexHash.ledger.json"
+    $contendCodexLock = Join-Path $lockContentionRoot "$contendCodexHash.ledger.lock"
+    $nowIso = [DateTime]::UtcNow.ToString('o')
+    [IO.File]::WriteAllText($contendCodexLedger, (@{ schemaVersion = 1; updatedAtUtc = $nowIso; items = @(@{ id = 'open-1'; title = 'Must still block'; status = 'open'; detail = ''; link = ''; updatedAtUtc = $nowIso }) } | ConvertTo-Json -Depth 4 -Compress), $utf8)
+
+    $heldCodexLock = [IO.File]::Open($contendCodexLock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        $contendStopOut = Invoke-LedgerHook -InputText (@{ hook_event_name = 'Stop'; session_id = $contendCodexSess; stop_hook_active = $false } | ConvertTo-Json -Compress) -LedgerRoot $lockContentionRoot -ExtraEnv @{ SESSION_LEDGER_LOCK_TIMEOUT_MS = '100' }
+        Assert-True (-not [string]::IsNullOrWhiteSpace($contendStopOut)) "Codex Stop bypassed guard under lock contention: $contendStopOut"
+        $contendStopObj = $contendStopOut | ConvertFrom-Json
+        Assert-True ($contendStopObj.decision -ceq 'block' -and $contendStopObj.reason.Contains('[open-1] Must still block')) "Codex Stop snapshot fallback returned unexpected payload: $contendStopOut"
+    } finally {
+        $heldCodexLock.Dispose()
+        if ([IO.File]::Exists($contendCodexLock)) { [IO.File]::Delete($contendCodexLock) }
+    }
+
+    $contendAgySess = 'contend-agy-stop'
+    $contendAgyHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($contendAgySess))).ToLowerInvariant()
+    $contendAgyLedger = Join-Path $lockContentionRoot "$contendAgyHash.ledger.json"
+    $contendAgyLock = Join-Path $lockContentionRoot "$contendAgyHash.ledger.lock"
+    $contendAgyReminder = Join-Path $lockContentionRoot "$contendAgyHash.agy-reminder.json"
+    [IO.File]::WriteAllText($contendAgyLedger, (@{ schemaVersion = 1; updatedAtUtc = $nowIso; items = @(@{ id = 'ag-1'; title = 'Active work'; status = 'open'; detail = ''; link = ''; updatedAtUtc = $nowIso }) } | ConvertTo-Json -Depth 4 -Compress), $utf8)
+
+    $turn1Pre = Invoke-LedgerHook -InputText (@{ hookEventName = 'PreInvocation'; conversationId = $contendAgySess; lastUserInput = 'Turn one prompt' } | ConvertTo-Json -Compress) -LedgerRoot $lockContentionRoot
+    Assert-True ($turn1Pre.Contains('[ag-1] Active work (open)')) 'Turn 1 PreInvocation did not inject reminder.'
+    $turn1PreDup = Invoke-LedgerHook -InputText (@{ hookEventName = 'PreInvocation'; conversationId = $contendAgySess; lastUserInput = 'Turn one prompt' } | ConvertTo-Json -Compress) -LedgerRoot $lockContentionRoot
+    Assert-True ([string]::IsNullOrWhiteSpace($turn1PreDup)) 'Repeated PreInvocation in Turn 1 should stay deduplicated.'
+
+    $heldAgyLock = [IO.File]::Open($contendAgyLock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        $contendAgyStop = Invoke-LedgerHook -InputText (@{ hookEventName = 'Stop'; conversationId = $contendAgySess; continuationActive = $false; terminationReason = 'NO_TOOL_CALL' } | ConvertTo-Json -Compress) -LedgerRoot $lockContentionRoot -ExtraEnv @{ SESSION_LEDGER_LOCK_TIMEOUT_MS = '100' }
+        Assert-True (-not [string]::IsNullOrWhiteSpace($contendAgyStop)) 'Antigravity Stop bypassed continue guard under lock contention.'
+        $contendAgyStopObj = $contendAgyStop | ConvertFrom-Json
+        Assert-True ($contendAgyStopObj.decision -ceq 'continue') "Antigravity Stop snapshot fallback returned unexpected decision: $contendAgyStop"
+        Assert-True ([IO.File]::Exists($contendAgyReminder)) 'Antigravity Stop must not delete reminder marker outside the lock.'
+    } finally {
+        $heldAgyLock.Dispose()
+        if ([IO.File]::Exists($contendAgyLock)) { [IO.File]::Delete($contendAgyLock) }
+    }
+
+    # Even though reminder marker stayed on disk after locked Stop, a new turn (new lastUserInput) re-anchors cleanly.
+    $turn2Pre = Invoke-LedgerHook -InputText (@{ hookEventName = 'PreInvocation'; conversationId = $contendAgySess; lastUserInput = 'Turn two prompt' } | ConvertTo-Json -Compress) -LedgerRoot $lockContentionRoot
+    Assert-True ($turn2Pre.Contains('[ag-1] Active work (open)')) 'Turn 2 PreInvocation failed to recover and re-anchor after missed Stop marker reset.'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

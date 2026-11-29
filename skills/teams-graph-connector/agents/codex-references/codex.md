@@ -1,6 +1,6 @@
 # Codex Teams app customization
 
-Use these bindings with the connected Teams app in Codex. Tool names below are action suffixes; discover their full names and current schemas. Do not apply the Claude connector's 50-message resource cap or search offsets. The [shared entrypoint](../SKILL.md) owns authorization and reporting boundaries.
+Use these bindings with the connected Teams app in Codex. Tool names below are action suffixes; discover their full names and current schemas. Do not apply the Claude connector's 50-message resource cap or search offsets. The [shared entrypoint](../../SKILL.md) owns authorization and reporting boundaries.
 
 ## Tool bindings
 

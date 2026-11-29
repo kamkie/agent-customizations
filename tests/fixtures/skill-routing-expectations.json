@@ -67,6 +67,24 @@
     "campaign-worker-handoff": {
       "skill": "execute-campaign-work-item"
     },
+    "triage-backlog-cleanup": {
+      "skill": "issue-triage"
+    },
+    "triage-overlap-prioritize": {
+      "skill": "issue-triage"
+    },
+    "triage-stale-tracker": {
+      "skill": "issue-triage"
+    },
+    "jira-done-and-epic": {
+      "skill": "jira-closeout"
+    },
+    "jira-handoff-close": {
+      "skill": "jira-closeout"
+    },
+    "jira-split-followup": {
+      "skill": "jira-closeout"
+    },
     "lavish-comparison": {
       "skill": "lavish"
     },

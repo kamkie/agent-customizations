@@ -14,11 +14,11 @@ function Assert-True($Condition, [string]$Message) {
 
 try {
     $fixture = Join-Path $sandbox 'repository'
-    $null = New-Item -ItemType Directory -Path $fixture, (Join-Path $fixture 'scripts'), (Join-Path $fixture '.github')
-    foreach ($directory in @('config', 'global', 'skills', 'plugins', 'hooks', 'tests')) {
+    $null = New-Item -ItemType Directory -Path $fixture, (Join-Path $fixture '.github')
+    foreach ($directory in @('config', 'docs', 'global', 'skills', 'plugins', 'hooks', 'scripts', 'tests')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot $directory) -Destination $fixture -Recurse
     }
-    foreach ($file in @('AGENTS.md', 'CLAUDE.md', 'README.md', 'LICENSE', 'SECURITY.md', '.github/CODEOWNERS', 'scripts/verify.ps1', 'scripts/AgentCustomization.Common.ps1')) {
+    foreach ($file in @('AGENTS.md', 'CLAUDE.md', 'README.md', 'LICENSE', 'SECURITY.md', '.github/CODEOWNERS')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot $file) -Destination (Join-Path $fixture $file)
     }
     $verifier = Join-Path $fixture 'scripts/verify.ps1'
@@ -28,6 +28,7 @@ try {
     $manifestPath = Join-Path $fixture 'config/manifest.json'
     $skillPath = Join-Path $fixture 'skills/dyslexia-friendly-formatter/SKILL.md'
     $referencePath = Join-Path $fixture 'skills/dyslexia-friendly-formatter/references/long.md'
+    $targetReferencePath = Join-Path $fixture 'skills/dyslexia-friendly-formatter/agents/claude-references/long.md'
     $pluginManifestPath = Join-Path $fixture 'plugins/claude/session-cost/.claude-plugin/plugin.json'
     $cases = @(
         @{
@@ -42,7 +43,7 @@ try {
             Mutate = {
                 param($text)
                 $source = $text.Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
-                $overlay = [IO.File]::ReadAllText((Join-Path $fixture 'global/codex-overlay.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+                $overlay = [IO.File]::ReadAllText((Join-Path $fixture 'global/agents/codex.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
                 $compiledBytes = [Text.Encoding]::UTF8.GetByteCount($source + "`n`n" + $overlay + "`n")
                 $padding = [int][Math]::Ceiling((32769 - $compiledBytes) / 3.0)
                 $source + ([string][char]0x754c * $padding)
@@ -50,18 +51,31 @@ try {
             Expected = 'Compiled Codex AGENTS.md exceeds 32768 UTF-8 bytes'
         },
         @{
+            Name = 'oversized Antigravity instructions'
+            Path = Join-Path $fixture 'global/agents/antigravity.md'
+            Mutate = {
+                param($text)
+                $shared = [IO.File]::ReadAllText((Join-Path $fixture 'global/shared.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+                $overlay = $text.Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+                $compiledBytes = [Text.Encoding]::UTF8.GetByteCount($shared + "`n`n" + $overlay + "`n")
+                $padding = [Math]::Max(1, 24001 - $compiledBytes)
+                $overlay + "`n" + ('a' * $padding)
+            }
+            Expected = 'Compiled antigravity instructions exceed 24000 UTF-8 bytes'
+        },
+        @{
             Name = 'missing instruction source'
             Path = $manifestPath
             Mutate = {
                 param($text)
                 $manifest = $text | ConvertFrom-Json
-                $manifest.targets.codex.instructions.sources = @('global/absent.md', 'global/codex-overlay.md')
+                $manifest.targets.codex.instructions.sources = @('global/absent.md', 'global/agents/codex.md')
                 $manifest | ConvertTo-Json -Depth 20
             }
             Expected = "Target 'codex' instruction source does not exist: global/absent.md"
         },
         @{
-            Name = 'missing final composed section'
+            Name = 'missing target overlay in instruction sources'
             Path = $manifestPath
             Mutate = {
                 param($text)
@@ -69,13 +83,30 @@ try {
                 $manifest.targets.codex.instructions.sources = @('global/shared.md')
                 $manifest | ConvertTo-Json -Depth 20
             }
-            Expected = 'Compiled Codex AGENTS.md is missing its complete final Subagents section'
+            Expected = "Target 'codex' instructions must compose at least 'global/shared.md' and 'global/agents/codex.md'"
         },
         @{
-            Name = 'truncated final source section'
-            Path = Join-Path $fixture 'global/codex-overlay.md'
-            Mutate = { param($text) $text -replace '(?s)## Subagents.*', '## Subagents' }
-            Expected = 'Compiled Codex AGENTS.md is missing its complete final Subagents section'
+            Name = 'truncated final section in target instruction overlay'
+            Path = Join-Path $fixture 'global/agents/codex.md'
+            Mutate = { param($text) $text.TrimEnd() + "`n`n## Truncated heading`n" }
+            Expected = "Target 'codex' instruction overlay 'global/agents/codex.md' appears truncated: final '## ' section has no body text"
+        },
+        @{
+            Name = 'empty instruction source'
+            Path = Join-Path $fixture 'global/agents/codex.md'
+            Mutate = { param($text) "   `n" }
+            Expected = 'Instruction source is empty: global/agents/codex.md'
+        },
+        @{
+            Name = 'invalid instruction maxBytes'
+            Path = $manifestPath
+            Mutate = {
+                param($text)
+                $manifest = $text | ConvertFrom-Json
+                $manifest.targets.antigravity.instructions.maxBytes = 0
+                $manifest | ConvertTo-Json -Depth 20
+            }
+            Expected = "Target 'antigravity' instructions maxBytes must be a positive integer"
         },
         @{
             Name = 'noncanonical root Claude import'
@@ -166,16 +197,54 @@ try {
             Expected = "does not match frontmatter name 'Dyslexia-Friendly-Formatter'"
         },
         @{
+            Name = 'unknown skill target overlay'
+            Path = Join-Path $fixture 'skills/dyslexia-friendly-formatter/agents/unknown.md'
+            Mutate = { param($text) "## Unknown target`n`nDo not ship.`n" }
+            Expected = "Skill 'dyslexia-friendly-formatter' has overlay for unknown target 'unknown': skills/dyslexia-friendly-formatter/agents/unknown.md"
+        },
+        @{
+            Name = 'invalid skill agents subdirectory'
+            Path = Join-Path $fixture 'skills/dyslexia-friendly-formatter/agents/unknown-references/note.md'
+            Mutate = { param($text) "# Unknown target reference`n" }
+            Expected = "Skill 'dyslexia-friendly-formatter' has invalid agents subdirectory: skills/dyslexia-friendly-formatter/agents/unknown-references"
+        },
+        @{
             Name = 'long reference without contents'
             Path = $referencePath
             Mutate = { param($text) "# Long`n`n## First`n" + (@(1..101 | ForEach-Object { "line $_" }) -join "`n") }
             Expected = "Reference over 100 lines needs '## Contents' as its first section: skills/dyslexia-friendly-formatter/references/long.md"
+        },
+        @{
+            Name = 'long target reference without contents'
+            Path = $targetReferencePath
+            Mutate = { param($text) "# Long`n`n## First`n" + (@(1..101 | ForEach-Object { "line $_" }) -join "`n") }
+            Expected = "Reference over 100 lines needs '## Contents' as its first section: skills/dyslexia-friendly-formatter/agents/claude-references/long.md"
+        },
+        @{
+            Name = 'SKILL.md linking into target-specific agents references'
+            Path = Join-Path $fixture 'skills/orchestrate-work-campaigns/SKILL.md'
+            Mutate = { param($text) $text.TrimEnd() + "`n`nSee [bad](agents/claude-references/claude-code.md).`n" }
+            Expected = 'Disallowed link to target-specific skill reference: skills/orchestrate-work-campaigns/SKILL.md -> agents/claude-references/claude-code.md'
+        },
+        @{
+            Name = 'SKILL.md single-quoted HTML link into target-specific agents references'
+            Path = Join-Path $fixture 'skills/orchestrate-work-campaigns/SKILL.md'
+            Mutate = { param($text) $text.TrimEnd() + "`n`nSee <a href='agents/claude-references/claude-code.md'>bad</a>.`n" }
+            Expected = 'Disallowed link to target-specific skill reference: skills/orchestrate-work-campaigns/SKILL.md -> agents/claude-references/claude-code.md'
+        },
+        @{
+            Name = 'publication hazard in scripts'
+            Path = Join-Path $fixture 'scripts/hazard-fixture.ps1'
+            Mutate = { param($text) '# ' + 'ghp' + '_' + ('a' * 24) + "`n" }
+            Expected = 'Possible credential or personal absolute path in:'
         }
     )
     foreach ($case in $cases) {
         Write-Host "Skill structure: rejecting $($case.Name)"
         $exists = Test-Path -LiteralPath $case.Path
-        if (-not $exists) { $null = New-Item -ItemType Directory -Path (Split-Path -Parent $case.Path) -Force }
+        $parent = Split-Path -Parent $case.Path
+        $parentExisted = Test-Path -LiteralPath $parent
+        if (-not $parentExisted) { $null = New-Item -ItemType Directory -Path $parent -Force }
         $original = if ($exists) { [IO.File]::ReadAllText($case.Path) } else { '' }
         [IO.File]::WriteAllText($case.Path, (& $case.Mutate $original))
         $output = @(& pwsh -NoProfile -File $verifier 2>&1)
@@ -186,8 +255,10 @@ try {
         Assert-True ($reported -like "*$($case.Expected)*") "Verifier did not report $($case.Name): $reported"
         if ($exists) {
             [IO.File]::WriteAllText($case.Path, $original)
+        } elseif (-not $parentExisted) {
+            Remove-Item -LiteralPath $parent -Recurse -Force
         } else {
-            Remove-Item -LiteralPath (Split-Path -Parent $case.Path) -Recurse
+            Remove-Item -LiteralPath $case.Path -Force
         }
     }
 
@@ -208,6 +279,42 @@ try {
     [IO.File]::WriteAllText($referencePath, "# Long`n`nIntro.`n`n## Contents`n`n- First`n`n## First`n" + (@(1..101 | ForEach-Object { "line $_" }) -join "`n"))
     $output = @(& pwsh -NoProfile -File $verifier 2>&1)
     Assert-True ($LASTEXITCODE -eq 0) ('Verifier rejected a long reference with contents: ' + ($output -join ' '))
+
+    Write-Host 'Skill structure: accepting separate Codex AGENTS.md files whose sum exceeds 32768 bytes when each is within 32768'
+    $repoAgentsPath = Join-Path $fixture 'AGENTS.md'
+    $originalRepoAgents = [IO.File]::ReadAllText($repoAgentsPath)
+    $sharedText = [IO.File]::ReadAllText((Join-Path $fixture 'global/shared.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+    $codexOverlayText = [IO.File]::ReadAllText((Join-Path $fixture 'global/agents/codex.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+    $compiledCodexBytes = [Text.Encoding]::UTF8.GetByteCount($sharedText + "`n`n" + $codexOverlayText + "`n")
+    $repoAgentsBytes = [Text.Encoding]::UTF8.GetByteCount($originalRepoAgents)
+    $padBytes = [Math]::Max(1, 32769 - $compiledCodexBytes - $repoAgentsBytes)
+    Assert-True (($repoAgentsBytes + $padBytes + 1) -le 32768) 'Test fixture padding exceeded individual 32768-byte AGENTS.md limit.'
+    [IO.File]::WriteAllText($repoAgentsPath, $originalRepoAgents + "`n" + ('a' * $padBytes))
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 0) ('Verifier rejected separate Codex AGENTS.md files whose sum exceeds 32768 bytes: ' + ($output -join ' '))
+    $verifyJson = ($output -join "`n") | ConvertFrom-Json
+    Assert-True ([int]$verifyJson.combinedCodexInstructionBytes -gt 32768) 'Verifier did not report informational combinedCodexInstructionBytes > 32768.'
+    [IO.File]::WriteAllText($repoAgentsPath, $originalRepoAgents)
+
+    Write-Host 'Skill structure: accepting target overlay whose last line ends with trailing spaces and tabs'
+    $codexOverlayPath = Join-Path $fixture 'global/agents/codex.md'
+    $originalCodexOverlay = [IO.File]::ReadAllText($codexOverlayPath)
+    [IO.File]::WriteAllText($codexOverlayPath, $originalCodexOverlay.TrimEnd([char[]]"`r`n") + "  `t`n")
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 0) ('Verifier rejected target overlay ending with trailing spaces/tabs: ' + ($output -join ' '))
+    [IO.File]::WriteAllText($codexOverlayPath, $originalCodexOverlay)
+
+    Write-Host 'Skill structure: rejecting soft-hyphen ordinal divergence in compiled shared text'
+    $commonPath = Join-Path $fixture 'scripts/AgentCustomization.Common.ps1'
+    $originalCommon = [IO.File]::ReadAllText($commonPath)
+    $mutatedCommon = $originalCommon.Replace('return ($parts -join "`n`n") + "`n"', 'return ([char]0x00AD + ($parts -join "`n`n") + "`n")')
+    Assert-True (-not [String]::Equals($originalCommon, $mutatedCommon, [StringComparison]::Ordinal)) 'Soft-hyphen test did not mutate AgentCustomization.Common.ps1.'
+    [IO.File]::WriteAllText($commonPath, $mutatedCommon)
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 1) 'Verifier accepted U+00AD divergence in compiled instruction text.'
+    $reported = ($output -join ' ') -replace '\x1b\[[0-9;]*m', '' -replace '\s*\|\s*', ' ' -replace '\s+', ' '
+    Assert-True ($reported -like '*do not match exact ordered composition of declared sources*') "Verifier did not report exact composition mismatch on U+00AD insertion: $reported"
+    [IO.File]::WriteAllText($commonPath, $originalCommon)
 
     Write-Host "Skill structure tests: $assertions assertions passed"
 } finally {

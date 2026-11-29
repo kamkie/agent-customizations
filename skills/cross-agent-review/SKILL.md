@@ -1,6 +1,6 @@
 ---
 name: cross-agent-review
-description: Have the opposite agent engine attack a committed change, then triage every finding, fix it in credited commits, and re-review in bounded rounds. Use when Claude should be reviewed by Codex, Codex by Claude, or Copilot by the opposite model family before handoff, and when review findings must be triaged and fixed rather than only reported. Do not use for same-engine review, security-only audits, rescuing a blocked implementation, or reviewing uncommitted work.
+description: Have the opposite agent engine attack a committed change, then triage every finding, fix it in credited commits, and re-review in bounded rounds. Use when Claude should be reviewed by Codex, Codex by Claude, or Copilot or Antigravity by the opposite model family before handoff, and when review findings must be triaged and fixed rather than only reported. Do not use for same-engine review, security-only audits, rescuing a blocked implementation, or reviewing uncommitted work.
 ---
 
 # Cross-agent review
@@ -27,7 +27,7 @@ $focusPath = Join-Path ([IO.Path]::GetTempPath()) ('review-focus-' + [guid]::New
 ) -join [Environment]::NewLine | Set-Content -LiteralPath $focusPath -Encoding utf8
 
 pwsh -NoProfile -File "$skill/scripts/Invoke-CrossAgentReview.ps1" `
-    -Direction to-codex -FocusFile $focusPath
+    -Direction <to-codex|to-claude> -FocusFile $focusPath
 ```
 
 ```bash
@@ -35,22 +35,21 @@ focus_file=$(mktemp "${TMPDIR:-/tmp}/review-focus.XXXXXXXX.md")
 printf '%s\n' '<describe the requested behavior and changed scope>' \
     'Finish with ANOTHER ROUND: yes or no and one sentence explaining why.' > "$focus_file"
 bash "$skill/scripts/invoke-cross-agent-review.sh" \
-    --direction to-codex --focus-file "$focus_file"
+    --direction <to-codex|to-claude> --focus-file "$focus_file"
 ```
 
-Replace the explicit description placeholder before invoking. For each later round, include every still-unresolved finding and its current disposition in that round's focus file before invoking the reviewer, name the findings the range repairs, and ask only for a resolved or still-open answer on each of them and whether the range itself introduces a defect. Triage a still-open answer like any other finding. A repaired finding the reviewer gives no answer on is unanswered, not resolved; record it that way. The snippets create a new file each time they run; carry findings into the new file explicitly. Remove that exact file after the round ends; never use a cleanup glob that can match another task's review input.
+Replace the explicit description and direction placeholders before invoking. For each later round, include every still-unresolved finding and its current disposition in that round's focus file before invoking the reviewer, name the findings the range repairs, and ask only for a resolved or still-open answer on each of them and whether the range itself introduces a defect. Triage a still-open answer like any other finding. A repaired finding the reviewer gives no answer on is unanswered, not resolved; record it that way. The snippets create a new file each time they run; carry findings into the new file explicitly. Remove that exact file after the round ends; never use a cleanup glob that can match another task's review input.
 
-- `-Direction`/`--direction`: `to-codex` when Claude (or Copilot on a Claude model) implements, `to-claude` when Codex (or Copilot on a non-Claude model) implements.
-- A round takes minutes and outlives the tool call. Run it under `managed-jobs` with `-Lifetime Session` when session hooks are active, or `-Lifetime Persistent` on targets without session hooks (stopping the job if canceled); the default turn lifetime kills the reviewer when the turn ends while waiting. Read the verdict and result JSON from the job log as soon as they appear rather than waiting only for the job to exit. If `managed-jobs` cannot start the round, read why first: when it reports an equivalent job already starting or running, wait on that job instead of launching another reviewer; otherwise run the round attached with its whole output streamed to a log file, never through a filter that buffers it. Within three minutes, confirm from that log that the reviewer started (`[codex] Thread ready` or the Claude equivalent); if it has not, stop the round and diagnose the reviewer runtime instead of waiting.
+- `-Direction`/`--direction`: choose the opposite engine (`to-codex` or `to-claude`) as specified for the active target below.
+- A round takes minutes and outlives a short tool call. Use the active target's long-running execution mode below so the reviewer is not killed when a turn ends while waiting. Read the verdict and result JSON from the log as soon as they appear rather than waiting only for the process to exit. If `managed-jobs` reports an equivalent job already starting or running, wait on that job instead of launching another reviewer; if `managed-jobs` cannot start the round for another reason, run the round attached with its whole output streamed to a log file, never through a filter that buffers it. Within three minutes, confirm from that log that the reviewer started (`[codex] Thread ready` or the Claude equivalent); if it has not, stop the round and diagnose the reviewer runtime instead of waiting.
 - Omit the base in round 1. In every later round pass `-Base`/`--base` with the exact head the previous round reviewed.
 - `to-claude` requires an open pull request. Round 1 uses Claude's built-in PR review, which cannot receive the focus file or vote request; record no vote. Missing reviewer agreement does not reopen an evidence-backed rejection. Later rounds use a read-only prompt restricted to `base..HEAD`, and the focus file carries unresolved findings into that range review.
 - In a later round, a new finding outside `base..HEAD` is out of scope unless the reviewer names the changed line in that range that causes it. If the reviewer substantially ignores the range, the round failed and consumes no budget.
-- Claude cannot post the review to the pull request; record the result yourself when the repository expects review evidence there.
 - Keep the focus file outside the repository.
 
 The script pins the range, verifies the reviewed head on both sides of the invocation, and fails the round if the reviewer exits nonzero or the head moved. A failed round is not a review; do not count it.
 
-Reviewer output goes to **stderr**; stdout is exactly one JSON object with the `base`, `head`, `scope`, and `pullRequest` actually reviewed. On the `to-codex` contract the round vote has no schema field, so read `ANOTHER ROUND` from the reviewer's `summary` or `next_steps` text — and when it is absent or unparseable, record no vote rather than inferring one from the verdict.
+Reviewer output goes to **stderr**; stdout is exactly one JSON object with the `base`, `head`, `scope`, and `pullRequest` actually reviewed. When a round vote is absent or unparseable, record no vote rather than inferring one from the verdict.
 
 ## Then judge
 

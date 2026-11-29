@@ -40,8 +40,8 @@ $job = (& $jobs start -Name api -Executable dotnet -Arguments @('run') `
 ```
 
 - Keep short commands attached to the active tool call.
-- Default long work to hidden supervised execution. On targets with installed lifecycle hooks (Codex and Claude Code), the startup hook reconciles global state asynchronously; do not run `reconcile` around normal starts.
-- `Auto` uses the current agent turn when ownership is available (`CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID`), and resolves to `persistent` on targets without installed lifecycle hooks (GitHub Copilot). Use `-Lifetime Session` only across turns when session ownership is active, and `Persistent` across sessions or on targets without lifecycle hooks (stopping started jobs explicitly before finishing, and running `reconcile` after an interrupted session).
+- Default long work to hidden supervised execution. On targets with installed lifecycle hooks, the startup hook reconciles global state asynchronously; do not run `reconcile` around normal starts.
+- `Auto` uses the current agent turn when turn/session ownership is available, and resolves to `persistent` on targets without installed lifecycle hooks. Use `-Lifetime Session` only across turns when session ownership is active, and `Persistent` across sessions or on targets without lifecycle hooks (stopping started jobs explicitly before finishing, and running `reconcile` after an interrupted session).
 - Use the returned job instead of a global `list`; target `status` when needed. `list` prints a JSON array; narrow it with `-Status` and `-Name`, and add `-Table` only for a person to read.
 - Use `wait -Id <job-id>` when the next step needs a started job to end. It blocks until the job is completed, failed, stopped, or orphaned and returns the final record as JSON, including `exitCode` when the host recorded one; with `-Summary` it prints the status line and log tail of `run` instead. Check that status and exit code before treating the work as successful; an orphan may have no exit code.
 - To act on whichever of several jobs ends first, pass their ids together:
@@ -89,8 +89,8 @@ The gate returns after a 2xx/3xx response and stops only the newly created job o
 
 ## Advanced operations
 
-The installed session hook owns global reconciliation and retention on Codex and Claude Code. It reconciles active records and stale references, then at most once a day starts a hidden background prune of terminal records, and their managed logs, that finished more than 14 days ago; `.retention-prune.log` in the state root holds the last run's result. Run synchronous `reconcile` only to retry a reported hook failure or after an interrupted session on a target without lifecycle hooks. For any other cleanup, preview it with `prune -OlderThanDays <days> -WhatIf`, obtain explicit authorization for the reported scope, then run the same command without `-WhatIf`.
+On targets with installed lifecycle hooks, the session hook owns global reconciliation and retention. It reconciles active records and stale references, then at most once a day starts a hidden background prune of terminal records, and their managed logs, that finished more than 14 days ago; `.retention-prune.log` in the state root holds the last run's result. Run synchronous `reconcile` only to retry a reported hook failure or after an interrupted session on a target without lifecycle hooks. For any other cleanup, preview it with `prune -OlderThanDays <days> -WhatIf`, obtain explicit authorization for the reported scope, then run the same command without `-WhatIf`.
 
-Set `MANAGED_JOBS_ROOT` before starting any agent when Codex, Claude Code, or GitHub Copilot must share a non-default registry. One-off `-StateRoot` overrides are only for persistent jobs; turn and session jobs must remain visible to their cleanup hooks.
+Set `MANAGED_JOBS_ROOT` before starting any agent when multiple agent targets must share a non-default registry. One-off `-StateRoot` overrides are only for persistent jobs; turn and session jobs must remain visible to their cleanup hooks.
 
 The HTTP readiness workflow adapts Open Mercato's `om-prepare-test-env` under the MIT License; see [open-mercato-license.md](references/open-mercato-license.md).

@@ -12,12 +12,14 @@ $origin = Join-Path $testRoot 'origin.git'
 $fakeBin = Join-Path $testRoot 'bin'
 $fakeCodexHome = Join-Path $testRoot 'codex-home'
 $fakeCopilotHome = Join-Path $testRoot 'copilot-home'
+$fakeAntigravityHome = Join-Path $testRoot 'antigravity-home'
 $runnerPath = Join-Path $fakeCodexHome 'skills\claude-runner\scripts\Invoke-ClaudeRunner.ps1'
 $runnerRecord = Join-Path $testRoot 'runner-record.json'
 $focusFile = Join-Path $testRoot 'focus.md'
 $oldPath = $env:PATH
 $oldCodexHome = $env:CODEX_HOME
 $oldCopilotHome = $env:COPILOT_HOME
+$oldAntigravityHome = $env:ANTIGRAVITY_CONFIG_DIR
 $oldRunnerRecord = $env:FAKE_RUNNER_RECORD
 $oldPrHead = $env:FAKE_PR_HEAD
 $assertions = 0
@@ -90,6 +92,7 @@ param(
 )
 $promptText = if ($PromptFile) { Get-Content -LiteralPath $PromptFile -Raw } else { $null }
 [ordered]@{
+    RunnerPath = $PSCommandPath
     WorkingDirectory = $WorkingDirectory
     ReviewPr = $ReviewPr
     PromptFile = $PromptFile
@@ -185,6 +188,35 @@ exit 0
     Assert-True ($siblingRun.ExitCode -eq 0) "Installed Copilot sibling runner preference failed: $($siblingRun.Stderr)"
     Assert-True (Test-Path -LiteralPath $runnerRecord) 'Installed Copilot controller did not prefer its sibling claude-runner.'
 
+    $antigravityPluginRoot = Join-Path $fakeAntigravityHome 'plugins\agent-customizations'
+    $antigravityRunnerPath = Join-Path $antigravityPluginRoot 'skills\claude-runner\scripts\Invoke-ClaudeRunner.ps1'
+    $antigravityCrossReviewDir = Join-Path $antigravityPluginRoot 'skills\cross-agent-review\scripts'
+    $antigravityController = Join-Path $antigravityCrossReviewDir 'Invoke-CrossAgentReview.ps1'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $antigravityRunnerPath), $antigravityCrossReviewDir | Out-Null
+    Copy-Item -LiteralPath $copilotRunnerPath -Destination $antigravityRunnerPath -Force
+    Copy-Item -LiteralPath $controller -Destination $antigravityController -Force
+
+    Remove-Item -LiteralPath $runnerRecord -Force
+    $env:CODEX_HOME = Join-Path $testRoot 'empty-codex-home'
+    $env:COPILOT_HOME = Join-Path $testRoot 'empty-copilot-home'
+    $env:ANTIGRAVITY_CONFIG_DIR = $fakeAntigravityHome
+    $antigravityFallback = Invoke-Controller @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-ModelAlias', 'opus', '-Effort', 'medium')
+    Assert-True ($antigravityFallback.ExitCode -eq 0) "Antigravity config dir runner fallback failed: $($antigravityFallback.Stderr)"
+    Assert-True (Test-Path -LiteralPath $runnerRecord) 'Antigravity plugin claude-runner was not invoked.'
+    $antigravityFallbackRecord = Get-Content -LiteralPath $runnerRecord -Raw | ConvertFrom-Json
+    Assert-True ([IO.Path]::GetFullPath([string]$antigravityFallbackRecord.RunnerPath).Equals([IO.Path]::GetFullPath($antigravityRunnerPath), [StringComparison]::OrdinalIgnoreCase)) 'Antigravity fallback did not resolve claude-runner from ANTIGRAVITY_CONFIG_DIR/plugins/agent-customizations/skills/.'
+
+    Remove-Item -LiteralPath $runnerRecord -Force
+    'exit 1' | Set-Content -LiteralPath $copilotRunnerPath -Encoding utf8NoBOM
+    $env:CODEX_HOME = $fakeCodexHome
+    $env:COPILOT_HOME = $fakeCopilotHome
+    $env:ANTIGRAVITY_CONFIG_DIR = $fakeAntigravityHome
+    $antigravitySiblingRun = Invoke-Controller -ControllerPath $antigravityController -Arguments @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-ModelAlias', 'opus', '-Effort', 'medium')
+    Assert-True ($antigravitySiblingRun.ExitCode -eq 0) "Installed Antigravity plugin sibling runner preference failed: $($antigravitySiblingRun.Stderr)"
+    Assert-True (Test-Path -LiteralPath $runnerRecord) 'Installed Antigravity plugin controller did not prefer its sibling claude-runner.'
+    $antigravitySiblingRecord = Get-Content -LiteralPath $runnerRecord -Raw | ConvertFrom-Json
+    Assert-True ([IO.Path]::GetFullPath([string]$antigravitySiblingRecord.RunnerPath).Equals([IO.Path]::GetFullPath($antigravityRunnerPath), [StringComparison]::OrdinalIgnoreCase)) 'Installed Antigravity plugin controller did not invoke its sibling claude-runner.'
+
     $gitBash = Join-Path (Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)) 'bin\bash.exe'
     if (Test-Path -LiteralPath $gitBash -PathType Leaf) {
         & $gitBash -n $shellController
@@ -196,6 +228,7 @@ exit 0
     $env:PATH = $oldPath
     if ($null -eq $oldCodexHome) { Remove-Item Env:CODEX_HOME -ErrorAction SilentlyContinue } else { $env:CODEX_HOME = $oldCodexHome }
     if ($null -eq $oldCopilotHome) { Remove-Item Env:COPILOT_HOME -ErrorAction SilentlyContinue } else { $env:COPILOT_HOME = $oldCopilotHome }
+    if ($null -eq $oldAntigravityHome) { Remove-Item Env:ANTIGRAVITY_CONFIG_DIR -ErrorAction SilentlyContinue } else { $env:ANTIGRAVITY_CONFIG_DIR = $oldAntigravityHome }
     if ($null -eq $oldRunnerRecord) { Remove-Item Env:FAKE_RUNNER_RECORD -ErrorAction SilentlyContinue } else { $env:FAKE_RUNNER_RECORD = $oldRunnerRecord }
     if ($null -eq $oldPrHead) { Remove-Item Env:FAKE_PR_HEAD -ErrorAction SilentlyContinue } else { $env:FAKE_PR_HEAD = $oldPrHead }
     if (Test-Path -LiteralPath $testRoot) { Remove-Item -LiteralPath $testRoot -Recurse -Force }

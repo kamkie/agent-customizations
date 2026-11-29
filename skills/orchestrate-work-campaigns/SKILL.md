@@ -9,7 +9,7 @@ Act only as the campaign bootstrap or controller. Never implement, repair, or in
 
 Treat each repository as a delivery unit in a multi-repository campaign. In a single-repository campaign, use each independently reviewable outcome as the delivery unit. Apply the pilot, visible matrix, and denominator per unit.
 
-In Claude Code, `Use $skill-name` becomes `/skill-name`. For a standing coordinator session, follow [claude-code.md](references/claude-code.md).
+Use your active agent's skill-invocation syntax (see the target runtime section at the end if your agent uses something other than $skill-name).
 
 ## Run the Common Path
 

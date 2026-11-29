@@ -309,7 +309,7 @@ try {
     foreach ($pathMention in @(
         'mkdir -p "C:/Users/example/AppData/Local/Temp/claude/session/scratchpad"; cp a.txt b.txt',
         'cat ~/.claude/skills/cross-agent-review/references/reviewer-stance.md',
-        'git worktree remove D:/Projects/.claude-worktrees/repo/task -p',
+        'git worktree remove C:/work/.claude-worktrees/repo/task -p',
         'rm -f "$TEMP/reviewed-hashes.json"',
         'git grep claude -- docs/review.md',
         'echo "see claude -p flag"',

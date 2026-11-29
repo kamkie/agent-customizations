@@ -1,9 +1,10 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('All', 'Codex', 'Claude', 'Copilot')][string]$Target = 'All',
+    [ValidateSet('All', 'Codex', 'Claude', 'Copilot', 'Antigravity')][string]$Target = 'All',
     [string]$CodexHome,
     [string]$ClaudeHome,
     [string]$CopilotHome,
+    [string]$AntigravityHome,
     [switch]$SummaryOnly
 )
 
@@ -17,6 +18,7 @@ foreach ($targetName in Get-CustomizationTargetNames -Target $Target) {
         'codex' { $CodexHome }
         'claude' { $ClaudeHome }
         'copilot' { $CopilotHome }
+        'antigravity' { $AntigravityHome }
     }
     $resolvedHome = Resolve-CustomizationHome -TargetName $targetName -HomePath $explicitHome
     $status = @(Get-CustomizationStatus -TargetName $targetName -HomePath $resolvedHome)

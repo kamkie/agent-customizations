@@ -1,6 +1,6 @@
 # Deployment
 
-This guide owns validation, live-drift inspection, and activation of the reviewed sources declared in [`config/manifest.json`](../config/manifest.json) for Codex, Claude Code, and GitHub Copilot.
+This guide owns validation, live-drift inspection, and activation of the reviewed sources declared in [`config/manifest.json`](../config/manifest.json) for Codex, Claude Code, GitHub Copilot, and Antigravity.
 
 ## Authorization boundary
 
@@ -12,7 +12,7 @@ Edit the reviewed sources in this repository, not their installed copies. Verifi
 
 - PowerShell 7
 - Git for clean-branch deployment checks
-- A local Codex, Claude Code, and/or GitHub Copilot installation
+- A local Codex, Claude Code, GitHub Copilot, and/or Antigravity installation
 
 ## Validate the reviewed source
 
@@ -22,13 +22,13 @@ Run structural and publication-safety verification:
 pwsh ./scripts/verify.ps1
 ```
 
-Run the deployment smoke test:
+Run the full deterministic test suite (which runs `verify.ps1` plus all deterministic tests and sandbox deployment smoke tests):
 
 ```powershell
 pwsh ./scripts/test.ps1
 ```
 
-The smoke test installs into temporary sandboxes. It does not write to the live Codex, Claude Code, or GitHub Copilot configuration directories.
+The smoke test installs into temporary sandboxes. It does not write to the live Codex, Claude Code, GitHub Copilot, or Antigravity configuration directories.
 
 ## Inspect live drift
 
@@ -44,9 +44,10 @@ Inspect one target:
 pwsh ./scripts/status.ps1 -Target Codex
 pwsh ./scripts/status.ps1 -Target Claude
 pwsh ./scripts/status.ps1 -Target Copilot
+pwsh ./scripts/status.ps1 -Target Antigravity
 ```
 
-`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and `COPILOT_HOME` select non-default live directories. For one-off inspection, pass `-CodexHome <path>`, `-ClaudeHome <path>`, or `-CopilotHome <path>`.
+`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `COPILOT_HOME`, and `ANTIGRAVITY_CONFIG_DIR` select non-default live directories. For one-off inspection, pass `-CodexHome <path>`, `-ClaudeHome <path>`, `-CopilotHome <path>`, or `-AntigravityHome <path>`.
 
 The status command reports managed files as in sync, missing, different, or extra. It exits with status 1 when it detects drift. Drift is evidence to review; it is not permission to install.
 
@@ -95,6 +96,7 @@ Preview one target or an alternate home:
 pwsh ./scripts/install.ps1 -Target Codex -WhatIf
 pwsh ./scripts/install.ps1 -Target Claude -ClaudeHome <path> -WhatIf
 pwsh ./scripts/install.ps1 -Target Copilot -CopilotHome <path> -WhatIf
+pwsh ./scripts/install.ps1 -Target Antigravity -AntigravityHome <path> -WhatIf
 ```
 
 The installer runs repository verification and its clean-`main` safeguards before producing a preview. `-WhatIf` does not bypass those safeguards, so run previews from a clean, current `main` checkout.
@@ -124,11 +126,13 @@ Install only one target:
     -ExpectedInstructionHashes @{ claude = $reviewedHashes.claude }
 ./scripts/install.ps1 -Target Copilot `
     -ExpectedInstructionHashes @{ copilot = $reviewedHashes.copilot }
+./scripts/install.ps1 -Target Antigravity `
+    -ExpectedInstructionHashes @{ antigravity = $reviewedHashes.antigravity }
 ```
 
 The installer verifies the repository before writing and refuses dirty, detached, or non-`main` checkouts by default. `-AllowDirty` and `-AllowNonMain` are explicit safeguards for exceptional use; they do not grant deployment authorization.
 
-Only drifted managed files are replaced. The installer composes each target's ordered shared and overlay instruction sources into its destination file. Existing files are backed up under a timestamped `customization-backups` directory in the selected target home, and the installer checks for remaining drift before it succeeds.
+Only drifted managed files are replaced. The installer composes `global/shared.md` with each target's `global/agents/<target>.md` into its destination file (`verify.ps1` enforces Codex 0.172.0's 32,768 UTF-8 byte limit independently on the global Codex `AGENTS.md` and on the repository `AGENTS.md` while reporting `combinedCodexInstructionBytes` as informational telemetry, and enforces Antigravity's 24,000 UTF-8 byte per-file rule cap). For each deployed skill, the installer copies shared files plus only the matching target's `agents/<target>.md` and `agents/<target>-references/`, excluding `tests/` and other targets' overlay files. Existing files are backed up under a timestamped `customization-backups` directory in the selected target home, and the installer checks for remaining drift before it succeeds. Backups rename directories within the same volume; cross-volume directory junctions are not supported.
 
 `status.ps1` reports `instructionHash` for each composed instruction file: `missing` when absent, or `null` with `instructionHashError` when hashing fails. A hash error causes a nonzero exit without erasing the drift report.
 
@@ -146,15 +150,23 @@ The closing-phrase Stop hook can make an agent rewrite its ending once per turn:
 
 The Codex Git closeout hooks recognize short merge reports such as `merged` in a checkout with local `main` and remote `origin`. The prompt hook asks the agent to record the verified landed commit and exact task-owned branches and worktrees before cleanup. The Stop hook reads Git to check that the fetched target includes the merge, local `main` matches it, the reusable checkout is restored and clean, and the recorded branches and worktrees are gone. It requests one continuation when closeout remains unverified and surfaces any remaining discrepancy afterward. The agent performs the authorized changes under the shared delivery rules. The hooks read Git and keep small turn records in the system temporary directory. A completed check, subsequent turn, or session end releases those records.
 
-GitHub Copilot has no managed-jobs hook registrations in the manifest; its installed `managed-jobs` skill runs without automatic startup reconciliation or turn/session cleanup hooks, so Copilot sessions must explicitly stop started jobs and run `reconcile` after an interrupted session.
+GitHub Copilot and Antigravity have no managed-jobs hook registrations in the manifest. Copilot runs `managed-jobs` without automatic startup reconciliation or turn/session cleanup hooks, so Copilot sessions must explicitly stop started jobs and run `reconcile` after an interrupted session. Antigravity prefers native async `run_command` and `schedule` reactive wakeup; when using `managed-jobs` in explicit persistent mode (`-Lifetime Persistent`), Antigravity sessions must likewise stop started jobs explicitly and run `reconcile` after an interrupted session.
 
 ## Apply plugin changes
 
 Claude Code loads each plugin installed under `~/.claude/skills/<name>` as `<name>@skills-dir` in new sessions; `claude plugin list` shows its state. A same-named plugin loaded through `CLAUDE_CODE_PLUGIN_DIRS` or `--plugin-dir` takes precedence, so remove that entry to load the reviewed copy. Status ignores the type declarations Claude Code generates under a plugin's `.claude-plugin/types/`.
 
+Antigravity deploys its managed guidance and skills as a single reviewed plugin at `~/.gemini/config/plugins/agent-customizations/` (or under `ANTIGRAVITY_CONFIG_DIR` / `-AntigravityHome`), containing:
+
+- `plugin.json` — plugin manifest metadata;
+- `rules/AGENTS.md` — composed from `global/shared.md` and `global/agents/antigravity.md` (must remain at or below Antigravity's 24,000-byte per-file rule cap); and
+- `skills/` — Antigravity-compatible skills with target-filtered `agents/antigravity.md` and `agents/antigravity-references/` overlays.
+
+New Antigravity sessions pick up the updated plugin files automatically while unrelated plugins under `~/.gemini/config/plugins/` remain untouched.
+
 ## Switch to stock Codex prompts
 
-New installs use the selected model's built-in instructions. Personal rules come from the shared instructions and Codex overlay in `~/.codex/AGENTS.md`.
+New installs use the selected model's built-in instructions. Personal rules come from `global/shared.md` and `global/agents/codex.md` composed into `~/.codex/AGENTS.md`.
 
 Inspect the effective Codex home's `config.toml` for a top-level `model_instructions_file` setting. For example, from the repository root:
 
@@ -181,12 +193,12 @@ pwsh ./scripts/evaluate-instruction-actions.ps1 -Target codex -CodexModel gpt-6.
 
 For each selected target, the manifest owns:
 
-- the ordered sources composing the target's global instruction file;
-- the compatible skills listed for that target;
-- the target's plugins from `plugins/<target>/<name>`, copied into the manifest's plugin destination;
+- the ordered sources (`global/shared.md` + `global/agents/<target>.md`) composing the target's global instruction file (or `rules/AGENTS.md` inside Antigravity's `agent-customizations` plugin);
+- the compatible skills listed for that target, installing only shared skill files plus the target's own `agents/<target>.md` and `agents/<target>-references/` (excluding `tests/` and other targets' files);
+- the target's plugins from `plugins/<target>/<name>`, copied into the manifest's plugin destination (plus the generated `plugin.json` for Antigravity's `agent-customizations` plugin);
 - the reviewed hook scripts; and
 - the reviewed hook registrations in `hooks.json` for Codex or `settings.json` for Claude Code.
 
-The installer preserves unrelated hook entries and Claude Code settings when it merges reviewed registrations. The merge preserves those entries semantically but may reformat the machine-local JSON file.
+The installer preserves unrelated hook entries, Claude Code settings, and unrelated Antigravity plugins when it applies reviewed changes. Merging hook registrations preserves unrelated entries semantically but may reformat the machine-local JSON file.
 
 The repository does not manage unrelated settings, authentication, other plugins, marketplaces, plugin caches, memories, sessions, logs, artifacts, managed-job records, or other machine-generated state. These surfaces can contain private or machine-specific material and remain outside the reviewed source boundary.

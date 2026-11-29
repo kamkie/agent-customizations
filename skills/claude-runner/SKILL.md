@@ -1,6 +1,6 @@
 ---
 name: claude-runner
-description: Run or resume Claude Code CLI from Codex or GitHub Copilot with explicit sessions, permissions, logs, and recovery. Use for `claude -p`, PR reviews, explicit Claude delegation or rescue, and interrupted Claude sessions. Do not use for ordinary Codex, Copilot, or subagent delegation, generic process recovery, or non-Claude tasks.
+description: Run or resume Claude Code CLI from Codex, GitHub Copilot, or Antigravity with explicit sessions, permissions, logs, and recovery. Use for `claude -p`, PR reviews, explicit Claude delegation or rescue, and interrupted Claude sessions. Do not use for ordinary Codex, Copilot, Antigravity, or subagent delegation, generic process recovery, or non-Claude tasks.
 ---
 
 # Claude Runner

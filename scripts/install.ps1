@@ -93,144 +93,203 @@ foreach ($targetName in $selectedTargets) {
     }
 
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $backupRoot = Join-Path $resolvedHome "customization-backups\$timestamp"
+    $backupAttemptId = [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $backupRoot = Join-Path $resolvedHome "customization-backups\$timestamp-$backupAttemptId"
+    $installed = $false
+    $alreadyInSyncAfterLock = $false
+    $hookDrift = @()
 
     if ($PSCmdlet.ShouldProcess($resolvedHome, "Install $($drift.Count) $($targetConfig.displayName) customization change(s)")) {
-        if ($ExpectedInstructionHashes) {
-            Assert-CustomizationInstructionHash -Path (Join-Path $resolvedHome $targetConfig.instructions.destination) -Expected $ExpectedInstructionHashes[$targetName]
-        }
-        $hasPluginBundle = $null -ne $targetConfig.PSObject.Properties['pluginBundle'] -and $null -ne $targetConfig.pluginBundle
-        $directoryItems = @(Get-CustomizationDirectoryItems -TargetName $targetName)
-        $bundleItemKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        $instructionsInBundle = $false
-        if ($hasPluginBundle) {
-            Assert-CustomizationPluginBundleOwnership -Target $targetConfig -HomePath $resolvedHome
-            $bundleRootRelative = ([string]$targetConfig.pluginBundle.root).TrimEnd('/', '\').Replace('\', '/')
-            $bundleRootPrefix = $bundleRootRelative + '/'
-            $instructionsInBundle = ([string]$targetConfig.instructions.destination).Replace('\', '/').StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)
-            foreach ($item in $directoryItems) {
-                if (([string]$item.Destination).Replace('\', '/').StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-                    [void]$bundleItemKeys.Add("$($item.Kind):$($item.Name)")
-                }
-            }
-        }
-
-        New-Item -ItemType Directory -Path $resolvedHome, $backupRoot -Force | Out-Null
-
-        if ($hasPluginBundle) {
-            $bundleDrift = @($status | Where-Object {
-                $_.State -ne 'InSync' -and (
-                    $_.Kind -eq 'PluginBundle' -or
-                    ($instructionsInBundle -and $_.Kind -eq 'Instructions') -or
-                    $bundleItemKeys.Contains("$($_.Kind):$($_.Name)")
-                )
-            })
-            if ($bundleDrift.Count -gt 0) {
-                Install-CustomizationPluginBundle `
-                    -Target $targetConfig `
-                    -TargetName $targetName `
-                    -HomePath $resolvedHome `
-                    -BackupRoot $backupRoot
-            }
-        }
-
-        if (-not $instructionsInBundle) {
-            $instructionContent = Get-CustomizationInstructionContent -Target $targetConfig
-            $instructionTarget = Join-Path $resolvedHome ([string]$targetConfig.instructions.destination)
-            $instructionState = $status | Where-Object Kind -eq 'Instructions' | Select-Object -First 1
-            if ($instructionState.State -ne 'InSync') {
-                $instructionDirectory = Split-Path -Parent $instructionTarget
-                New-Item -ItemType Directory -Path $instructionDirectory -Force | Out-Null
-                if (Test-Path -LiteralPath $instructionTarget -PathType Leaf) {
-                    $instructionBackup = Join-Path $backupRoot ([string]$targetConfig.instructions.destination)
-                    New-Item -ItemType Directory -Path (Split-Path -Parent $instructionBackup) -Force | Out-Null
-                    Copy-Item -LiteralPath $instructionTarget -Destination $instructionBackup -Force
-                }
-                $temporaryInstruction = Join-Path $instructionDirectory ('.instructions.install-' + [guid]::NewGuid().ToString('N'))
-                [IO.File]::WriteAllText($temporaryInstruction, $instructionContent, [Text.UTF8Encoding]::new($false))
-                Move-Item -LiteralPath $temporaryInstruction -Destination $instructionTarget -Force
-            }
-        }
-
-        foreach ($item in $directoryItems) {
-            if ($bundleItemKeys.Contains("$($item.Kind):$($item.Name)")) { continue }
-            $itemDrift = @($status | Where-Object { $_.Kind -eq $item.Kind -and $_.Name -eq $item.Name -and $_.State -ne 'InSync' })
-            if ($itemDrift.Count -eq 0) { continue }
-
-            $destination = Join-Path $resolvedHome $item.Destination
-            $destinationRoot = Split-Path -Parent $destination
-            $staging = Join-Path $destinationRoot ('.' + $item.Name + '.install-' + [guid]::NewGuid().ToString('N'))
-            $backup = Join-Path $backupRoot $item.Destination
-
-            New-Item -ItemType Directory -Path $destinationRoot -Force | Out-Null
+        New-Item -ItemType Directory -Path $resolvedHome -Force | Out-Null
+        $lockPath = Join-Path $resolvedHome '.customization-install.lock'
+        $lockStream = $null
+        try {
             try {
-                if ($item.Kind -eq 'Skill') {
-                    New-Item -ItemType Directory -Path $staging -Force | Out-Null
-                    $skillContentMap = Get-CustomizationSkillContentMap -SkillRoot $item.Source -TargetName $targetName
-                    foreach ($entry in $skillContentMap.GetEnumerator()) {
-                        $stagedFile = Join-Path $staging $entry.Key
-                        New-Item -ItemType Directory -Path (Split-Path -Parent $stagedFile) -Force | Out-Null
-                        if ($entry.Value.Kind -eq 'Text') {
-                            [IO.File]::WriteAllText($stagedFile, [string]$entry.Value.Content, [Text.UTF8Encoding]::new($false))
+                $lockStream = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            } catch [IO.IOException] {
+                throw "Another customization install is already in progress for $resolvedHome (could not acquire lock '$lockPath'): $($_.Exception.Message)"
+            }
+
+            if ($ExpectedInstructionHashes) {
+                Assert-CustomizationInstructionHash -Path (Join-Path $resolvedHome $targetConfig.instructions.destination) -Expected $ExpectedInstructionHashes[$targetName]
+            }
+            $hasPluginBundle = $null -ne $targetConfig.PSObject.Properties['pluginBundle'] -and $null -ne $targetConfig.pluginBundle
+            $directoryItems = @(Get-CustomizationDirectoryItems -TargetName $targetName)
+            $bundleItemKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $instructionsInBundle = $false
+            if ($hasPluginBundle) {
+                Assert-CustomizationPluginBundleOwnership -Target $targetConfig -HomePath $resolvedHome
+                $bundleRootRelative = ([string]$targetConfig.pluginBundle.root).TrimEnd('/', '\').Replace('\', '/')
+                $bundleRootPrefix = $bundleRootRelative + '/'
+                $instructionsInBundle = ([string]$targetConfig.instructions.destination).Replace('\', '/').StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)
+                foreach ($item in $directoryItems) {
+                    if (([string]$item.Destination).Replace('\', '/').StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                        [void]$bundleItemKeys.Add("$($item.Kind):$($item.Name)")
+                    }
+                }
+            }
+
+            $status = @(Get-CustomizationStatus -TargetName $targetName -HomePath $resolvedHome)
+            $drift = @($status | Where-Object State -ne 'InSync')
+            if ($drift.Count -eq 0) {
+                $alreadyInSyncAfterLock = $true
+            } else {
+                New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
+
+                if ($hasPluginBundle) {
+                    $bundleDrift = @($status | Where-Object {
+                        $_.State -ne 'InSync' -and (
+                            $_.Kind -eq 'PluginBundle' -or
+                            ($instructionsInBundle -and $_.Kind -eq 'Instructions') -or
+                            $bundleItemKeys.Contains("$($_.Kind):$($_.Name)")
+                        )
+                    })
+                    if ($bundleDrift.Count -gt 0) {
+                        Install-CustomizationPluginBundle `
+                            -Target $targetConfig `
+                            -TargetName $targetName `
+                            -HomePath $resolvedHome `
+                            -BackupRoot $backupRoot
+                    }
+                }
+
+                if (-not $instructionsInBundle) {
+                    $instructionContent = Get-CustomizationInstructionContent -Target $targetConfig
+                    $instructionTarget = Join-Path $resolvedHome ([string]$targetConfig.instructions.destination)
+                    $instructionState = $status | Where-Object Kind -eq 'Instructions' | Select-Object -First 1
+                    if ($instructionState.State -ne 'InSync') {
+                        $instructionDirectory = Split-Path -Parent $instructionTarget
+                        New-Item -ItemType Directory -Path $instructionDirectory -Force | Out-Null
+                        if (Test-Path -LiteralPath $instructionTarget -PathType Leaf) {
+                            $instructionBackup = Join-Path $backupRoot ([string]$targetConfig.instructions.destination)
+                            New-Item -ItemType Directory -Path (Split-Path -Parent $instructionBackup) -Force | Out-Null
+                            Copy-Item -LiteralPath $instructionTarget -Destination $instructionBackup -Force
+                        }
+                        $temporaryInstruction = Join-Path $instructionDirectory ('.instructions.install-' + [guid]::NewGuid().ToString('N'))
+                        [IO.File]::WriteAllText($temporaryInstruction, $instructionContent, [Text.UTF8Encoding]::new($false))
+                        Move-Item -LiteralPath $temporaryInstruction -Destination $instructionTarget -Force
+                    }
+                }
+
+                foreach ($item in $directoryItems) {
+                    if ($bundleItemKeys.Contains("$($item.Kind):$($item.Name)")) { continue }
+                    $itemDrift = @($status | Where-Object { $_.Kind -eq $item.Kind -and $_.Name -eq $item.Name -and $_.State -ne 'InSync' })
+                    if ($itemDrift.Count -eq 0) { continue }
+
+                    $destination = Join-Path $resolvedHome $item.Destination
+                    $destinationRoot = Split-Path -Parent $destination
+                    $staging = Join-Path $destinationRoot ('.' + $item.Name + '.install-' + [guid]::NewGuid().ToString('N'))
+                    $backup = Join-Path $backupRoot $item.Destination
+
+                    New-Item -ItemType Directory -Path $destinationRoot -Force | Out-Null
+                    $movedExistingToBackup = $false
+                    try {
+                        if ($item.Kind -eq 'Skill') {
+                            New-Item -ItemType Directory -Path $staging -Force | Out-Null
+                            $skillContentMap = Get-CustomizationSkillContentMap -SkillRoot $item.Source -TargetName $targetName
+                            foreach ($entry in $skillContentMap.GetEnumerator()) {
+                                $stagedFile = Join-Path $staging $entry.Key
+                                New-Item -ItemType Directory -Path (Split-Path -Parent $stagedFile) -Force | Out-Null
+                                if ($entry.Value.Kind -eq 'Text') {
+                                    [IO.File]::WriteAllText($stagedFile, [string]$entry.Value.Content, [Text.UTF8Encoding]::new($false))
+                                } else {
+                                    Copy-Item -LiteralPath $entry.Value.SourcePath -Destination $stagedFile -Force
+                                }
+                            }
                         } else {
-                            Copy-Item -LiteralPath $entry.Value.SourcePath -Destination $stagedFile -Force
+                            Copy-Item -LiteralPath $item.Source -Destination $staging -Recurse -Force
+                        }
+                        if (Test-Path -LiteralPath $destination -PathType Container) {
+                            New-Item -ItemType Directory -Path (Split-Path -Parent $backup) -Force | Out-Null
+                            Move-CustomizationDirectoryExact -SourcePath $destination -DestinationPath $backup
+                            $movedExistingToBackup = $true
+                        }
+                        Move-CustomizationDirectoryExact -SourcePath $staging -DestinationPath $destination
+                    } catch {
+                        $originalError = $_
+                        $recoveryErrors = [Collections.Generic.List[string]]::new()
+                        if ($movedExistingToBackup -and -not (Test-Path -LiteralPath $destination) -and (Test-Path -LiteralPath $backup)) {
+                            try {
+                                [IO.Directory]::Move($backup, $destination)
+                            } catch {
+                                $recoveryErrors.Add("Failed to restore '$destination' from '$backup': $($_.Exception.Message)")
+                            }
+                        }
+                        if (Test-Path -LiteralPath $staging) {
+                            try {
+                                Remove-Item -LiteralPath $staging -Recurse -Force
+                            } catch {
+                                $recoveryErrors.Add("Failed to remove staging directory '$staging': $($_.Exception.Message)")
+                            }
+                        }
+                        $errorMessage = "Failed to install $($item.Kind) '$($item.Name)' at '$destination': $($originalError.Exception.Message)"
+                        if ($recoveryErrors.Count -gt 0) {
+                            $errorMessage += ' Recovery errors: ' + ($recoveryErrors -join '; ')
+                        }
+                        throw $errorMessage
+                    }
+                }
+
+                $hookDrift = @($status | Where-Object { $_.Kind -eq 'Hook' -and $_.State -ne 'InSync' })
+                if ($hookDrift.Count -gt 0) {
+                    $hookEntriesToRepair = @($targetConfig.hooks.entries | Where-Object {
+                        $hookDrift.Name -contains [string]$_.id
+                    })
+                    foreach ($entry in $hookEntriesToRepair) {
+                        $hookScriptSource = Join-Path $repositoryRoot ([string]$entry.source)
+                        $hookScriptTarget = Join-Path $resolvedHome ([string]$entry.script)
+                        $hookScriptBackup = Join-Path $backupRoot ([string]$entry.script)
+                        $hookScriptDirectory = Split-Path -Parent $hookScriptTarget
+                        $null = New-Item -ItemType Directory -Path $hookScriptDirectory -Force
+                        if (Test-Path -LiteralPath $hookScriptTarget -PathType Leaf) {
+                            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $hookScriptBackup) -Force
+                            Copy-Item -LiteralPath $hookScriptTarget -Destination $hookScriptBackup -Force
+                        }
+                        $temporaryHookScript = Join-Path $hookScriptDirectory ('.hook.install-' + [guid]::NewGuid().ToString('N'))
+                        Copy-Item -LiteralPath $hookScriptSource -Destination $temporaryHookScript -Force
+                        Move-Item -LiteralPath $temporaryHookScript -Destination $hookScriptTarget -Force
+                    }
+
+                    $hooksTarget = Join-Path $resolvedHome ([string]$targetConfig.hooks.destination)
+                    if (Test-Path -LiteralPath $hooksTarget -PathType Leaf) {
+                        Copy-Item -LiteralPath $hooksTarget -Destination (Join-Path $backupRoot ([string]$targetConfig.hooks.destination)) -Force
+                    }
+                    Update-CustomizationHookFile `
+                        -HooksPath $hooksTarget `
+                        -Entries $hookEntriesToRepair `
+                        -HomePath $resolvedHome `
+                        -Format (Get-CustomizationHookHandlerFormat -Target $targetConfig)
+                }
+
+                $remaining = @(Get-CustomizationStatus -TargetName $targetName -HomePath $resolvedHome | Where-Object State -ne 'InSync')
+                if ($remaining.Count -gt 0) {
+                    throw "Installation completed with $($remaining.Count) remaining $($targetConfig.displayName) drift item(s)."
+                }
+                $installed = $true
+            }
+        } finally {
+            if ($null -ne $lockStream) {
+                try {
+                    $lockStream.Dispose()
+                } finally {
+                    if (Test-Path -LiteralPath $lockPath -PathType Leaf) {
+                        try {
+                            Remove-Item -LiteralPath $lockPath -Force
+                        } catch {
+                            Write-Warning "Unable to remove install lock file '$lockPath': $($_.Exception.Message)"
                         }
                     }
-                } else {
-                    Copy-Item -LiteralPath $item.Source -Destination $staging -Recurse -Force
                 }
-                if (Test-Path -LiteralPath $destination -PathType Container) {
-                    New-Item -ItemType Directory -Path (Split-Path -Parent $backup) -Force | Out-Null
-                    Move-Item -LiteralPath $destination -Destination $backup
-                }
-                Move-Item -LiteralPath $staging -Destination $destination
-            } catch {
-                if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
-                if (-not (Test-Path -LiteralPath $destination) -and (Test-Path -LiteralPath $backup)) {
-                    Move-Item -LiteralPath $backup -Destination $destination
-                }
-                throw
             }
-        }
-
-        $hookDrift = @($status | Where-Object { $_.Kind -eq 'Hook' -and $_.State -ne 'InSync' })
-        if ($hookDrift.Count -gt 0) {
-            $hookEntriesToRepair = @($targetConfig.hooks.entries | Where-Object {
-                $hookDrift.Name -contains [string]$_.id
-            })
-            foreach ($entry in $hookEntriesToRepair) {
-                $hookScriptSource = Join-Path $repositoryRoot ([string]$entry.source)
-                $hookScriptTarget = Join-Path $resolvedHome ([string]$entry.script)
-                $hookScriptBackup = Join-Path $backupRoot ([string]$entry.script)
-                $hookScriptDirectory = Split-Path -Parent $hookScriptTarget
-                $null = New-Item -ItemType Directory -Path $hookScriptDirectory -Force
-                if (Test-Path -LiteralPath $hookScriptTarget -PathType Leaf) {
-                    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $hookScriptBackup) -Force
-                    Copy-Item -LiteralPath $hookScriptTarget -Destination $hookScriptBackup -Force
-                }
-                $temporaryHookScript = Join-Path $hookScriptDirectory ('.hook.install-' + [guid]::NewGuid().ToString('N'))
-                Copy-Item -LiteralPath $hookScriptSource -Destination $temporaryHookScript -Force
-                Move-Item -LiteralPath $temporaryHookScript -Destination $hookScriptTarget -Force
-            }
-
-            $hooksTarget = Join-Path $resolvedHome ([string]$targetConfig.hooks.destination)
-            if (Test-Path -LiteralPath $hooksTarget -PathType Leaf) {
-                Copy-Item -LiteralPath $hooksTarget -Destination (Join-Path $backupRoot ([string]$targetConfig.hooks.destination)) -Force
-            }
-            Update-CustomizationHookFile `
-                -HooksPath $hooksTarget `
-                -Entries $hookEntriesToRepair `
-                -HomePath $resolvedHome `
-                -Format (Get-CustomizationHookHandlerFormat -Target $targetConfig)
         }
     }
 
     if ($WhatIfPreference) { continue }
-
-    $remaining = @(Get-CustomizationStatus -TargetName $targetName -HomePath $resolvedHome | Where-Object State -ne 'InSync')
-    if ($remaining.Count -gt 0) {
-        throw "Installation completed with $($remaining.Count) remaining $($targetConfig.displayName) drift item(s)."
+    if ($alreadyInSyncAfterLock) {
+        Write-Host "$($targetConfig.displayName) customizations are already in sync at $resolvedHome"
+        continue
     }
+    if (-not $installed) { continue }
 
     Write-Host "Installed $($targetConfig.displayName) customizations to $resolvedHome"
     Write-Host "Previous files, when present, were backed up under $backupRoot"

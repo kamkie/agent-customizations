@@ -156,26 +156,21 @@ foreach ($targetName in $targetNames) {
         if ($allSourcesExist) {
             try {
                 $compiled = Get-CustomizationInstructionContent -Target $target
-                $sourceContents = [Collections.Generic.List[string]]::new()
+                $expectedParts = [Collections.Generic.List[string]]::new()
                 foreach ($source in $instructionSources) {
                     $sourceText = [IO.File]::ReadAllText((Join-Path $repositoryRoot ([string]$source))).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
-                    $sourceContents.Add($sourceText)
+                    $expectedParts.Add($sourceText)
                 }
 
-                $searchOffset = 0
-                for ($i = 0; $i -lt $sourceContents.Count; $i++) {
-                    $part = $sourceContents[$i]
-                    $foundIndex = $compiled.IndexOf($part, $searchOffset, [StringComparison]::Ordinal)
-                    if ($foundIndex -lt 0) {
-                        $errors.Add("Compiled $targetName instructions are missing or out-of-order for source '$($instructionSources[$i])'")
-                        break
-                    }
-                    $searchOffset = $foundIndex + $part.Length
+                $normalizedCompiled = $compiled.Replace("`r`n", "`n")
+                $expectedCompiled = ($expectedParts -join "`n`n") + "`n"
+                if ($normalizedCompiled -cne $expectedCompiled) {
+                    $errors.Add("Compiled $targetName instructions do not match exact ordered composition of declared sources")
                 }
 
                 $finalOverlaySource = ([string]$instructionSources[$instructionSources.Count - 1]).Replace('\', '/')
-                $finalOverlay = $sourceContents[$sourceContents.Count - 1]
-                if (-not $compiled.TrimEnd().EndsWith($finalOverlay, [StringComparison]::Ordinal)) {
+                $finalOverlay = $expectedParts[$expectedParts.Count - 1]
+                if (-not $normalizedCompiled.TrimEnd([char[]]"`r`n").EndsWith($finalOverlay, [StringComparison]::Ordinal)) {
                     $errors.Add("Compiled $targetName instructions do not end with final overlay '$finalOverlaySource'")
                 }
 
@@ -490,8 +485,9 @@ foreach ($file in $markdownFiles | Sort-Object) {
             Split-Path -Parent $file
         }
         $renderedHtml = (ConvertFrom-Markdown -LiteralPath $file).Html
-        foreach ($anchor in [regex]::Matches($renderedHtml, '<a\b[^>]*\bhref="([^"]*)"')) {
-            $link = [Net.WebUtility]::HtmlDecode($anchor.Groups[1].Value)
+        foreach ($anchor in [regex]::Matches($renderedHtml, '<a\b[^>]*\bhref=(?:"([^"]*)"|''([^'']*)'')', [Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+            $rawHref = if ($anchor.Groups[1].Success) { $anchor.Groups[1].Value } else { $anchor.Groups[2].Value }
+            $link = [Net.WebUtility]::HtmlDecode($rawHref)
             if ($link -match '^(?:[a-z][a-z0-9+.-]*:|[/\\]|#)') { continue }
             $linkTarget = [Uri]::UnescapeDataString(($link -split '[?#]', 2)[0])
             if ([string]::IsNullOrWhiteSpace($linkTarget) -or [IO.Path]::IsPathRooted($linkTarget)) { continue }

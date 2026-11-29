@@ -30,6 +30,7 @@ try {
 [fragment](existing.md#not-a-real-heading)
 [hash filename](hash%23name.md#section)
 [HTML entity](amp&name.md)
+<a href='existing.md'>single-quoted valid HTML</a>
 [external](https://example.invalid/not-requested)
 [protocol-relative](//example.invalid/not-requested)
 [custom scheme](app://example)
@@ -44,11 +45,12 @@ try {
 '@
     [IO.File]::WriteAllText($document, $content)
     Assert-True (@(Get-MissingMarkdownFileLink -Path $document).Count -eq 0) 'Valid links or code examples produced missing-file findings.'
-    [IO.File]::AppendAllText($document, "`n[missing](missing.md#section)`n[missing reference][ref]`n`n[ref]: missing-reference.md`n")
+    [IO.File]::AppendAllText($document, "`n[missing](missing.md#section)`n[missing reference][ref]`n<a href='agents/claude-references/claude-code.md'>single-quoted missing</a>`n`n[ref]: missing-reference.md`n")
     $missing = @(Get-MissingMarkdownFileLink -Path $document)
-    Assert-True ($missing.Count -eq 2) 'Missing inline and reference-style links were not both detected.'
+    Assert-True ($missing.Count -eq 3) 'Missing inline, reference-style, and single-quoted HTML links were not all detected.'
     Assert-True ($missing[0].Source -eq $document -and $missing[0].Target -eq 'missing.md') 'Missing-link finding did not identify its source and file target.'
     Assert-True ($missing[1].Target -eq 'missing-reference.md') 'Reference-style target was not resolved.'
+    Assert-True ($missing[2].Target -eq 'agents/claude-references/claude-code.md') 'Single-quoted HTML href target was not detected.'
 
     Write-Host 'Markdown links: testing anchor link resolution'
     $anchorDoc = Join-Path $sandbox 'nested/anchors.md'
@@ -68,6 +70,8 @@ try {
 [self markdig ampersand](#alpha-beta)
 [self duplicate](#repeated-1)
 [cross-file](existing.md#section)
+<a href='#1-first-step'>single-quoted valid self</a>
+<a href='existing.md#section'>single-quoted valid cross</a>
 [encoded hash file](hash%23name.md#section)
 [external anchor](https://example.invalid/page#missing)
 `[inline anchor](#missing-inline)`
@@ -77,11 +81,13 @@ try {
 '@
     [IO.File]::WriteAllText($anchorDoc, $anchorContent)
     Assert-True (@(Get-MissingMarkdownAnchorLink -Path $anchorDoc).Count -eq 0) 'Valid anchor links produced missing-anchor findings.'
-    [IO.File]::AppendAllText($anchorDoc, "`n[broken self](#no-such-heading)`n[broken cross](existing.md#no-such-section)`n")
+    [IO.File]::AppendAllText($anchorDoc, "`n[broken self](#no-such-heading)`n[broken cross](existing.md#no-such-section)`n<a href='#no-such-single-heading'>single self</a>`n<a href='existing.md#no-such-single-section'>single cross</a>`n")
     $missingAnchors = @(Get-MissingMarkdownAnchorLink -Path $anchorDoc)
-    Assert-True ($missingAnchors.Count -eq 2) 'Missing self and cross-file anchors were not both detected.'
+    Assert-True ($missingAnchors.Count -eq 4) 'Missing self, cross-file, and single-quoted HTML anchors were not all detected.'
     Assert-True ($missingAnchors[0].Anchor -eq 'no-such-heading' -and $missingAnchors[0].Target -eq '#no-such-heading') 'Broken self anchor was not reported accurately.'
     Assert-True ($missingAnchors[1].Anchor -eq 'no-such-section' -and $missingAnchors[1].Target -eq 'existing.md#no-such-section') 'Broken cross-file anchor was not reported accurately.'
+    Assert-True ($missingAnchors[2].Anchor -eq 'no-such-single-heading' -and $missingAnchors[2].Target -eq '#no-such-single-heading') 'Broken single-quoted HTML self anchor was not reported accurately.'
+    Assert-True ($missingAnchors[3].Anchor -eq 'no-such-single-section' -and $missingAnchors[3].Target -eq 'existing.md#no-such-single-section') 'Broken single-quoted HTML cross-file anchor was not reported accurately.'
 
     Write-Host 'Markdown links: testing verifier integration with shipped sources'
     $fixture = Join-Path $sandbox 'repository'
@@ -125,6 +131,16 @@ try {
     Assert-True ($LASTEXITCODE -eq 1) 'Verifier accepted a missing anchor in AGENTS.md.'
     Assert-True (($output -join ' ') -like '*Missing local Markdown anchor: AGENTS.md -> #missing-anchor-fixture*') 'Verifier did not report the missing anchor in AGENTS.md.'
     [IO.File]::WriteAllText($agentsPath, $originalAgents)
+
+    Write-Host 'Markdown links: injecting a single-quoted HTML link to a target-specific skill reference'
+    $campaignSkillPath = Join-Path $fixture 'skills/orchestrate-work-campaigns/SKILL.md'
+    $originalCampaignSkill = [IO.File]::ReadAllText($campaignSkillPath)
+    [IO.File]::WriteAllText($campaignSkillPath, $originalCampaignSkill + "`n<a href='agents/claude-references/claude-code.md'>single-quoted disallowed</a>`n")
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 1) 'Verifier accepted a single-quoted HTML link to agents/claude-references/claude-code.md.'
+    $reported = ($output -join ' ') -replace '\x1b\[[0-9;]*m', '' -replace '\s*\|\s*', ' ' -replace '\s+', ' '
+    Assert-True ($reported -like '*Disallowed link to target-specific skill reference: skills/orchestrate-work-campaigns/SKILL.md -> agents/claude-references/claude-code.md*') "Verifier did not report the single-quoted HTML disallowed skill reference link: $reported"
+    [IO.File]::WriteAllText($campaignSkillPath, $originalCampaignSkill)
 
     Write-Host "Markdown link and anchor tests: $assertions assertions passed"
 } finally {

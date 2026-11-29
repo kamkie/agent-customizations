@@ -227,6 +227,12 @@ try {
             Expected = 'Disallowed link to target-specific skill reference: skills/orchestrate-work-campaigns/SKILL.md -> agents/claude-references/claude-code.md'
         },
         @{
+            Name = 'SKILL.md single-quoted HTML link into target-specific agents references'
+            Path = Join-Path $fixture 'skills/orchestrate-work-campaigns/SKILL.md'
+            Mutate = { param($text) $text.TrimEnd() + "`n`nSee <a href='agents/claude-references/claude-code.md'>bad</a>.`n" }
+            Expected = 'Disallowed link to target-specific skill reference: skills/orchestrate-work-campaigns/SKILL.md -> agents/claude-references/claude-code.md'
+        },
+        @{
             Name = 'publication hazard in scripts'
             Path = Join-Path $fixture 'scripts/hazard-fixture.ps1'
             Mutate = { param($text) '# ' + 'ghp' + '_' + ('a' * 24) + "`n" }
@@ -289,6 +295,14 @@ try {
     $verifyJson = ($output -join "`n") | ConvertFrom-Json
     Assert-True ([int]$verifyJson.combinedCodexInstructionBytes -gt 32768) 'Verifier did not report informational combinedCodexInstructionBytes > 32768.'
     [IO.File]::WriteAllText($repoAgentsPath, $originalRepoAgents)
+
+    Write-Host 'Skill structure: accepting target overlay whose last line ends with trailing spaces and tabs'
+    $codexOverlayPath = Join-Path $fixture 'global/agents/codex.md'
+    $originalCodexOverlay = [IO.File]::ReadAllText($codexOverlayPath)
+    [IO.File]::WriteAllText($codexOverlayPath, $originalCodexOverlay.TrimEnd([char[]]"`r`n") + "  `t`n")
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 0) ('Verifier rejected target overlay ending with trailing spaces/tabs: ' + ($output -join ' '))
+    [IO.File]::WriteAllText($codexOverlayPath, $originalCodexOverlay)
 
     Write-Host "Skill structure tests: $assertions assertions passed"
 } finally {

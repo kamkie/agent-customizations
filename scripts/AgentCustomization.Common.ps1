@@ -33,8 +33,9 @@ function Get-MissingMarkdownFileLink {
     # Rendering keeps fenced and inline code examples out of the anchor list.
     $html = (ConvertFrom-Markdown -LiteralPath $Path).Html
     $baseDir = if ([string]::IsNullOrWhiteSpace($BaseDirectory)) { Split-Path -Parent $Path } else { $BaseDirectory }
-    foreach ($anchor in [regex]::Matches($html, '<a\b[^>]*\bhref="([^"]*)"')) {
-        $link = [Net.WebUtility]::HtmlDecode($anchor.Groups[1].Value)
+    foreach ($anchor in [regex]::Matches($html, '<a\b[^>]*\bhref=(?:"([^"]*)"|''([^'']*)'')', [Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+        $rawHref = if ($anchor.Groups[1].Success) { $anchor.Groups[1].Value } else { $anchor.Groups[2].Value }
+        $link = [Net.WebUtility]::HtmlDecode($rawHref)
         if ($link -match '^(?:[a-z][a-z0-9+.-]*:|[/\\]|#)') { continue }
 
         # Split before decoding so an encoded # remains part of the filename.
@@ -96,8 +97,9 @@ function Get-MissingMarkdownAnchorLink {
     $html = (ConvertFrom-Markdown -LiteralPath $Path).Html
     $baseDir = if ([string]::IsNullOrWhiteSpace($BaseDirectory)) { Split-Path -Parent $Path } else { $BaseDirectory }
     $cache = if ($SlugCache) { $SlugCache } else { [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase) }
-    foreach ($anchor in [regex]::Matches($html, '<a\b[^>]*\bhref="([^"]*)"')) {
-        $link = [Net.WebUtility]::HtmlDecode($anchor.Groups[1].Value)
+    foreach ($anchor in [regex]::Matches($html, '<a\b[^>]*\bhref=(?:"([^"]*)"|''([^'']*)'')', [Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+        $rawHref = if ($anchor.Groups[1].Success) { $anchor.Groups[1].Value } else { $anchor.Groups[2].Value }
+        $link = [Net.WebUtility]::HtmlDecode($rawHref)
         if ($link -match '^(?:[a-z][a-z0-9+.-]*:|[/\\])') { continue }
 
         $hashIndex = $link.IndexOf('#')
@@ -385,6 +387,76 @@ function Get-CustomizationPluginBundleAllowedTopLevel {
     return $allowed
 }
 
+function Get-CustomizationPluginBundleSubdirectorySpec {
+    param([Parameter(Mandatory)]$Target)
+
+    $bundleRootRelative = ([string]$Target.pluginBundle.root).TrimEnd('/', '\').Replace('\', '/')
+    $bundleRootPrefix = $bundleRootRelative + '/'
+
+    $instructionParentRel = $null
+    $instructionLeafName = $null
+    $instructionRelInsideBundle = $null
+    $instructionsProp = $Target.PSObject.Properties['instructions']
+    if ($instructionsProp -and $instructionsProp.Value -and
+        -not [string]::IsNullOrWhiteSpace([string]$instructionsProp.Value.destination)) {
+        $instructionsRelative = ([string]$instructionsProp.Value.destination).Replace('\', '/')
+        if ($instructionsRelative.StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            $instructionRelInsideBundle = $instructionsRelative.Substring($bundleRootPrefix.Length)
+            $rawParent = [IO.Path]::GetDirectoryName($instructionRelInsideBundle)
+            if (-not [string]::IsNullOrWhiteSpace($rawParent)) {
+                $instructionParentRel = $rawParent.Replace('\', '/')
+            }
+            $instructionLeafName = [IO.Path]::GetFileName($instructionRelInsideBundle)
+        }
+    }
+
+    $skillsDestination = if ($null -ne $Target.PSObject.Properties['skillsDestination'] -and
+        -not [string]::IsNullOrWhiteSpace([string]$Target.skillsDestination)) {
+        ([string]$Target.skillsDestination).TrimEnd('/', '\').Replace('\', '/')
+    } else {
+        'skills'
+    }
+    $skillsRelInsideBundle = $null
+    $ownedSkillNames = [Collections.Generic.List[string]]::new()
+    if ($skillsDestination.StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        $skillsRelInsideBundle = $skillsDestination.Substring($bundleRootPrefix.Length)
+        foreach ($skillName in @($Target.skills)) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$skillName)) {
+                $ownedSkillNames.Add([string]$skillName)
+            }
+        }
+        $pluginsProp = $Target.PSObject.Properties['plugins']
+        if ($pluginsProp -and $pluginsProp.Value -and
+            ([string]$pluginsProp.Value.destination).TrimEnd('/', '\').Replace('\', '/').Equals($skillsDestination, [StringComparison]::OrdinalIgnoreCase)) {
+            foreach ($pluginName in @($pluginsProp.Value.entries)) {
+                if (-not [string]::IsNullOrWhiteSpace([string]$pluginName)) {
+                    $ownedSkillNames.Add([string]$pluginName)
+                }
+            }
+        }
+    }
+
+    return [pscustomobject]@{
+        BundleRootRelative = $bundleRootRelative
+        InstructionRelInsideBundle = $instructionRelInsideBundle
+        InstructionParentRel = $instructionParentRel
+        InstructionLeafName = $instructionLeafName
+        SkillsRelInsideBundle = $skillsRelInsideBundle
+        OwnedSkillNames = $ownedSkillNames.ToArray()
+    }
+}
+
+function Move-CustomizationDirectoryExact {
+    param(
+        [Parameter(Mandatory)][string]$SourcePath,
+        [Parameter(Mandatory)][string]$DestinationPath
+    )
+
+    # Exact-path directory rename; fails if DestinationPath already exists
+    # rather than nesting SourcePath inside an existing directory.
+    [IO.Directory]::Move($SourcePath, $DestinationPath)
+}
+
 function Get-CustomizationPluginBundleOwnershipIssues {
     param(
         [Parameter(Mandatory)]$Target,
@@ -466,6 +538,43 @@ function Get-CustomizationPluginBundleOwnershipIssues {
             $issues.Add("Plugin bundle '$bundleRoot' top-level entry '$($entry.Name)' must be a file, not a directory")
         } elseif ($expectedKind -eq 'Directory' -and -not $entry.PSIsContainer) {
             $issues.Add("Plugin bundle '$bundleRoot' top-level entry '$($entry.Name)' must be a directory, not a file")
+        }
+    }
+
+    $subSpec = Get-CustomizationPluginBundleSubdirectorySpec -Target $Target
+    if (-not [string]::IsNullOrWhiteSpace($subSpec.InstructionParentRel)) {
+        $instructionDirPath = Join-Path $bundleRoot $subSpec.InstructionParentRel
+        if (Test-Path -LiteralPath $instructionDirPath -PathType Container) {
+            foreach ($child in Get-ChildItem -LiteralPath $instructionDirPath -Force) {
+                if ($child.Name -ceq $subSpec.InstructionLeafName) {
+                    if ($child.PSIsContainer) {
+                        $issues.Add("Plugin bundle '$bundleRoot' instruction path '$($subSpec.InstructionRelInsideBundle)' must be a file, not a directory")
+                    }
+                } else {
+                    $issues.Add("Plugin bundle '$bundleRoot' contains unexpected unmanaged entry under '$($subSpec.InstructionParentRel)': $($subSpec.InstructionParentRel)/$($child.Name)")
+                }
+            }
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($subSpec.SkillsRelInsideBundle)) {
+        $skillsDirPath = Join-Path $bundleRoot $subSpec.SkillsRelInsideBundle
+        if (Test-Path -LiteralPath $skillsDirPath -PathType Container) {
+            foreach ($child in Get-ChildItem -LiteralPath $skillsDirPath -Force) {
+                $isOwnedSkill = $false
+                foreach ($ownedName in $subSpec.OwnedSkillNames) {
+                    if ($child.Name -ceq $ownedName) {
+                        $isOwnedSkill = $true
+                        break
+                    }
+                }
+                if ($isOwnedSkill) {
+                    if (-not $child.PSIsContainer) {
+                        $issues.Add("Plugin bundle '$bundleRoot' skill entry '$($subSpec.SkillsRelInsideBundle)/$($child.Name)' must be a directory, not a file")
+                    }
+                } else {
+                    $issues.Add("Plugin bundle '$bundleRoot' contains unexpected unmanaged entry under '$($subSpec.SkillsRelInsideBundle)': $($subSpec.SkillsRelInsideBundle)/$($child.Name)")
+                }
+            }
         }
     }
 
@@ -617,18 +726,32 @@ function Install-CustomizationPluginBundle {
         New-Item -ItemType Directory -Path (Split-Path -Parent $bundleDestination) -Force | Out-Null
         if (Test-Path -LiteralPath $bundleDestination -PathType Container) {
             New-Item -ItemType Directory -Path (Split-Path -Parent $bundleBackup) -Force | Out-Null
-            Move-Item -LiteralPath $bundleDestination -Destination $bundleBackup
+            Move-CustomizationDirectoryExact -SourcePath $bundleDestination -DestinationPath $bundleBackup
             $bundleMovedToBackup = $true
         }
-        Move-Item -LiteralPath $staging -Destination $bundleDestination
+        Move-CustomizationDirectoryExact -SourcePath $staging -DestinationPath $bundleDestination
     } catch {
-        if (Test-Path -LiteralPath $staging) {
-            Remove-Item -LiteralPath $staging -Recurse -Force
-        }
+        $originalError = $_
+        $recoveryErrors = [Collections.Generic.List[string]]::new()
         if ($bundleMovedToBackup -and -not (Test-Path -LiteralPath $bundleDestination) -and (Test-Path -LiteralPath $bundleBackup)) {
-            Move-Item -LiteralPath $bundleBackup -Destination $bundleDestination
+            try {
+                [IO.Directory]::Move($bundleBackup, $bundleDestination)
+            } catch {
+                $recoveryErrors.Add("Failed to restore previous plugin bundle from '$bundleBackup' to '$bundleDestination': $($_.Exception.Message)")
+            }
         }
-        throw
+        if (Test-Path -LiteralPath $staging) {
+            try {
+                Remove-Item -LiteralPath $staging -Recurse -Force
+            } catch {
+                $recoveryErrors.Add("Failed to remove staged plugin bundle '$staging': $($_.Exception.Message)")
+            }
+        }
+        $errorMessage = "Failed to install plugin bundle '$bundleName' at '$bundleDestination': $($originalError.Exception.Message)"
+        if ($recoveryErrors.Count -gt 0) {
+            $errorMessage += ' Recovery errors: ' + ($recoveryErrors -join '; ')
+        }
+        throw $errorMessage
     }
 }
 
@@ -972,7 +1095,54 @@ function Get-CustomizationStatus {
         })
 
         if (Test-Path -LiteralPath $bundleRootPath -PathType Container) {
+            $bundleName = [string]$target.pluginBundle.name
             $reportedBundlePaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $addExtraEntry = {
+                param([IO.FileSystemInfo]$FsEntry)
+                if ($FsEntry.PSIsContainer) {
+                    $nestedFiles = @(Get-ChildItem -LiteralPath $FsEntry.FullName -Recurse -File -Force)
+                    if ($nestedFiles.Count -eq 0) {
+                        $relInside = [IO.Path]::GetRelativePath($bundleRootPath, $FsEntry.FullName).Replace('\', '/')
+                        $entryRelative = ($bundleRootRelative + '/' + $relInside).Replace('\', '/')
+                        if ($reportedBundlePaths.Add($entryRelative)) {
+                            $results.Add([pscustomobject]@{
+                                Target = $TargetName
+                                Kind = 'PluginBundle'
+                                Name = $bundleName
+                                RelativePath = $entryRelative
+                                State = 'Extra'
+                            })
+                        }
+                    } else {
+                        foreach ($nestedFile in $nestedFiles) {
+                            $nestedRel = [IO.Path]::GetRelativePath($bundleRootPath, $nestedFile.FullName).Replace('\', '/')
+                            $entryRelative = ($bundleRootRelative + '/' + $nestedRel).Replace('\', '/')
+                            if ($reportedBundlePaths.Add($entryRelative)) {
+                                $results.Add([pscustomobject]@{
+                                    Target = $TargetName
+                                    Kind = 'PluginBundle'
+                                    Name = $bundleName
+                                    RelativePath = $entryRelative
+                                    State = 'Extra'
+                                })
+                            }
+                        }
+                    }
+                } else {
+                    $relInside = [IO.Path]::GetRelativePath($bundleRootPath, $FsEntry.FullName).Replace('\', '/')
+                    $entryRelative = ($bundleRootRelative + '/' + $relInside).Replace('\', '/')
+                    if ($reportedBundlePaths.Add($entryRelative)) {
+                        $results.Add([pscustomobject]@{
+                            Target = $TargetName
+                            Kind = 'PluginBundle'
+                            Name = $bundleName
+                            RelativePath = $entryRelative
+                            State = 'Extra'
+                        })
+                    }
+                }
+            }
+
             foreach ($shadowRel in @('.antigravity-plugin/plugin.json', '.gemini-plugin/plugin.json')) {
                 $shadowPath = Join-Path $bundleRootPath $shadowRel
                 if (Test-Path -LiteralPath $shadowPath) {
@@ -981,7 +1151,7 @@ function Get-CustomizationStatus {
                         $results.Add([pscustomobject]@{
                             Target = $TargetName
                             Kind = 'PluginBundle'
-                            Name = [string]$target.pluginBundle.name
+                            Name = $bundleName
                             RelativePath = $shadowRelative
                             State = 'Extra'
                         })
@@ -1008,7 +1178,7 @@ function Get-CustomizationStatus {
                             $results.Add([pscustomobject]@{
                                 Target = $TargetName
                                 Kind = 'PluginBundle'
-                                Name = [string]$target.pluginBundle.name
+                                Name = $bundleName
                                 RelativePath = $entryRelative
                                 State = 'Different'
                             })
@@ -1017,44 +1187,45 @@ function Get-CustomizationStatus {
                     continue
                 }
 
-                if ($entry.PSIsContainer) {
-                    $nestedFiles = @(Get-ChildItem -LiteralPath $entry.FullName -Recurse -File -Force)
-                    if ($nestedFiles.Count -eq 0) {
-                        $entryRelative = ($bundleRootRelative + '/' + $entry.Name).Replace('\', '/')
-                        if ($reportedBundlePaths.Add($entryRelative)) {
-                            $results.Add([pscustomobject]@{
-                                Target = $TargetName
-                                Kind = 'PluginBundle'
-                                Name = [string]$target.pluginBundle.name
-                                RelativePath = $entryRelative
-                                State = 'Extra'
-                            })
+                & $addExtraEntry $entry
+            }
+
+            $subSpec = Get-CustomizationPluginBundleSubdirectorySpec -Target $target
+            if (-not [string]::IsNullOrWhiteSpace($subSpec.InstructionParentRel)) {
+                $instructionDirPath = Join-Path $bundleRootPath $subSpec.InstructionParentRel
+                if (Test-Path -LiteralPath $instructionDirPath -PathType Container) {
+                    foreach ($child in Get-ChildItem -LiteralPath $instructionDirPath -Force) {
+                        if ($child.Name -cne $subSpec.InstructionLeafName) {
+                            & $addExtraEntry $child
                         }
-                    } else {
-                        foreach ($nestedFile in $nestedFiles) {
-                            $nestedRel = [IO.Path]::GetRelativePath($bundleRootPath, $nestedFile.FullName).Replace('\', '/')
-                            $entryRelative = ($bundleRootRelative + '/' + $nestedRel).Replace('\', '/')
+                    }
+                }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($subSpec.SkillsRelInsideBundle)) {
+                $skillsDirPath = Join-Path $bundleRootPath $subSpec.SkillsRelInsideBundle
+                if (Test-Path -LiteralPath $skillsDirPath -PathType Container) {
+                    foreach ($child in Get-ChildItem -LiteralPath $skillsDirPath -Force) {
+                        $isOwnedSkill = $false
+                        foreach ($ownedName in $subSpec.OwnedSkillNames) {
+                            if ($child.Name -ceq $ownedName) {
+                                $isOwnedSkill = $true
+                                break
+                            }
+                        }
+                        if (-not $isOwnedSkill) {
+                            & $addExtraEntry $child
+                        } elseif (-not $child.PSIsContainer) {
+                            $entryRelative = ($bundleRootRelative + '/' + $subSpec.SkillsRelInsideBundle + '/' + $child.Name).Replace('\', '/')
                             if ($reportedBundlePaths.Add($entryRelative)) {
                                 $results.Add([pscustomobject]@{
                                     Target = $TargetName
                                     Kind = 'PluginBundle'
-                                    Name = [string]$target.pluginBundle.name
+                                    Name = $bundleName
                                     RelativePath = $entryRelative
-                                    State = 'Extra'
+                                    State = 'Different'
                                 })
                             }
                         }
-                    }
-                } else {
-                    $entryRelative = ($bundleRootRelative + '/' + $entry.Name).Replace('\', '/')
-                    if ($reportedBundlePaths.Add($entryRelative)) {
-                        $results.Add([pscustomobject]@{
-                            Target = $TargetName
-                            Kind = 'PluginBundle'
-                            Name = [string]$target.pluginBundle.name
-                            RelativePath = $entryRelative
-                            State = 'Extra'
-                        })
                     }
                 }
             }

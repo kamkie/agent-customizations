@@ -307,6 +307,72 @@ try {
     Assert-True $midStageFailed 'Simulated mid-staging failure did not abort Install-CustomizationPluginBundle.'
     Assert-BundleUnchanged -Scenario 'mid-staging failure'
 
+    # Sol-R2-3 & Opus-R2-1: Unowned files/directories inside bundle rules/ and skills/
+    # must be reported as Extra by status.ps1 AND rejected by install.ps1 before any write.
+    $subOwnershipCases = @(
+        @{
+            Name = 'unowned rule file rules/extra.md'
+            RelInsideBundle = 'rules/extra.md'
+            Content = '# Local extra rule'
+            ExpectedPattern = 'unexpected unmanaged entry under ''rules'': rules/extra\.md'
+        },
+        @{
+            Name = 'unowned skill directory skills/local-skill/SKILL.md'
+            RelInsideBundle = 'skills/local-skill/SKILL.md'
+            Content = "---`nname: local-skill`ndescription: Local skill.`n---`n`n# Local`n"
+            ExpectedPattern = 'unexpected unmanaged entry under ''skills'': skills/local-skill'
+        }
+    )
+    $subCaseIndex = 0
+    foreach ($subCase in $subOwnershipCases) {
+        $subCaseIndex++
+        $subRoot = Join-Path $root "sub-ownership-case-$subCaseIndex"
+        $subCodex = Join-Path $subRoot 'codex'
+        $subClaude = Join-Path $subRoot 'claude'
+        $subCopilot = Join-Path $subRoot 'copilot'
+        $subAntigravity = Join-Path $subRoot 'antigravity'
+        $null = New-Item -ItemType Directory -Path $subCodex, $subClaude, $subCopilot -Force
+        [IO.File]::WriteAllText((Join-Path $subCodex 'AGENTS.md'), 'Unmodified codex instruction')
+        $subCodexBeforeHash = Get-CustomizationInstructionHash (Join-Path $subCodex 'AGENTS.md')
+
+        & $installer -Target Antigravity -AntigravityHome $subAntigravity -AllowDirty -AllowNonMain | Out-Null
+        $subAntigravityBackupDir = Join-Path $subAntigravity 'customization-backups'
+        if (Test-Path -LiteralPath $subAntigravityBackupDir) {
+            Remove-Item -LiteralPath $subAntigravityBackupDir -Recurse -Force
+        }
+
+        $unownedPath = Join-Path (Join-Path $subAntigravity 'plugins/agent-customizations') $subCase.RelInsideBundle
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $unownedPath) -Force
+        [IO.File]::WriteAllText($unownedPath, $subCase.Content)
+
+        $subStatusOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $subAntigravity -SummaryOnly)
+        Assert-True ($LASTEXITCODE -eq 1) "status.ps1 claimed InSync for $($subCase.Name)."
+        $subReport = ($subStatusOutput -join "`n") | ConvertFrom-Json
+        Assert-True ($subReport.drift -ge 1 -and $subReport.targets[0].extra -ge 1) "status.ps1 did not report Extra drift for $($subCase.Name)."
+
+        $detailedStatus = @(Get-CustomizationStatus -TargetName 'antigravity' -HomePath $subAntigravity)
+        $expectedRelPath = ('plugins/agent-customizations/' + $subCase.RelInsideBundle).Replace('\', '/')
+        $matchingExtra = @($detailedStatus | Where-Object { $_.State -eq 'Extra' -and $_.RelativePath -eq $expectedRelPath })
+        Assert-True ($matchingExtra.Count -eq 1) "Get-CustomizationStatus did not report '$expectedRelPath' as Extra."
+
+        $subInstallRejected = $false
+        try {
+            & $installer -Target All -CodexHome $subCodex -ClaudeHome $subClaude -CopilotHome $subCopilot `
+                -AntigravityHome $subAntigravity -AllowDirty -AllowNonMain | Out-Null
+        } catch {
+            $subInstallRejected = $_.Exception.Message -match $subCase.ExpectedPattern
+        }
+        Assert-True $subInstallRejected "install.ps1 did not reject $($subCase.Name)."
+        Assert-True ((Get-CustomizationInstructionHash (Join-Path $subCodex 'AGENTS.md')) -eq $subCodexBeforeHash) "Rejected $($subCase.Name) modified an earlier target."
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $subCodex 'customization-backups')) -and
+            -not (Test-Path -LiteralPath (Join-Path $subClaude 'customization-backups')) -and
+            -not (Test-Path -LiteralPath (Join-Path $subCopilot 'customization-backups')) -and
+            -not (Test-Path -LiteralPath $subAntigravityBackupDir)) "Rejected $($subCase.Name) created backup directories."
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $subClaude 'CLAUDE.md')) -and
+            -not (Test-Path -LiteralPath (Join-Path $subCopilot 'copilot-instructions.md'))) "Rejected $($subCase.Name) wrote to other target homes."
+        Assert-True ([IO.File]::ReadAllText($unownedPath) -ceq $subCase.Content) "Rejected $($subCase.Name) altered or removed the unowned file."
+    }
+
     # Case B: failure during atomic swap after moving prior bundle to backup -> rollback must restore prior bundle.
     $swapFailBackup = Join-Path $rollbackHome 'customization-backups/swap-fail-test'
     $swapFailed = $false
@@ -314,18 +380,18 @@ try {
     $script:observedStagingOutsidePlugins = $false
     try {
         & {
-            function Move-Item {
-                param([Parameter(Mandatory)][string]$LiteralPath, [Parameter(Mandatory)][string]$Destination, [switch]$Force)
+            function Move-CustomizationDirectoryExact {
+                param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
                 $script:moveCallCount++
                 if ($script:moveCallCount -eq 2) {
-                    $stagingParent = [IO.Path]::GetFullPath((Split-Path -Parent $LiteralPath))
+                    $stagingParent = [IO.Path]::GetFullPath((Split-Path -Parent $SourcePath))
                     $expectedHomeParent = [IO.Path]::GetFullPath($rollbackHome)
                     if ($stagingParent.Equals($expectedHomeParent, [StringComparison]::OrdinalIgnoreCase)) {
                         $script:observedStagingOutsidePlugins = $true
                     }
                     throw 'Simulated swap failure'
                 }
-                Microsoft.PowerShell.Management\Move-Item -LiteralPath $LiteralPath -Destination $Destination -Force:$Force
+                [IO.Directory]::Move($SourcePath, $DestinationPath)
             }
             Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $rollbackHome -BackupRoot $swapFailBackup
         }
@@ -335,6 +401,122 @@ try {
     Assert-True $swapFailed 'Simulated swap failure did not abort Install-CustomizationPluginBundle.'
     Assert-True $script:observedStagingOutsidePlugins 'Bundle staging directory was not located directly under the target home outside plugins/.'
     Assert-BundleUnchanged -Scenario 'swap failure rollback'
+
+    # Case C (Sol-R2-1): publication fails AND staging cleanup ALSO fails due to a locked file inside staging.
+    # Rollback must still restore the previous live bundle and must not mask the original error.
+    $lockedCleanupBackup = Join-Path $rollbackHome 'customization-backups/locked-cleanup-test'
+    $lockedCleanupError = ''
+    $script:moveCallCount = 0
+    $script:lockedStagingStream = $null
+    $script:lockedStagingDir = $null
+    try {
+        try {
+            & {
+                function Move-CustomizationDirectoryExact {
+                    param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+                    $script:moveCallCount++
+                    if ($script:moveCallCount -eq 2) {
+                        $script:lockedStagingDir = $SourcePath
+                        $lockedFile = Join-Path $SourcePath 'plugin.json'
+                        $script:lockedStagingStream = [IO.File]::Open($lockedFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+                        throw 'Simulated swap failure with locked staging'
+                    }
+                    [IO.Directory]::Move($SourcePath, $DestinationPath)
+                }
+                Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $rollbackHome -BackupRoot $lockedCleanupBackup
+            }
+        } catch {
+            $lockedCleanupError = $_.Exception.Message
+        }
+
+        Assert-True ($lockedCleanupError -like '*Simulated swap failure with locked staging*') "Original swap error was masked when staging cleanup failed: $lockedCleanupError"
+        Assert-True ($lockedCleanupError -like '*Recovery errors:*Failed to remove staged plugin bundle*') "Staging cleanup recovery error was not appended separately: $lockedCleanupError"
+
+        $restoredFiles = @(Get-ChildItem -LiteralPath $rollbackBundleDir -Recurse -File -Force | Sort-Object FullName)
+        Assert-True ($restoredFiles.Count -eq $priorSnapshot.Count) 'Previous live bundle file count was not restored when staging cleanup failed.'
+        foreach ($file in $restoredFiles) {
+            $rel = [IO.Path]::GetRelativePath($rollbackBundleDir, $file.FullName).Replace('\', '/')
+            Assert-True ($priorSnapshot.Contains($rel) -and (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -eq $priorSnapshot[$rel]) "Previous live bundle file '$rel' was not restored when staging cleanup failed."
+        }
+        $pluginsChildren = @(Get-ChildItem -LiteralPath $rollbackPluginsDir -Force | Select-Object -ExpandProperty Name)
+        Assert-True ($pluginsChildren.Count -eq 1 -and $pluginsChildren[0] -ceq 'agent-customizations') 'Unexpected entry under plugins/ after locked-staging rollback.'
+    } finally {
+        if ($null -ne $script:lockedStagingStream) {
+            $script:lockedStagingStream.Dispose()
+            $script:lockedStagingStream = $null
+        }
+        if (-not [string]::IsNullOrWhiteSpace($script:lockedStagingDir) -and (Test-Path -LiteralPath $script:lockedStagingDir)) {
+            Remove-Item -LiteralPath $script:lockedStagingDir -Recurse -Force
+        }
+    }
+
+    # Case D (Sol-R2-2): exact-path swap fails cleanly without nesting staging if destination already exists.
+    $collisionHome = Join-Path $root 'antigravity-collision'
+    & $installer -Target Antigravity -AntigravityHome $collisionHome -AllowDirty -AllowNonMain | Out-Null
+    $collisionBundleDir = Join-Path $collisionHome 'plugins/agent-customizations'
+    $collisionBackup = Join-Path $collisionHome 'customization-backups/collision-test'
+    $collisionFailed = $false
+    $script:moveCallCount = 0
+    try {
+        & {
+            function Move-CustomizationDirectoryExact {
+                param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+                $script:moveCallCount++
+                if ($script:moveCallCount -eq 2) {
+                    $null = New-Item -ItemType Directory -Path $DestinationPath -Force
+                    [IO.File]::WriteAllText((Join-Path $DestinationPath 'competing.txt'), 'concurrent bundle')
+                }
+                [IO.Directory]::Move($SourcePath, $DestinationPath)
+            }
+            Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $collisionHome -BackupRoot $collisionBackup
+        }
+    } catch {
+        $collisionFailed = $true
+    }
+    Assert-True $collisionFailed 'Exact-path swap did not fail when destination already existed.'
+    $nestedStaging = @(Get-ChildItem -LiteralPath $collisionBundleDir -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
+    Assert-True ($nestedStaging.Count -eq 0) 'Exact-path swap nested staging inside an existing destination directory.'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $collisionBundleDir 'competing.txt')) -ceq 'concurrent bundle') 'Existing destination was modified when exact-path swap failed.'
+    $strayCollisionStaging = @(Get-ChildItem -LiteralPath $collisionHome -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
+    Assert-True ($strayCollisionStaging.Count -eq 0) 'Staging directory was not cleaned up after exact-path collision failure.'
+
+    # Case E (Sol-R2-2): exclusive lock on .customization-install.lock blocks overlapping install cleanly,
+    # and rapid sequential installs get unique backup directories without leaving a lock file behind.
+    $lockHome = Join-Path $root 'antigravity-lock'
+    & $installer -Target Antigravity -AntigravityHome $lockHome -AllowDirty -AllowNonMain | Out-Null
+    $lockRuleFile = Join-Path $lockHome 'plugins/agent-customizations/rules/AGENTS.md'
+    $lockPath = Join-Path $lockHome '.customization-install.lock'
+    Assert-True (-not (Test-Path -LiteralPath $lockPath)) 'Install left behind .customization-install.lock after completion.'
+    [IO.File]::WriteAllText($lockRuleFile, 'Drifted rule while locked')
+    $backupsBeforeLock = @(Get-ChildItem -LiteralPath (Join-Path $lockHome 'customization-backups') -Directory -Force | Select-Object -ExpandProperty Name)
+    $lockHeldError = ''
+    $externalLock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        try {
+            & $installer -Target Antigravity -AntigravityHome $lockHome -AllowDirty -AllowNonMain | Out-Null
+        } catch {
+            $lockHeldError = $_.Exception.Message
+        }
+        Assert-True ($lockHeldError -like '*Another customization install is already in progress*') "Held install lock did not reject overlapping install cleanly: $lockHeldError"
+        Assert-True ([IO.File]::ReadAllText($lockRuleFile) -ceq 'Drifted rule while locked') 'Blocked install modified target instructions while lock was held.'
+        $backupsWhileLocked = @(Get-ChildItem -LiteralPath (Join-Path $lockHome 'customization-backups') -Directory -Force | Select-Object -ExpandProperty Name)
+        Assert-True ($backupsWhileLocked.Count -eq $backupsBeforeLock.Count) 'Blocked install created a backup directory while lock was held.'
+        $nestedWhileLocked = @(Get-ChildItem -LiteralPath (Join-Path $lockHome 'plugins/agent-customizations') -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
+        Assert-True ($nestedWhileLocked.Count -eq 0) 'Blocked install nested staging inside bundle destination.'
+        Assert-True (Test-Path -LiteralPath $lockPath -PathType Leaf) 'Blocked install removed another process''s lock file.'
+    } finally {
+        $externalLock.Dispose()
+    }
+
+    & $installer -Target Antigravity -AntigravityHome $lockHome -AllowDirty -AllowNonMain | Out-Null
+    Assert-True (-not (Test-Path -LiteralPath $lockPath)) 'Install did not remove .customization-install.lock after releasing lock.'
+    [IO.File]::WriteAllText($lockRuleFile, 'Second rapid drift')
+    & $installer -Target Antigravity -AntigravityHome $lockHome -AllowDirty -AllowNonMain | Out-Null
+    $allLockBackups = @(Get-ChildItem -LiteralPath (Join-Path $lockHome 'customization-backups') -Directory -Force | Select-Object -ExpandProperty Name)
+    Assert-True ($allLockBackups.Count -eq 3) "Expected 3 unique backup directories across 3 installs, found $($allLockBackups.Count): $($allLockBackups -join ', ')"
+    foreach ($backupName in $allLockBackups) {
+        Assert-True ($backupName -cmatch '^\d{8}-\d{6}-[0-9a-f]{8}$') "Backup directory '$backupName' does not match unique timestamp-guid format."
+    }
 
     Write-Host "Instruction installation precondition tests: OK ($assertions assertions)"
 } finally {

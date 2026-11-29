@@ -41,10 +41,10 @@ deployment targets.
     resolved/obsolete/duplicate items, fix stale facts, remove overlap, and
     rank remaining work, shared by Codex, Claude Code, GitHub Copilot, and
     Antigravity.
-  - `skills/jira-closeout` — close out delivered Jira tickets, cross-team
-    handoffs, split follow-ups, and completed project epics when tracker
-    mutations are authorized, shared by Codex, Claude Code, GitHub Copilot, and
-    Antigravity.
+  - `skills/jira-closeout` — maintain and close out primary Jira tickets
+    anchored to authorized delivery work, cross-team handoffs, split
+    follow-ups, and completed project epics, shared by Codex, Claude Code,
+    GitHub Copilot, and Antigravity.
   - `skills/lavish` — pinned, loopback-only HTML artifact review with
     annotations and guarded publishing, setup, and update operations for Codex.
   - `skills/managed-jobs` — durable supervision for long-running local

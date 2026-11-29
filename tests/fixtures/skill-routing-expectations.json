@@ -85,6 +85,9 @@
     "jira-split-followup": {
       "skill": "jira-closeout"
     },
+    "jira-lifecycle-milestone": {
+      "skill": "jira-closeout"
+    },
     "lavish-comparison": {
       "skill": "lavish"
     },
@@ -200,6 +203,9 @@
       "skill": "none"
     },
     "none-multi-file-change": {
+      "skill": "none"
+    },
+    "none-jira-readonly-question": {
       "skill": "none"
     }
   }

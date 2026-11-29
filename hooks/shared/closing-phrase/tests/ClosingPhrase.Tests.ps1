@@ -91,4 +91,75 @@ foreach ($inputText in $silent) {
     Assert-True ((Invoke-Hook $inputText) -eq '') "This input must not block or print anything: $inputText"
 }
 
+# Footer consistency checks (evaluated on the last 1,500 chars).
+$archiveContradiction = @"
+This session is finished and can be archived.
+
+**Done:** Opened PR #12 with the implementation.
+**Not done:** PR #12 CI checks
+**Next:** Waiting on: PR #12 CI checks.
+"@
+
+$archiveContradictionLong = "This session is finished and can be archived.`n`n" +
+    ("**Done:** " + ('Completed step details. ' * 25)) + "`n" +
+    "**Not done:** PR #12 CI checks`n" +
+    "**Next:** Waiting on: PR #12 CI checks."
+
+$nextContradiction = @"
+**Done:** Opened PR #12 with the implementation.
+**Not done:** PR #12 CI checks
+**Next:** no further action required
+"@
+
+$nextContradictionPunct = @"
+**Done:** Opened PR #12 with the implementation.
+**Not done:** Verify release notes
+**Next:** No further action required.
+"@
+
+$footerBlocked = @(
+    @($archiveContradiction, 'PR #12 CI checks', 'Reconcile the contradiction'),
+    @($archiveContradictionLong, 'PR #12 CI checks', 'Reconcile the contradiction'),
+    @($nextContradiction, 'PR #12 CI checks', 'no further action required'),
+    @($nextContradictionPunct, 'Verify release notes', 'no further action required')
+)
+foreach ($case in $footerBlocked) {
+    $raw = Invoke-Hook (New-StopPayload $case[0])
+    Assert-True ($raw -and $raw -notmatch '[^\x20-\x7E]') "Footer contradiction block must be one line of ASCII JSON: $($case[0])"
+    $result = $raw | ConvertFrom-Json
+    Assert-True ($result.decision -eq 'block') "Footer contradiction should be blocked: $($case[0])"
+    Assert-True ($result.reason.Contains($case[1])) "Footer contradiction reason should mention '$($case[1])': $($result.reason)"
+    Assert-True ($result.reason.Contains($case[2])) "Footer contradiction reason should mention '$($case[2])': $($result.reason)"
+    Assert-True (@($result.PSObject.Properties.Name).Count -eq 2) 'A footer contradiction block carries only decision and reason.'
+}
+
+$footerAllowed = @(
+    @"
+The session is finished and can be archived.
+
+**Done:** Merged PR #12 and cleaned up local branches.
+**Not done:** nothing
+**Next:** no further action required
+"@,
+    @"
+The session is finished and can be archived.
+
+**Done:** Merged PR #12 and cleaned up local branches.
+**Not done:** Nothing.
+**Next:** No further action required.
+"@,
+    @"
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@
+)
+foreach ($ending in $footerAllowed) {
+    Assert-True ((Invoke-Hook (New-StopPayload $ending)) -eq '') "Consistent footer should pass: $ending"
+}
+
+# stop_hook_active: true bypasses both footer contradiction checks.
+Assert-True ((Invoke-Hook (New-StopPayload $archiveContradiction -Active $true)) -eq '') 'Archive contradiction must pass when stop_hook_active is true.'
+Assert-True ((Invoke-Hook (New-StopPayload $nextContradiction -Active $true)) -eq '') 'Next contradiction must pass when stop_hook_active is true.'
+
 [pscustomobject]@{ result = 'passed'; assertions = $assertionCount } | ConvertTo-Json

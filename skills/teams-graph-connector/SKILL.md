@@ -1,6 +1,6 @@
 ---
 name: teams-graph-connector
-description: Check, summarize, catch up on, or search Microsoft Teams chats, channels, meeting chats, chat or message links, conversations with named people, and older history through a Graph-backed connector in Codex or Claude Code. Also governs explicitly requested Teams messages and replies. Do not use for Outlook mail, calendar, or SharePoint files.
+description: Check, summarize, catch up on, or search Microsoft Teams chats, channels, meeting chats, chat or message links, conversations with named people, and older history through a Graph-backed connector. Also governs explicitly requested Teams messages and replies. Do not use for Outlook mail, calendar, or SharePoint files.
 ---
 
 # Teams via a Graph-backed connector
@@ -9,26 +9,14 @@ Use the connected Teams tools on the user's behalf. Make one connector call at a
 
 ## Select the connector
 
-Discover the connected tools and inspect their schemas before calling them. Use the bindings for the available connector, not the other agent's tool names. If neither surface is available, report the missing Teams connector.
-
-| Surface | Recent chat read | Find a chat without a link |
-| --- | --- | --- |
-| Codex Teams app | `fetch(path=<user's Teams link or returned path>)`; with a known ID, `list_chat_messages(chat_id=<id>)` | `resolve_chat(participant_names=<names>, topic=<topic>)`, supplying the known filters |
-| Claude Microsoft 365 MCP | `read_resource` on `teams:///chats/<encoded-id>/messages` | Page `teams_list_chats`, matching member names or topic |
-
-In Claude, take the chat ID from `https://teams.microsoft.com/l/chat/<id>/...` when present and URL-encode the ID for the resource URI (`:` becomes `%3A`, `@` becomes `%40`). Otherwise use the ID returned by chat discovery. In Codex, prefer the exact returned `path` or the supplied Teams link over reconstructing IDs. Resolve ambiguous matches before reading or writing a destination.
+Discover the connected Teams tools and inspect their schemas before calling them. Use the bindings for the active connector surface below. If no Teams connector surface is available, report the missing Teams connector. Resolve ambiguous matches before reading or writing a destination.
 
 ## Read and summarize
 
-1. Resolve the supplied link, chat ID, participants, or topic using the bindings above, then read the recent conversation in one call.
-2. Inspect timestamps, ordering, truncation, and any continuation metadata. A recent read or search hit is not proof of full history. In Claude, the chat resource returns the 50 most recently updated messages, so a reaction or edit can push newer sent messages out. When its `truncated` note appears, treat as complete only messages created strictly after the oldest `lastModifiedDateTime` returned, and only if every returned message has one; never use the oldest `createdDateTime` as that boundary. Fetch individual full bodies only when previews omit text, tables, lists, or attachments needed for the request; use returned paths or per-message resource URIs.
+1. Resolve the supplied link, chat ID, participants, or topic using the active connector bindings, then read the recent conversation in one call.
+2. Inspect timestamps, ordering, truncation, and any continuation metadata. A recent read or search hit is not proof of full history. Fetch individual full bodies only when previews omit text, tables, lists, or attachments needed for the request; use returned paths or per-message resource URIs.
 3. When the discussion points to a meeting or workshop, check its linked meeting chat if it is relevant to the requested summary.
 4. Attribute statements to people with dates and times. Mark edits using returned edit metadata (such as `lastEditedDateTime`), and identify system events using `messageType` other than `message` and `eventDetail` when available. State the period read in full, periods reached only through search, and gaps. If completeness cannot be established, label coverage partial.
-
-For channels, older history, search, sending tool selection, or a throttled call, read only the matching customization:
-
-- [Codex Teams app](references/codex.md): canonical paths, automatic pagination, scoped search, channel replies, and Codex waiting tools.
-- [Claude Microsoft 365 MCP](references/claude.md): resource limits, last-modified completeness boundaries, older-history search windows, channel cursors, and Claude `Monitor` waiting.
 
 ## Shared boundaries
 

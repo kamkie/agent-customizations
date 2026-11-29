@@ -1,6 +1,6 @@
 # Claude Microsoft 365 MCP customization
 
-Use these bindings with Claude Code's Microsoft 365 (Graph) MCP connector. Check current tool schemas and returned metadata for limits and paging. Do not apply Codex Teams app parameters to these tools. The [shared entrypoint](../SKILL.md) owns authorization and reporting boundaries.
+Use these bindings with Claude Code's Microsoft 365 (Graph) MCP connector. Check current tool schemas and returned metadata for limits and paging. Do not apply Codex Teams app parameters to these tools. The [shared entrypoint](../../SKILL.md) owns authorization and reporting boundaries.
 
 ## Tools and limits
 
@@ -17,7 +17,7 @@ Use returned per-message URIs for full bodies. Previews stop at about 300 charac
 
 ## Recent-read completeness
 
-The [entrypoint's read steps](../SKILL.md#read-and-summarize) own the completeness boundary for the chat resource. It holds because an unreturned message was last updated, and thus created, no later than the oldest returned `lastModifiedDateTime`. Keep searched periods separately labeled in the final coverage.
+The [entrypoint](../../SKILL.md) owns the completeness boundary for the chat resource. It holds because an unreturned message was last updated, and thus created, no later than the oldest returned `lastModifiedDateTime`. Keep searched periods separately labeled in the final coverage.
 
 ## Older chat history
 
@@ -37,7 +37,7 @@ Resolve `teamId` with `teams_list_teams` and `channelId` with `teams_list_channe
 
 ## Write bindings
 
-Discover the connector's send, reply, or create-chat action and inspect its schema for the exact target IDs and text parameters. Do not substitute Codex action names. Apply the shared explicit request, confirmation, and read-only write-fallback boundary in [SKILL.md](../SKILL.md#shared-boundaries) before and on any write.
+Discover the connector's send, reply, or create-chat action and inspect its schema for the exact target IDs and text parameters. Do not substitute Codex action names. Apply the shared explicit request, confirmation, and read-only write-fallback boundary in [SKILL.md](../../SKILL.md#shared-boundaries) before and on any write.
 
 ## Waiting after throttling
 

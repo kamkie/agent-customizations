@@ -219,7 +219,9 @@ if ($Direction -eq 'to-codex') {
     $installedHome = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath((Split-Path -Parent $installedSkillsRoot)))
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
     $copilotHome = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { Join-Path $HOME '.copilot' }
-    $normalizedAgentHomes = @($codexHome, $copilotHome) | ForEach-Object {
+    $antigravityConfigDir = if ($env:ANTIGRAVITY_CONFIG_DIR) { $env:ANTIGRAVITY_CONFIG_DIR } else { Join-Path $HOME '.gemini/config' }
+    $antigravityPluginHome = Join-Path $antigravityConfigDir 'plugins/agent-customizations'
+    $normalizedAgentHomes = @($codexHome, $copilotHome, $antigravityPluginHome, $antigravityConfigDir) | ForEach-Object {
         [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($_))
     }
     $runnerCandidates = @(
@@ -229,8 +231,13 @@ if ($Direction -eq 'to-codex') {
         }
         if ($env:CODEX_HOME) { Join-Path $env:CODEX_HOME 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1' }
         if ($env:COPILOT_HOME) { Join-Path $env:COPILOT_HOME 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1' }
+        if ($env:ANTIGRAVITY_CONFIG_DIR) {
+            Join-Path $env:ANTIGRAVITY_CONFIG_DIR 'plugins/agent-customizations/skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
+            Join-Path $env:ANTIGRAVITY_CONFIG_DIR 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
+        }
         Join-Path $codexHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
         Join-Path $copilotHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
+        Join-Path $antigravityPluginHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
     )
     $runner = $runnerCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
     if (-not $runner) {

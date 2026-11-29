@@ -108,7 +108,7 @@ When implementation is already authorized, preserve the shaped decision as the w
 
 ## Compatibility
 
-Use this text-only workflow with Codex or Claude Code on any operating system. Discover repository-specific tools and policies at runtime. When necessary evidence cannot be gathered with the available capabilities, label the gap and keep the recommendation provisional instead of inventing support.
+Use this text-only workflow on any supported agent and operating system. Discover repository-specific tools and policies at runtime. When necessary evidence cannot be gathered with the available capabilities, label the gap and keep the recommendation provisional instead of inventing support.
 
 ## Provenance
 

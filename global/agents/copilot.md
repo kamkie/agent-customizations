@@ -6,6 +6,8 @@ In a Copilot App worktree session, rename an auto-generated branch with `rename_
 
 When a session starts with an auto-generated name and `rename_session` is available, set a concise sentence-case title once the task is clear.
 
+Pair `session-ledger` with a scratchpad note; because Copilot has no installed lifecycle hooks, pass `-SessionId` explicitly and run `clear` when done.
+
 ## Subagents and delegation
 
 When delegating with `task` or `create_session`, pass the discovered base, owned paths, validation, and delivery boundaries, and omit model, reasoning-effort, and context-tier overrides unless the user or persistent instructions explicitly require them.

@@ -390,8 +390,43 @@ function Get-CustomizationPluginBundleAllowedTopLevel {
         'rules' = 'Directory'
         'skills' = 'Directory'
     }
+    $bundleProperty = $Target.PSObject.Properties['pluginBundle']
+    $bundleRootPrefix = if ($bundleProperty -and $bundleProperty.Value -and -not [string]::IsNullOrWhiteSpace([string]$bundleProperty.Value.root)) {
+        ([string]$bundleProperty.Value.root).TrimEnd('/', '\').Replace('\', '/') + '/'
+    } else {
+        $null
+    }
     if ($Target.PSObject.Properties.Name -contains 'hooks' -and $null -ne $Target.hooks) {
-        $allowed['hooks'] = 'Directory'
+        if (-not [string]::IsNullOrWhiteSpace($bundleRootPrefix)) {
+            $hooksDestProp = $Target.hooks.PSObject.Properties['destination']
+            if ($hooksDestProp -and -not [string]::IsNullOrWhiteSpace([string]$hooksDestProp.Value)) {
+                $hooksDestRel = ([string]$hooksDestProp.Value).Replace('\', '/')
+                if ($hooksDestRel.StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    $destInside = $hooksDestRel.Substring($bundleRootPrefix.Length)
+                    if ($destInside -like '*/*') {
+                        $allowed[($destInside -split '/', 2)[0]] = 'Directory'
+                    } else {
+                        $allowed[$destInside] = 'File'
+                    }
+                }
+            }
+            foreach ($entry in @($Target.hooks.entries)) {
+                if ($null -eq $entry) { continue }
+                $scriptProp = $entry.PSObject.Properties['script']
+                if (-not $scriptProp -or [string]::IsNullOrWhiteSpace([string]$scriptProp.Value)) { continue }
+                $scriptRel = ([string]$scriptProp.Value).Replace('\', '/')
+                if ($scriptRel.StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    $scriptInside = $scriptRel.Substring($bundleRootPrefix.Length)
+                    if ($scriptInside -like '*/*') {
+                        $allowed[($scriptInside -split '/', 2)[0]] = 'Directory'
+                    } else {
+                        $allowed[$scriptInside] = 'File'
+                    }
+                }
+            }
+        } else {
+            $allowed['hooks'] = 'Directory'
+        }
     }
     return $allowed
 }
@@ -445,6 +480,43 @@ function Get-CustomizationPluginBundleSubdirectorySpec {
         }
     }
 
+    $hooksInBundle = $false
+    $hooksDestinationRelInsideBundle = $null
+    $ownedHookScriptRelSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $ownedHookAncestorDirSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $ownedHookTopDirSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $hooksProp = $Target.PSObject.Properties['hooks']
+    if ($hooksProp -and $hooksProp.Value) {
+        $hooksDestProp = $hooksProp.Value.PSObject.Properties['destination']
+        if ($hooksDestProp -and -not [string]::IsNullOrWhiteSpace([string]$hooksDestProp.Value)) {
+            $hooksDestRel = ([string]$hooksDestProp.Value).Replace('\', '/')
+            if ($hooksDestRel.StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                $hooksInBundle = $true
+                $hooksDestinationRelInsideBundle = $hooksDestRel.Substring($bundleRootPrefix.Length)
+            }
+        }
+        foreach ($entry in @($hooksProp.Value.entries)) {
+            if ($null -eq $entry) { continue }
+            $scriptProp = $entry.PSObject.Properties['script']
+            if (-not $scriptProp -or [string]::IsNullOrWhiteSpace([string]$scriptProp.Value)) { continue }
+            $scriptRel = ([string]$scriptProp.Value).Replace('\', '/')
+            if ($scriptRel.StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                $hooksInBundle = $true
+                $scriptInside = $scriptRel.Substring($bundleRootPrefix.Length)
+                [void]$ownedHookScriptRelSet.Add($scriptInside)
+                $segments = @($scriptInside -split '/')
+                if ($segments.Count -gt 1) {
+                    [void]$ownedHookTopDirSet.Add($segments[0])
+                    $prefix = ''
+                    for ($idx = 0; $idx -lt ($segments.Count - 1); $idx++) {
+                        $prefix = if ([string]::IsNullOrEmpty($prefix)) { $segments[$idx] } else { "$prefix/$($segments[$idx])" }
+                        [void]$ownedHookAncestorDirSet.Add($prefix)
+                    }
+                }
+            }
+        }
+    }
+
     return [pscustomobject]@{
         BundleRootRelative = $bundleRootRelative
         InstructionRelInsideBundle = $instructionRelInsideBundle
@@ -452,6 +524,11 @@ function Get-CustomizationPluginBundleSubdirectorySpec {
         InstructionLeafName = $instructionLeafName
         SkillsRelInsideBundle = $skillsRelInsideBundle
         OwnedSkillNames = $ownedSkillNames.ToArray()
+        HooksInBundle = $hooksInBundle
+        HooksDestinationRelInsideBundle = $hooksDestinationRelInsideBundle
+        OwnedHookScriptRelPaths = @($ownedHookScriptRelSet | Sort-Object)
+        OwnedHookAncestorDirs = @($ownedHookAncestorDirSet | Sort-Object)
+        OwnedHookTopDirs = @($ownedHookTopDirSet | Sort-Object)
     }
 }
 
@@ -586,6 +663,53 @@ function Get-CustomizationPluginBundleOwnershipIssues {
             }
         }
     }
+    foreach ($topHookDir in $subSpec.OwnedHookTopDirs) {
+        $hooksDirPath = Join-Path $bundleRoot $topHookDir
+        if (-not (Test-Path -LiteralPath $hooksDirPath -PathType Container)) { continue }
+        $reportedUnhandledDirPrefixes = [Collections.Generic.List[string]]::new()
+        foreach ($child in Get-ChildItem -LiteralPath $hooksDirPath -Recurse -Force | Sort-Object FullName) {
+            $relInside = [IO.Path]::GetRelativePath($bundleRoot, $child.FullName).Replace('\', '/')
+            $underReportedDir = $false
+            foreach ($prefix in $reportedUnhandledDirPrefixes) {
+                if ($relInside.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    $underReportedDir = $true
+                    break
+                }
+            }
+            if ($underReportedDir) { continue }
+
+            $isOwnedScript = $false
+            foreach ($ownedScript in $subSpec.OwnedHookScriptRelPaths) {
+                if ($relInside -ceq $ownedScript) {
+                    $isOwnedScript = $true
+                    break
+                }
+            }
+            $isOwnedAncestorDir = $false
+            foreach ($ownedDir in $subSpec.OwnedHookAncestorDirs) {
+                if ($relInside -ceq $ownedDir) {
+                    $isOwnedAncestorDir = $true
+                    break
+                }
+            }
+
+            if ($child.PSIsContainer) {
+                if ($isOwnedScript) {
+                    $issues.Add("Plugin bundle '$bundleRoot' hook script path '$relInside' must be a file, not a directory")
+                    $reportedUnhandledDirPrefixes.Add($relInside + '/')
+                } elseif (-not $isOwnedAncestorDir) {
+                    $issues.Add("Plugin bundle '$bundleRoot' contains unexpected unmanaged entry under '$topHookDir': $relInside")
+                    $reportedUnhandledDirPrefixes.Add($relInside + '/')
+                }
+            } else {
+                if ($isOwnedAncestorDir) {
+                    $issues.Add("Plugin bundle '$bundleRoot' hook directory '$relInside' must be a directory, not a file")
+                } elseif (-not $isOwnedScript) {
+                    $issues.Add("Plugin bundle '$bundleRoot' contains unexpected unmanaged entry under '$topHookDir': $relInside")
+                }
+            }
+        }
+    }
 
     return $issues.ToArray()
 }
@@ -648,6 +772,8 @@ function Install-CustomizationPluginBundle {
     $directoryItems = @(Get-CustomizationDirectoryItems -TargetName $TargetName | Where-Object {
         ([string]$_.Destination).Replace('\', '/').StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)
     })
+    $subSpec = Get-CustomizationPluginBundleSubdirectorySpec -Target $Target
+    $hooksInBundle = [bool]$subSpec.HooksInBundle
 
     $bundleMovedToBackup = $false
     try {
@@ -698,6 +824,39 @@ function Install-CustomizationPluginBundle {
             }
         }
 
+        $stagedHookScripts = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $stagedHooksPath = $null
+        $hookFormat = $null
+        if ($hooksInBundle) {
+            $repositoryRoot = Get-CustomizationRepositoryRoot
+            $hookFormat = Get-CustomizationHookHandlerFormat -Target $Target
+            foreach ($entry in @($Target.hooks.entries)) {
+                $scriptRel = ([string]$entry.script).Replace('\', '/')
+                if (-not $scriptRel.StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    throw "Hook '$($entry.id)' script '$scriptRel' must reside inside plugin bundle '$bundleRootRelative'."
+                }
+                $scriptRelInsideBundle = $scriptRel.Substring($bundleRootPrefix.Length)
+                $hookScriptSource = Join-Path $repositoryRoot ([string]$entry.source)
+                if (-not (Test-Path -LiteralPath $hookScriptSource -PathType Leaf)) {
+                    throw "Hook script source not found: $($entry.source)"
+                }
+                $stagedHookScript = Join-Path $staging $scriptRelInsideBundle
+                New-Item -ItemType Directory -Path (Split-Path -Parent $stagedHookScript) -Force | Out-Null
+                Copy-Item -LiteralPath $hookScriptSource -Destination $stagedHookScript -Force
+                $stagedHookScripts[$scriptRelInsideBundle] = $hookScriptSource
+            }
+            if ([string]::IsNullOrWhiteSpace($subSpec.HooksDestinationRelInsideBundle)) {
+                throw "Plugin bundle target '$TargetName' hooks destination must reside inside '$bundleRootRelative'."
+            }
+            $stagedHooksPath = Join-Path $staging $subSpec.HooksDestinationRelInsideBundle
+            Update-CustomizationHookFile `
+                -HooksPath $stagedHooksPath `
+                -Entries @($Target.hooks.entries) `
+                -HomePath $HomePath `
+                -Format $hookFormat `
+                -BundleRootRelative $bundleRootRelative
+        }
+
         # Validate the staged bundle is complete before touching the live destination.
         if (-not (Test-TextContentEqual -Expected $bundleContent -Target $stagedManifest)) {
             throw "Staged plugin bundle manifest validation failed: $stagedManifest"
@@ -729,6 +888,32 @@ function Install-CustomizationPluginBundle {
                 if (-not $stagedFiles.ContainsKey($expectedKey)) {
                     throw "Staged plugin bundle $($expected.Item.Kind) '$($expected.Item.Name)' is missing expected file '$expectedKey'."
                 }
+            }
+        }
+        if ($hooksInBundle) {
+            foreach ($pair in $stagedHookScripts.GetEnumerator()) {
+                $stagedScriptFile = Join-Path $staging $pair.Key
+                if (-not (Test-FilesEqual -Source $pair.Value -Target $stagedScriptFile)) {
+                    throw "Staged plugin bundle hook script validation failed: $($pair.Key)"
+                }
+            }
+            if (-not (Test-Path -LiteralPath $stagedHooksPath -PathType Leaf)) {
+                throw "Staged plugin bundle is missing hooks file: $($subSpec.HooksDestinationRelInsideBundle)"
+            }
+            foreach ($entry in @($Target.hooks.entries)) {
+                $stagedHookState = Get-CustomizationHookState `
+                    -HooksPath $stagedHooksPath `
+                    -Entry $entry `
+                    -HomePath $HomePath `
+                    -Format $hookFormat `
+                    -BundleRootRelative $bundleRootRelative
+                if ($stagedHookState -cne 'InSync') {
+                    throw "Staged plugin bundle hook '$($entry.id)' validation failed with state '$stagedHookState'."
+                }
+            }
+            if ($hookFormat -eq 'antigravity' -and
+                -not (Test-CustomizationAntigravityBundleHooksClean -HooksPath $stagedHooksPath -Entries @($Target.hooks.entries))) {
+                throw "Staged plugin bundle Antigravity hooks.json schema validation failed: $stagedHooksPath"
             }
         }
 
@@ -821,14 +1006,29 @@ function Test-TextContentEqual {
     return [String]::Equals($Expected.Replace("`r`n", "`n"), $actual, [StringComparison]::Ordinal)
 }
 
+function Test-AntigravityGroupedHookEvent {
+    param([Parameter(Mandatory)][string]$EventName)
+
+    return $EventName -cin @('PreToolUse', 'PostToolUse')
+}
+
 function Get-CustomizationHookCommand {
     param(
         [Parameter(Mandatory)][string]$HomePath,
         [Parameter(Mandatory)]$Entry,
+        [ValidateSet('codex', 'claude', 'antigravity')][string]$Format = 'codex',
+        [string]$BundleRootRelative,
         [switch]$WithoutManagedIdentity
     )
 
     $scriptPath = Join-Path $HomePath ([string]$Entry.script)
+    if ($Format -eq 'antigravity' -and -not [string]::IsNullOrWhiteSpace($BundleRootRelative)) {
+        $normalizedScript = ([string]$Entry.script).Replace('\', '/')
+        $bundlePrefix = $BundleRootRelative.TrimEnd('/', '\').Replace('\', '/') + '/'
+        if ($normalizedScript.StartsWith($bundlePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            $scriptPath = './' + $normalizedScript.Substring($bundlePrefix.Length)
+        }
+    }
     $command = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "' + $scriptPath + '"'
     if ($WithoutManagedIdentity) { return $command }
     return $command + ' -ManagedHookId "' + [string]$Entry.id + '"'
@@ -848,11 +1048,13 @@ function Test-CustomizationHookHandlerIdentity {
     param(
         [Parameter(Mandatory)]$Handler,
         [Parameter(Mandatory)]$Entry,
-        [Parameter(Mandatory)][string]$HomePath
+        [Parameter(Mandatory)][string]$HomePath,
+        [ValidateSet('codex', 'claude', 'antigravity')][string]$Format = 'codex',
+        [string]$BundleRootRelative
     )
 
-    $expectedCommand = Get-CustomizationHookCommand -HomePath $HomePath -Entry $Entry
-    $legacyCommand = Get-CustomizationHookCommand -HomePath $HomePath -Entry $Entry -WithoutManagedIdentity
+    $expectedCommand = Get-CustomizationHookCommand -HomePath $HomePath -Entry $Entry -Format $Format -BundleRootRelative $BundleRootRelative
+    $legacyCommand = Get-CustomizationHookCommand -HomePath $HomePath -Entry $Entry -Format $Format -BundleRootRelative $BundleRootRelative -WithoutManagedIdentity
     $identitySuffix = ' -ManagedHookId "' + [string]$Entry.id + '"'
     foreach ($field in @('command', 'commandWindows')) {
         $property = $Handler.PSObject.Properties[$field]
@@ -869,19 +1071,49 @@ function Test-CustomizationHookHandlerIdentity {
 
 function Test-CustomizationHookDefinition {
     param(
-        [Parameter(Mandatory)]$Group,
+        [AllowNull()]$Group,
         [Parameter(Mandatory)]$Handler,
         [Parameter(Mandatory)]$Entry,
         [Parameter(Mandatory)][string]$HomePath,
-        [ValidateSet('codex', 'claude')][string]$Format = 'codex'
+        [ValidateSet('codex', 'claude', 'antigravity')][string]$Format = 'codex',
+        [string]$BundleRootRelative
     )
 
     $expectedMatcher = if ($Entry.PSObject.Properties.Name -contains 'matcher') { [string]$Entry.matcher } else { '' }
+    $expectedCommand = Get-CustomizationHookCommand -HomePath $HomePath -Entry $Entry -Format $Format -BundleRootRelative $BundleRootRelative
+    $expectedAsync = $Entry.PSObject.Properties.Name -contains 'async' -and [bool]$Entry.async
+
+    if ($Format -eq 'antigravity') {
+        $isGrouped = Test-AntigravityGroupedHookEvent -EventName ([string]$Entry.event)
+        if ($isGrouped) {
+            if ($null -eq $Group) { return $false }
+            $actualMatcher = if ($Group.PSObject.Properties.Name -contains 'matcher') { [string]$Group.matcher } else { '' }
+            if ($actualMatcher -cne $expectedMatcher) { return $false }
+        } else {
+            if ($null -ne $Group) { return $false }
+        }
+
+        $allowedProperties = @('type', 'command', 'timeout')
+        if ($expectedAsync) { $allowedProperties += 'async' }
+        foreach ($property in $Handler.PSObject.Properties) {
+            if ($property.Name -notin $allowedProperties) { return $false }
+        }
+        $typeProperty = $Handler.PSObject.Properties['type']
+        $commandProperty = $Handler.PSObject.Properties['command']
+        $timeoutProperty = $Handler.PSObject.Properties['timeout']
+        if (-not $typeProperty -or -not $commandProperty -or -not $timeoutProperty) { return $false }
+        $asyncProperty = $Handler.PSObject.Properties['async']
+        if ($expectedAsync -and (-not $asyncProperty -or
+            $asyncProperty.Value -isnot [bool] -or -not [bool]$asyncProperty.Value)) { return $false }
+        return ([string]$typeProperty.Value -ceq 'command' -and
+            [string]$commandProperty.Value -ceq $expectedCommand -and
+            [int]$timeoutProperty.Value -eq [int]$Entry.timeout)
+    }
+
+    if ($null -eq $Group) { return $false }
     $actualMatcher = if ($Group.PSObject.Properties.Name -contains 'matcher') { [string]$Group.matcher } else { '' }
     if ($actualMatcher -cne $expectedMatcher) { return $false }
 
-    $expectedCommand = Get-CustomizationHookCommand -HomePath $HomePath -Entry $Entry
-    $expectedAsync = $Entry.PSObject.Properties.Name -contains 'async' -and [bool]$Entry.async
     if ($Format -eq 'claude') {
         # A managed Claude Code handler contains only the reviewed execution
         # fields; any other field changes semantics or fails settings validation.
@@ -921,18 +1153,136 @@ function Test-CustomizationHookDefinition {
     return $actualStatus -ceq $expectedStatus
 }
 
+function Test-CustomizationAntigravityBundleHooksClean {
+    param(
+        [Parameter(Mandatory)][string]$HooksPath,
+        [Parameter(Mandatory)][object[]]$Entries
+    )
+
+    if (-not (Test-Path -LiteralPath $HooksPath -PathType Leaf)) { return $false }
+    try {
+        $config = Get-Content -LiteralPath $HooksPath -Raw | ConvertFrom-Json
+    } catch {
+        return $false
+    }
+    if ($null -eq $config -or $config -isnot [PSCustomObject]) { return $false }
+
+    $expectedByHookName = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    foreach ($entry in $Entries) {
+        $hookName = [string]$entry.hookName
+        $eventName = [string]$entry.event
+        if (-not $expectedByHookName.ContainsKey($hookName)) {
+            $expectedByHookName[$hookName] = [Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
+        }
+        $eventCounts = $expectedByHookName[$hookName]
+        if ($eventCounts.ContainsKey($eventName)) {
+            $eventCounts[$eventName] = $eventCounts[$eventName] + 1
+        } else {
+            $eventCounts[$eventName] = 1
+        }
+    }
+
+    $topProps = @($config.PSObject.Properties)
+    if ($topProps.Count -ne $expectedByHookName.Count) { return $false }
+
+    foreach ($hookNameProp in $topProps) {
+        if (-not $expectedByHookName.ContainsKey($hookNameProp.Name)) { return $false }
+        if ($null -eq $hookNameProp.Value -or $hookNameProp.Value -isnot [PSCustomObject]) { return $false }
+        $expectedEvents = $expectedByHookName[$hookNameProp.Name]
+        $eventProps = @($hookNameProp.Value.PSObject.Properties)
+        if ($eventProps.Count -ne $expectedEvents.Count) { return $false }
+        foreach ($eventProp in $eventProps) {
+            if (-not $expectedEvents.ContainsKey($eventProp.Name)) { return $false }
+            if ($eventProp.Value -isnot [System.Array]) { return $false }
+            $expectedCount = $expectedEvents[$eventProp.Name]
+            $isGrouped = Test-AntigravityGroupedHookEvent -EventName $eventProp.Name
+            if ($isGrouped) {
+                $handlerCount = 0
+                foreach ($group in $eventProp.Value) {
+                    if ($null -eq $group -or $group -isnot [PSCustomObject]) { return $false }
+                    $hooksProp = $group.PSObject.Properties['hooks']
+                    if (-not $hooksProp -or $hooksProp.Value -isnot [System.Array]) { return $false }
+                    foreach ($groupProp in $group.PSObject.Properties) {
+                        if ($groupProp.Name -cnotin @('matcher', 'hooks')) { return $false }
+                    }
+                    $handlerCount += @($hooksProp.Value).Count
+                }
+                if ($handlerCount -ne $expectedCount) { return $false }
+            } else {
+                if (@($eventProp.Value).Count -ne $expectedCount) { return $false }
+                foreach ($handler in $eventProp.Value) {
+                    if ($null -eq $handler -or $handler -isnot [PSCustomObject]) { return $false }
+                    if ($null -ne $handler.PSObject.Properties['hooks']) { return $false }
+                }
+            }
+        }
+    }
+
+    return $true
+}
+
 function Get-CustomizationHookState {
     param(
         [Parameter(Mandatory)][string]$HooksPath,
         [Parameter(Mandatory)]$Entry,
         [Parameter(Mandatory)][string]$HomePath,
-        [ValidateSet('codex', 'claude')][string]$Format = 'codex'
+        [ValidateSet('codex', 'claude', 'antigravity')][string]$Format = 'codex',
+        [string]$BundleRootRelative
     )
 
     if (-not (Test-Path -LiteralPath $HooksPath -PathType Leaf)) { return 'Missing' }
     try {
         $config = Get-Content -LiteralPath $HooksPath -Raw | ConvertFrom-Json
     } catch {
+        return 'Different'
+    }
+
+    if ($Format -eq 'antigravity') {
+        if ($null -eq $config -or $config -isnot [PSCustomObject]) { return 'Different' }
+        $candidateCount = 0
+        $exactCount = 0
+        $expectedHookName = if ($Entry.PSObject.Properties['hookName']) { [string]$Entry.hookName } else { '' }
+        $expectedEvent = [string]$Entry.event
+        $expectedGrouped = Test-AntigravityGroupedHookEvent -EventName $expectedEvent
+
+        foreach ($hookNameProp in $config.PSObject.Properties) {
+            if ($null -eq $hookNameProp.Value -or $hookNameProp.Value -isnot [PSCustomObject]) { continue }
+            foreach ($eventProp in $hookNameProp.Value.PSObject.Properties) {
+                $isArray = ($eventProp.Value -is [System.Array])
+                foreach ($item in @($eventProp.Value)) {
+                    if ($null -eq $item -or $item -isnot [PSCustomObject]) { continue }
+                    $hooksProp = $item.PSObject.Properties['hooks']
+                    if ($null -ne $hooksProp) {
+                        $hooksArrayValid = ($hooksProp.Value -is [System.Array])
+                        foreach ($handler in @($hooksProp.Value)) {
+                            if ($null -eq $handler -or $handler -isnot [PSCustomObject]) { continue }
+                            if (-not (Test-CustomizationHookHandlerIdentity -Handler $handler -Entry $Entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative)) { continue }
+                            $candidateCount++
+                            if ($isArray -and $hooksArrayValid -and
+                                $hookNameProp.Name -ceq $expectedHookName -and
+                                $eventProp.Name -ceq $expectedEvent -and
+                                $expectedGrouped -and
+                                (Test-CustomizationHookDefinition -Group $item -Handler $handler -Entry $Entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative)) {
+                                $exactCount++
+                            }
+                        }
+                    } else {
+                        if (-not (Test-CustomizationHookHandlerIdentity -Handler $item -Entry $Entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative)) { continue }
+                        $candidateCount++
+                        if ($isArray -and
+                            $hookNameProp.Name -ceq $expectedHookName -and
+                            $eventProp.Name -ceq $expectedEvent -and
+                            (-not $expectedGrouped) -and
+                            (Test-CustomizationHookDefinition -Group $null -Handler $item -Entry $Entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative)) {
+                            $exactCount++
+                        }
+                    }
+                }
+            }
+        }
+
+        if ($candidateCount -eq 0) { return 'Missing' }
+        if ($candidateCount -eq 1 -and $exactCount -eq 1) { return 'InSync' }
         return 'Different'
     }
 
@@ -944,10 +1294,10 @@ function Get-CustomizationHookState {
     foreach ($eventProperty in $config.hooks.PSObject.Properties) {
         foreach ($group in @($eventProperty.Value)) {
             foreach ($handler in @($group.hooks)) {
-                if (-not (Test-CustomizationHookHandlerIdentity -Handler $handler -Entry $Entry -HomePath $HomePath)) { continue }
+                if (-not (Test-CustomizationHookHandlerIdentity -Handler $handler -Entry $Entry -HomePath $HomePath -Format $Format -BundleRootRelative $BundleRootRelative)) { continue }
                 $candidateCount++
                 if ($eventProperty.Name -ceq [string]$Entry.event -and
-                    (Test-CustomizationHookDefinition -Group $group -Handler $handler -Entry $Entry -HomePath $HomePath -Format $Format)) {
+                    (Test-CustomizationHookDefinition -Group $group -Handler $handler -Entry $Entry -HomePath $HomePath -Format $Format -BundleRootRelative $BundleRootRelative)) {
                     $exactCount++
                 }
             }
@@ -963,11 +1313,13 @@ function Test-CustomizationHookHandlerMapIdentity {
     param(
         [Parameter(Mandatory)][Collections.IDictionary]$Handler,
         [Parameter(Mandatory)]$Entry,
-        [Parameter(Mandatory)][string]$HomePath
+        [Parameter(Mandatory)][string]$HomePath,
+        [ValidateSet('codex', 'claude', 'antigravity')][string]$Format = 'codex',
+        [string]$BundleRootRelative
     )
 
     $asObject = [pscustomobject]$Handler
-    return Test-CustomizationHookHandlerIdentity -Handler $asObject -Entry $Entry -HomePath $HomePath
+    return Test-CustomizationHookHandlerIdentity -Handler $asObject -Entry $Entry -HomePath $HomePath -Format $Format -BundleRootRelative $BundleRootRelative
 }
 
 function Update-CustomizationHookFile {
@@ -975,7 +1327,8 @@ function Update-CustomizationHookFile {
         [Parameter(Mandatory)][string]$HooksPath,
         [Parameter(Mandatory)][object[]]$Entries,
         [Parameter(Mandatory)][string]$HomePath,
-        [ValidateSet('codex', 'claude')][string]$Format = 'codex'
+        [ValidateSet('codex', 'claude', 'antigravity')][string]$Format = 'codex',
+        [string]$BundleRootRelative
     )
 
     $config = if (Test-Path -LiteralPath $HooksPath -PathType Leaf) {
@@ -986,6 +1339,99 @@ function Update-CustomizationHookFile {
     if ($config -isnot [Collections.IDictionary]) {
         throw "Refusing to update a hook file whose root is not an object: $HooksPath"
     }
+
+    if ($Format -eq 'antigravity') {
+        foreach ($entry in $Entries) {
+            $hookNameProp = $entry.PSObject.Properties['hookName']
+            $hookName = if ($hookNameProp) { [string]$hookNameProp.Value } else { '' }
+            if ([string]::IsNullOrWhiteSpace($hookName)) {
+                throw "Antigravity hook '$($entry.id)' requires a non-empty hookName."
+            }
+            $event = [string]$entry.event
+            $isGrouped = Test-AntigravityGroupedHookEvent -EventName $event
+
+            foreach ($configuredHookName in @($config.Keys)) {
+                if ($config[$configuredHookName] -isnot [Collections.IDictionary]) { continue }
+                $hookBlock = $config[$configuredHookName]
+                foreach ($configuredEvent in @($hookBlock.Keys)) {
+                    $updatedEventItems = [Collections.Generic.List[object]]::new()
+                    foreach ($item in @($hookBlock[$configuredEvent])) {
+                        if ($item -isnot [Collections.IDictionary]) {
+                            $updatedEventItems.Add($item)
+                            continue
+                        }
+                        if ($item.Contains('hooks')) {
+                            $remainingHandlers = @(
+                                foreach ($handler in @($item['hooks'])) {
+                                    if ($handler -isnot [Collections.IDictionary] -or
+                                        -not (Test-CustomizationHookHandlerMapIdentity -Handler $handler -Entry $entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative)) {
+                                        $handler
+                                    }
+                                }
+                            )
+                            if ($remainingHandlers.Count -gt 0) {
+                                $item['hooks'] = $remainingHandlers
+                                $updatedEventItems.Add($item)
+                            }
+                        } else {
+                            if (-not (Test-CustomizationHookHandlerMapIdentity -Handler $item -Entry $entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative)) {
+                                $updatedEventItems.Add($item)
+                            }
+                        }
+                    }
+                    if ($updatedEventItems.Count -eq 0) {
+                        $hookBlock.Remove($configuredEvent)
+                    } else {
+                        $hookBlock[$configuredEvent] = $updatedEventItems.ToArray()
+                    }
+                }
+                if ($hookBlock.Count -eq 0) {
+                    $config.Remove($configuredHookName)
+                }
+            }
+
+            if (-not $config.Contains($hookName)) {
+                $config[$hookName] = [ordered]@{}
+            } elseif ($config[$hookName] -isnot [Collections.IDictionary]) {
+                throw "Refusing to replace an Antigravity hook file whose '$hookName' value is not an object: $HooksPath"
+            }
+
+            $command = Get-CustomizationHookCommand -HomePath $HomePath -Entry $entry -Format 'antigravity' -BundleRootRelative $BundleRootRelative
+            $handler = [ordered]@{
+                type = 'command'
+                command = $command
+                timeout = [int]$entry.timeout
+            }
+            if ($entry.PSObject.Properties.Name -contains 'async' -and [bool]$entry.async) {
+                $handler['async'] = $true
+            }
+
+            $targetEventItems = [Collections.Generic.List[object]]::new()
+            if ($config[$hookName].Contains($event)) {
+                foreach ($existingItem in @($config[$hookName][$event])) { $targetEventItems.Add($existingItem) }
+            }
+            if ($isGrouped) {
+                $newGroup = [ordered]@{}
+                if ($entry.PSObject.Properties.Name -contains 'matcher') {
+                    $newGroup['matcher'] = [string]$entry.matcher
+                }
+                $newGroup['hooks'] = @($handler)
+                $targetEventItems.Add($newGroup)
+            } else {
+                $targetEventItems.Add($handler)
+            }
+            $config[$hookName][$event] = $targetEventItems.ToArray()
+        }
+
+        $directory = Split-Path -Parent $HooksPath
+        $null = New-Item -ItemType Directory -Path $directory -Force
+        $temporary = Join-Path $directory ('.hooks.install-' + [guid]::NewGuid().ToString('N') + '.json')
+        $jsonText = ($config | ConvertTo-Json -Depth 20).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"
+        [IO.File]::WriteAllText($temporary, $jsonText, [Text.UTF8Encoding]::new($false))
+        Move-Item -LiteralPath $temporary -Destination $HooksPath -Force
+        return
+    }
+
     if (-not $config.Contains('hooks')) {
         $config['hooks'] = [ordered]@{}
     } elseif ($config['hooks'] -isnot [Collections.IDictionary]) {
@@ -1004,7 +1450,7 @@ function Update-CustomizationHookFile {
                 $remainingHandlers = @(
                     foreach ($handler in @($group['hooks'])) {
                         if ($handler -isnot [Collections.IDictionary] -or
-                            -not (Test-CustomizationHookHandlerMapIdentity -Handler $handler -Entry $entry -HomePath $HomePath)) {
+                            -not (Test-CustomizationHookHandlerMapIdentity -Handler $handler -Entry $entry -HomePath $HomePath -Format $Format -BundleRootRelative $BundleRootRelative)) {
                             $handler
                         }
                     }
@@ -1021,7 +1467,7 @@ function Update-CustomizationHookFile {
             }
         }
 
-        $command = Get-CustomizationHookCommand -HomePath $HomePath -Entry $entry
+        $command = Get-CustomizationHookCommand -HomePath $HomePath -Entry $entry -Format $Format -BundleRootRelative $BundleRootRelative
         $handler = [ordered]@{
             type = 'command'
             command = $command
@@ -1052,7 +1498,8 @@ function Update-CustomizationHookFile {
     $directory = Split-Path -Parent $HooksPath
     $null = New-Item -ItemType Directory -Path $directory -Force
     $temporary = Join-Path $directory ('.hooks.install-' + [guid]::NewGuid().ToString('N') + '.json')
-    $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $temporary -Encoding utf8
+    $jsonText = ($config | ConvertTo-Json -Depth 20).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"
+    [IO.File]::WriteAllText($temporary, $jsonText, [Text.UTF8Encoding]::new($false))
     Move-Item -LiteralPath $temporary -Destination $HooksPath -Force
 }
 
@@ -1083,8 +1530,14 @@ function Get-CustomizationStatus {
         State = $instructionState
     })
 
-    if ($null -ne $target.PSObject.Properties['pluginBundle'] -and $target.pluginBundle) {
+    $hasPluginBundle = ($null -ne $target.PSObject.Properties['pluginBundle'] -and $null -ne $target.pluginBundle)
+    $bundleRootRelative = $null
+    $bundleSubSpec = $null
+    $reportedBundlePaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+
+    if ($hasPluginBundle) {
         $bundleRootRelative = ([string]$target.pluginBundle.root).TrimEnd('/', '\').Replace('\', '/')
+        $bundleSubSpec = Get-CustomizationPluginBundleSubdirectorySpec -Target $target
         $bundleRootPath = Join-Path $HomePath $bundleRootRelative
         $bundleRelativePath = ($bundleRootRelative + '/plugin.json').Replace('\', '/')
         $bundleContent = Get-CustomizationPluginBundleContent -Target $target
@@ -1109,7 +1562,6 @@ function Get-CustomizationStatus {
 
         if (Test-Path -LiteralPath $bundleRootPath -PathType Container) {
             $bundleName = [string]$target.pluginBundle.name
-            $reportedBundlePaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
             $addExtraEntry = {
                 param([IO.FileSystemInfo]$FsEntry)
                 if ($FsEntry.PSIsContainer) {
@@ -1203,7 +1655,7 @@ function Get-CustomizationStatus {
                 & $addExtraEntry $entry
             }
 
-            $subSpec = Get-CustomizationPluginBundleSubdirectorySpec -Target $target
+            $subSpec = $bundleSubSpec
             if (-not [string]::IsNullOrWhiteSpace($subSpec.InstructionParentRel)) {
                 $instructionDirPath = Join-Path $bundleRootPath $subSpec.InstructionParentRel
                 if (Test-Path -LiteralPath $instructionDirPath -PathType Container) {
@@ -1242,19 +1694,92 @@ function Get-CustomizationStatus {
                     }
                 }
             }
+            foreach ($topHookDir in $subSpec.OwnedHookTopDirs) {
+                $hooksDirPath = Join-Path $bundleRootPath $topHookDir
+                if (-not (Test-Path -LiteralPath $hooksDirPath -PathType Container)) { continue }
+                $reportedHookDirPrefixes = [Collections.Generic.List[string]]::new()
+                foreach ($child in Get-ChildItem -LiteralPath $hooksDirPath -Recurse -Force | Sort-Object FullName) {
+                    $relInside = [IO.Path]::GetRelativePath($bundleRootPath, $child.FullName).Replace('\', '/')
+                    $underReportedDir = $false
+                    foreach ($prefix in $reportedHookDirPrefixes) {
+                        if ($relInside.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                            $underReportedDir = $true
+                            break
+                        }
+                    }
+                    if ($underReportedDir) { continue }
+
+                    $isOwnedScript = $false
+                    foreach ($ownedScript in $subSpec.OwnedHookScriptRelPaths) {
+                        if ($relInside -ceq $ownedScript) {
+                            $isOwnedScript = $true
+                            break
+                        }
+                    }
+                    $isOwnedAncestorDir = $false
+                    foreach ($ownedDir in $subSpec.OwnedHookAncestorDirs) {
+                        if ($relInside -ceq $ownedDir) {
+                            $isOwnedAncestorDir = $true
+                            break
+                        }
+                    }
+
+                    if ($child.PSIsContainer) {
+                        if ($isOwnedScript) {
+                            $entryRelative = ($bundleRootRelative + '/' + $relInside).Replace('\', '/')
+                            if ($reportedBundlePaths.Add($entryRelative)) {
+                                $results.Add([pscustomobject]@{
+                                    Target = $TargetName
+                                    Kind = 'PluginBundle'
+                                    Name = $bundleName
+                                    RelativePath = $entryRelative
+                                    State = 'Different'
+                                })
+                            }
+                            $reportedHookDirPrefixes.Add($relInside + '/')
+                        } elseif (-not $isOwnedAncestorDir) {
+                            & $addExtraEntry $child
+                            $reportedHookDirPrefixes.Add($relInside + '/')
+                        }
+                    } else {
+                        if ($isOwnedAncestorDir) {
+                            $entryRelative = ($bundleRootRelative + '/' + $relInside).Replace('\', '/')
+                            if ($reportedBundlePaths.Add($entryRelative)) {
+                                $results.Add([pscustomobject]@{
+                                    Target = $TargetName
+                                    Kind = 'PluginBundle'
+                                    Name = $bundleName
+                                    RelativePath = $entryRelative
+                                    State = 'Different'
+                                })
+                            }
+                        } elseif (-not $isOwnedScript) {
+                            & $addExtraEntry $child
+                        }
+                    }
+                }
+            }
         }
     }
 
     if ($target.PSObject.Properties.Name -contains 'hooks') {
         $hooksPath = Join-Path $HomePath ([string]$target.hooks.destination)
         $hookFormat = Get-CustomizationHookHandlerFormat -Target $target
+        $hookStateParams = @{
+            HooksPath = $hooksPath
+            HomePath = $HomePath
+            Format = $hookFormat
+        }
+        if ($hasPluginBundle -and -not [string]::IsNullOrWhiteSpace($bundleRootRelative)) {
+            $hookStateParams['BundleRootRelative'] = $bundleRootRelative
+        }
         foreach ($entry in @($target.hooks.entries)) {
             $hookSource = Join-Path $repositoryRoot ([string]$entry.source)
             $hookTarget = Join-Path $HomePath ([string]$entry.script)
             # The registration (the JSON definition the agent fingerprints and
             # asks the user to trust) is tracked separately from the script it
             # runs, so a script-only update does not look like a definition change.
-            $registrationState = Get-CustomizationHookState -HooksPath $hooksPath -Entry $entry -HomePath $HomePath -Format $hookFormat
+            $registrationState = Get-CustomizationHookState @hookStateParams -Entry $entry
             $hookState = if (-not (Test-Path -LiteralPath $hookTarget -PathType Leaf)) {
                 'Missing'
             } elseif (-not (Test-FilesEqual -Source $hookSource -Target $hookTarget)) {
@@ -1270,6 +1795,21 @@ function Get-CustomizationStatus {
                 State = $hookState
                 RegistrationState = $registrationState
             })
+        }
+        if ($hasPluginBundle -and $null -ne $bundleSubSpec -and $bundleSubSpec.HooksInBundle -and
+            $hookFormat -eq 'antigravity' -and (Test-Path -LiteralPath $hooksPath -PathType Leaf)) {
+            if (-not (Test-CustomizationAntigravityBundleHooksClean -HooksPath $hooksPath -Entries @($target.hooks.entries))) {
+                $hooksRelative = ([string]$target.hooks.destination).Replace('\', '/')
+                if ($reportedBundlePaths.Add($hooksRelative)) {
+                    $results.Add([pscustomobject]@{
+                        Target = $TargetName
+                        Kind = 'PluginBundle'
+                        Name = [string]$target.pluginBundle.name
+                        RelativePath = $hooksRelative
+                        State = 'Different'
+                    })
+                }
+            }
         }
     }
 

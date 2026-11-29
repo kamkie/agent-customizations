@@ -105,10 +105,22 @@ try {
     $freshCodex = Join-Path $root 'codex-fresh'
     & $installer -Target Codex -CodexHome $freshCodex -ExpectedInstructionHashes @{ codex = 'missing' } -AllowDirty -AllowNonMain | Out-Null
     Assert-True (-not (Test-Path (Join-Path $freshCodex 'model-instructions-astra.md')) -and -not (Test-Path (Join-Path $freshCodex 'config.toml'))) 'Fresh installation introduced a model override.'
+    $freshCodexHooks = Get-Content -LiteralPath (Join-Path $freshCodex 'hooks.json') -Raw | ConvertFrom-Json
+    Assert-True (@($freshCodexHooks.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-prompt"' }).Count -eq 1 -and
+        @($freshCodexHooks.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-stop"' }).Count -eq 1 -and
+        @($freshCodexHooks.hooks.SessionEnd | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-session-end"' }).Count -eq 1) 'Fresh Codex install did not register all session-ledger hooks.'
     $freshAntigravity = Join-Path $root 'antigravity-fresh'
     & $installer -Target Antigravity -AntigravityHome $freshAntigravity -ExpectedInstructionHashes @{ antigravity = 'missing' } -AllowDirty -AllowNonMain | Out-Null
     Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/rules/AGENTS.md') -PathType Leaf) 'Fresh Antigravity install did not create nested rules/AGENTS.md.'
     Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/plugin.json') -PathType Leaf) 'Fresh Antigravity install did not create plugin.json.'
+    Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/hooks.json') -PathType Leaf) 'Fresh Antigravity install did not create hooks.json.'
+    Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/hooks/session-ledger/SessionLedger.Hook.ps1') -PathType Leaf) 'Fresh Antigravity install did not create hooks/session-ledger/SessionLedger.Hook.ps1.'
+    $freshAgyHooks = Get-Content -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/hooks.json') -Raw | ConvertFrom-Json
+    Assert-True ($null -ne $freshAgyHooks.PSObject.Properties['session-ledger'] -and
+        $freshAgyHooks.'session-ledger'.PreInvocation -is [System.Array] -and
+        $freshAgyHooks.'session-ledger'.Stop -is [System.Array] -and
+        [string]$freshAgyHooks.'session-ledger'.PreInvocation[0].command -match 'ManagedHookId "session-ledger-pre-invocation"' -and
+        [string]$freshAgyHooks.'session-ledger'.Stop[0].command -match 'ManagedHookId "session-ledger-stop"') 'Fresh Antigravity hooks.json did not register valid flat-array session-ledger hooks.'
     # A single target requires only its own key; another target stays untouched.
     $claudeBefore = Get-CustomizationInstructionHash $claudeFile
     $copilotBefore = Get-CustomizationInstructionHash $copilotFile
@@ -157,6 +169,9 @@ try {
     $freshSettings = Get-Content -LiteralPath $freshSettingsPath -Raw | ConvertFrom-Json
     Assert-True ($freshSettings.model -eq 'opus' -and @($freshSettings.permissions.allow) -contains 'Read') 'First install dropped unrelated settings.'
     Assert-True ($freshSettings.PSObject.Properties.Name -contains 'hooks') 'First install did not create the hooks property.'
+    Assert-True (@($freshSettings.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-prompt"' }).Count -eq 1 -and
+        @($freshSettings.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-stop"' }).Count -eq 1 -and
+        @($freshSettings.hooks.SessionEnd | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-session-end"' }).Count -eq 1) 'First Claude install did not register all session-ledger hooks.'
     Assert-True (@($freshWarnings | ForEach-Object { [string]$_ }) -match 'captured hook snapshot') 'A first-time hook registration should warn that a new session is needed.'
     # An empty settings object has no properties at all; it must behave the same way.
     $emptyClaudeRoot = Join-Path $root 'claude-empty'
@@ -269,6 +284,7 @@ try {
         $priorSnapshot[$rel] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
     }
     Assert-True ($priorSnapshot.Count -gt 5) 'Prior installed Antigravity bundle snapshot was unexpectedly small.'
+    Assert-True ($priorSnapshot.Contains('hooks.json') -and $priorSnapshot.Contains('hooks/session-ledger/SessionLedger.Hook.ps1')) 'Prior installed Antigravity bundle snapshot is missing hooks.json or session-ledger hook script.'
 
     function Assert-BundleUnchanged {
         param([string]$Scenario)
@@ -321,6 +337,18 @@ try {
             RelInsideBundle = 'skills/local-skill/SKILL.md'
             Content = "---`nname: local-skill`ndescription: Local skill.`n---`n`n# Local`n"
             ExpectedPattern = 'unexpected unmanaged entry under ''skills'': skills/local-skill'
+        },
+        @{
+            Name = 'unowned hook file hooks/extra.ps1'
+            RelInsideBundle = 'hooks/extra.ps1'
+            Content = '# Local extra hook'
+            ExpectedPattern = 'unexpected unmanaged entry under ''hooks'': hooks/extra\.ps1'
+        },
+        @{
+            Name = 'unowned nested hook file hooks/session-ledger/extra.ps1'
+            RelInsideBundle = 'hooks/session-ledger/extra.ps1'
+            Content = '# Local extra nested hook'
+            ExpectedPattern = 'unexpected unmanaged entry under ''hooks'': hooks/session-ledger/extra\.ps1'
         }
     )
     $subCaseIndex = 0

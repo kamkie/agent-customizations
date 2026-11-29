@@ -19,7 +19,9 @@ param(
     [AllowEmptyString()]
     [string]$Link,
 
-    [switch]$Compact
+    [switch]$Compact,
+
+    [switch]$IncludeParked
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,17 +31,102 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 if ($Compact -and $Action -ne 'show') {
     throw '-Compact is valid only for show.'
 }
+if ($IncludeParked -and ($Action -ne 'show' -or -not $Compact)) {
+    throw '-IncludeParked is valid only with show -Compact.'
+}
 
-$resolvedSessionId = @(
-    $SessionId,
-    $env:CODEX_THREAD_ID,
-    $env:CLAUDE_CODE_SESSION_ID,
-    $env:ANTIGRAVITY_CONVERSATION_ID
-) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
+function Get-NormalizedDirectoryPrefix {
+    param([string]$Path)
 
-if ([string]::IsNullOrWhiteSpace($resolvedSessionId)) {
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        return $null
+    }
+    try {
+        $full = [IO.Path]::GetFullPath($Path)
+        return $full.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    } catch {
+        return $null
+    }
+}
+
+function Resolve-SessionId {
+    param(
+        [string]$ExplicitSessionId,
+        [Parameter(Mandatory)][string]$ScriptDirectory
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitSessionId)) {
+        return $ExplicitSessionId
+    }
+
+    $userHome = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
+    if ([string]::IsNullOrWhiteSpace($userHome)) {
+        $userHome = $HOME
+    }
+
+    $targets = @(
+        [pscustomobject]@{
+            Name    = 'Codex'
+            HomeDir = if (-not [string]::IsNullOrWhiteSpace($env:CODEX_HOME)) { $env:CODEX_HOME } elseif (-not [string]::IsNullOrWhiteSpace($userHome)) { [IO.Path]::Combine($userHome, '.codex') } else { $null }
+            EnvVar  = 'CODEX_THREAD_ID'
+        },
+        [pscustomobject]@{
+            Name    = 'Claude Code'
+            HomeDir = if (-not [string]::IsNullOrWhiteSpace($env:CLAUDE_CONFIG_DIR)) { $env:CLAUDE_CONFIG_DIR } elseif (-not [string]::IsNullOrWhiteSpace($userHome)) { [IO.Path]::Combine($userHome, '.claude') } else { $null }
+            EnvVar  = 'CLAUDE_CODE_SESSION_ID'
+        },
+        [pscustomobject]@{
+            Name    = 'Antigravity'
+            HomeDir = if (-not [string]::IsNullOrWhiteSpace($env:ANTIGRAVITY_CONFIG_DIR)) { $env:ANTIGRAVITY_CONFIG_DIR } elseif (-not [string]::IsNullOrWhiteSpace($userHome)) { [IO.Path]::Combine($userHome, '.gemini', 'config') } else { $null }
+            EnvVar  = 'ANTIGRAVITY_CONVERSATION_ID'
+        }
+    )
+
+    $pathComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $scriptPrefix = Get-NormalizedDirectoryPrefix -Path $ScriptDirectory
+    $matchedTarget = $null
+    $matchedPrefixLen = -1
+
+    if ($null -ne $scriptPrefix) {
+        foreach ($target in $targets) {
+            $homePrefix = Get-NormalizedDirectoryPrefix -Path $target.HomeDir
+            if ($null -ne $homePrefix -and
+                $scriptPrefix.StartsWith($homePrefix, $pathComparison) -and
+                $homePrefix.Length -gt $matchedPrefixLen) {
+                $matchedTarget = $target
+                $matchedPrefixLen = $homePrefix.Length
+            }
+        }
+    }
+
+    if ($null -ne $matchedTarget) {
+        $val = [Environment]::GetEnvironmentVariable($matchedTarget.EnvVar)
+        if (-not [string]::IsNullOrWhiteSpace($val)) {
+            return $val
+        }
+        throw "Session ID is required: running from installed $($matchedTarget.Name) home, but $($matchedTarget.EnvVar) is not set. Pass -SessionId <id> explicitly."
+    }
+
+    $candidates = [Collections.Generic.List[object]]::new()
+    foreach ($varName in @('CODEX_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID')) {
+        $val = [Environment]::GetEnvironmentVariable($varName)
+        if (-not [string]::IsNullOrWhiteSpace($val)) {
+            $candidates.Add([pscustomobject]@{ Name = $varName; Value = $val })
+        }
+    }
+
+    if ($candidates.Count -eq 1) {
+        return $candidates[0].Value
+    }
+    if ($candidates.Count -gt 1) {
+        $names = ($candidates | ForEach-Object { $_.Name }) -join ', '
+        throw "Ambiguous session ID: multiple session environment variables are set ($names) outside an installed agent home. Pass -SessionId <id> explicitly."
+    }
+
     throw 'Session ID is required. Pass -SessionId <id> or set CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, or ANTIGRAVITY_CONVERSATION_ID.'
 }
+
+$resolvedSessionId = Resolve-SessionId -ExplicitSessionId $SessionId -ScriptDirectory $PSScriptRoot
 
 $root = if (-not [string]::IsNullOrWhiteSpace($env:SESSION_LEDGER_ROOT)) {
     $env:SESSION_LEDGER_ROOT
@@ -51,10 +138,178 @@ $sha256Hex = [Convert]::ToHexString(
     [Security.Cryptography.SHA256]::HashData($utf8.GetBytes($resolvedSessionId))
 ).ToLowerInvariant()
 $ledgerPath = Join-Path $root "$sha256Hex.ledger.json"
+$lockPath = Join-Path $root "$sha256Hex.ledger.lock"
 $idPattern = '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$'
 
 function Get-UtcTimestamp {
     [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Invoke-WithSessionLock {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][scriptblock]$Body,
+        [int]$TimeoutMs = 5000,
+        [int]$RetryDelayMs = 25
+    )
+
+    $parent = Split-Path -Parent $Path
+    $null = [IO.Directory]::CreateDirectory($parent)
+    $lockStream = $null
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+
+    try {
+        while ($null -eq $lockStream) {
+            try {
+                $lockStream = [IO.File]::Open(
+                    $Path,
+                    [IO.FileMode]::OpenOrCreate,
+                    [IO.FileAccess]::ReadWrite,
+                    [IO.FileShare]::None
+                )
+            } catch [IO.IOException], [UnauthorizedAccessException] {
+                if ($deadline.ElapsedMilliseconds -ge $TimeoutMs) {
+                    throw "Timed out waiting for session ledger lock: $Path"
+                }
+                [Threading.Thread]::Sleep($RetryDelayMs)
+            }
+        }
+        return & $Body
+    } finally {
+        if ($null -ne $lockStream) {
+            $lockStream.Dispose()
+            try {
+                if ([IO.File]::Exists($Path)) {
+                    [IO.File]::Delete($Path)
+                }
+            } catch {
+                # Another waiter may have already opened the lock file.
+            }
+        }
+    }
+}
+
+function Get-LedgerTtlDays {
+    $defaultDays = 14.0
+    if (-not [string]::IsNullOrWhiteSpace($env:SESSION_LEDGER_TTL_DAYS)) {
+        [double]$parsed = 0
+        if ([double]::TryParse(
+                $env:SESSION_LEDGER_TTL_DAYS.Trim(),
+                [Globalization.NumberStyles]::Float,
+                [Globalization.CultureInfo]::InvariantCulture,
+                [ref]$parsed
+            ) -and -not [double]::IsNaN($parsed) -and -not [double]::IsInfinity($parsed) -and $parsed -gt 0) {
+            return $parsed
+        }
+    }
+    return $defaultDays
+}
+
+function Get-FileTimestampUtc {
+    param([Parameter(Mandatory)][IO.FileInfo]$File)
+
+    try {
+        $raw = [IO.File]::ReadAllText($File.FullName, $utf8)
+        $doc = ConvertFrom-Json -InputObject $raw -NoEnumerate
+        if ($doc -is [Management.Automation.PSCustomObject] -and
+            $null -ne $doc.PSObject.Properties['updatedAtUtc']) {
+            $val = $doc.updatedAtUtc
+            if ($val -is [DateTimeOffset]) {
+                return $val.ToUniversalTime()
+            }
+            if ($val -is [DateTime]) {
+                $utcDt = if ($val.Kind -eq [DateTimeKind]::Unspecified) {
+                    [DateTime]::SpecifyKind($val, [DateTimeKind]::Utc)
+                } else {
+                    $val.ToUniversalTime()
+                }
+                return [DateTimeOffset]::new($utcDt)
+            }
+            if ($val -is [string] -and -not [string]::IsNullOrWhiteSpace($val)) {
+                [DateTimeOffset]$dto = [DateTimeOffset]::MinValue
+                if ([DateTimeOffset]::TryParse(
+                        $val,
+                        [Globalization.CultureInfo]::InvariantCulture,
+                        ([Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal),
+                        [ref]$dto
+                    )) {
+                    return $dto
+                }
+            }
+        }
+    } catch {
+        # Fall back to filesystem LastWriteTimeUtc.
+    }
+    return [DateTimeOffset]::new($File.LastWriteTimeUtc)
+}
+
+function Invoke-PruneExpiredLedgers {
+    param([Parameter(Mandatory)][string]$Root)
+
+    if (-not [IO.Directory]::Exists($Root)) {
+        return
+    }
+    try {
+        $ttlDays = Get-LedgerTtlDays
+        $cutoffUtc = [DateTimeOffset]::UtcNow.AddDays(-$ttlDays)
+        $dir = [IO.DirectoryInfo]::new($Root)
+        $candidates = [Collections.Generic.List[IO.FileInfo]]::new()
+        foreach ($pattern in @('*.ledger.json', '*.agy-reminder.json')) {
+            foreach ($f in $dir.EnumerateFiles($pattern)) {
+                $candidates.Add($f)
+            }
+        }
+        foreach ($file in $candidates) {
+            try {
+                $ts = Get-FileTimestampUtc -File $file
+                if ($ts -ge $cutoffUtc) {
+                    continue
+                }
+
+                $baseHash = if ($file.Name.EndsWith('.ledger.json', [StringComparison]::OrdinalIgnoreCase)) {
+                    $file.Name.Substring(0, $file.Name.Length - '.ledger.json'.Length)
+                } elseif ($file.Name.EndsWith('.agy-reminder.json', [StringComparison]::OrdinalIgnoreCase)) {
+                    $file.Name.Substring(0, $file.Name.Length - '.agy-reminder.json'.Length)
+                } else {
+                    continue
+                }
+                $candidateLockPath = Join-Path $Root "$baseHash.ledger.lock"
+                $lockStream = $null
+                try {
+                    $lockStream = [IO.File]::Open(
+                        $candidateLockPath,
+                        [IO.FileMode]::OpenOrCreate,
+                        [IO.FileAccess]::ReadWrite,
+                        [IO.FileShare]::None
+                    )
+                    if ([IO.File]::Exists($file.FullName)) {
+                        $file.Refresh()
+                        $recheckedTs = Get-FileTimestampUtc -File $file
+                        if ($recheckedTs -lt $cutoffUtc) {
+                            [IO.File]::Delete($file.FullName)
+                        }
+                    }
+                } catch {
+                    # Skip locked or concurrently modified files safely.
+                } finally {
+                    if ($null -ne $lockStream) {
+                        $lockStream.Dispose()
+                        try {
+                            if ([IO.File]::Exists($candidateLockPath)) {
+                                [IO.File]::Delete($candidateLockPath)
+                            }
+                        } catch {
+                            # Another waiter may have opened the lock file.
+                        }
+                    }
+                }
+            } catch {
+                # Skip unreadable or already removed files.
+            }
+        }
+    } catch {
+        # Opportunistic pruning must never fail the caller.
+    }
 }
 
 function Get-NormalizedItemList {
@@ -121,8 +376,13 @@ function Write-SessionLedgerAtomic {
 
 switch ($Action) {
     'clear' {
-        if ([IO.File]::Exists($ledgerPath)) {
-            [IO.File]::Delete($ledgerPath)
+        if ([IO.Directory]::Exists($root)) {
+            $null = Invoke-WithSessionLock -Path $lockPath -Body {
+                if ([IO.File]::Exists($ledgerPath)) {
+                    [IO.File]::Delete($ledgerPath)
+                }
+            }
+            Invoke-PruneExpiredLedgers -Root $root
         }
         '{"cleared":true}'
     }
@@ -132,7 +392,12 @@ switch ($Action) {
         $items = Get-NormalizedItemList -Existing $existing
 
         if ($Compact) {
-            $active = @($items | Where-Object { $_.status -cne 'done' })
+            $includedStatuses = if ($IncludeParked) {
+                @('open', 'waiting_external', 'blocked_on_user', 'parked')
+            } else {
+                @('open', 'waiting_external', 'blocked_on_user')
+            }
+            $active = @($items | Where-Object { $_.status -cin $includedStatuses })
             if ($active.Count -eq 0) {
                 'nothing'
             } else {
@@ -172,55 +437,63 @@ switch ($Action) {
             throw '-Status is required for set (open, waiting_external, blocked_on_user, parked, or done).'
         }
 
-        $existing = Read-SessionLedger -Path $ledgerPath
-        $items = Get-NormalizedItemList -Existing $existing
-        $nowUtc = Get-UtcTimestamp
+        $hasDetail = $PSBoundParameters.ContainsKey('Detail')
+        $hasLink = $PSBoundParameters.ContainsKey('Link')
 
-        $existingIndex = -1
-        for ($i = 0; $i -lt $items.Count; $i++) {
-            if ($items[$i].id -ceq $Id) {
-                $existingIndex = $i
-                break
+        $resultJson = Invoke-WithSessionLock -Path $lockPath -Body {
+            $existing = Read-SessionLedger -Path $ledgerPath
+            $items = Get-NormalizedItemList -Existing $existing
+            $nowUtc = Get-UtcTimestamp
+
+            $existingIndex = -1
+            for ($i = 0; $i -lt $items.Count; $i++) {
+                if ($items[$i].id -ceq $Id) {
+                    $existingIndex = $i
+                    break
+                }
             }
+
+            $resolvedDetail = if ($hasDetail) {
+                $Detail
+            } elseif ($existingIndex -ge 0) {
+                [string]$items[$existingIndex].detail
+            } else {
+                ''
+            }
+
+            $resolvedLink = if ($hasLink) {
+                $Link
+            } elseif ($existingIndex -ge 0) {
+                [string]$items[$existingIndex].link
+            } else {
+                ''
+            }
+
+            $record = [ordered]@{
+                id           = $Id
+                title        = $Title.Trim()
+                status       = $Status
+                detail       = $resolvedDetail
+                link         = $resolvedLink
+                updatedAtUtc = $nowUtc
+            }
+
+            if ($existingIndex -ge 0) {
+                $items[$existingIndex] = $record
+            } else {
+                $items.Add($record)
+            }
+
+            $ledger = [ordered]@{
+                schemaVersion = 1
+                updatedAtUtc  = $nowUtc
+                items         = $items.ToArray()
+            }
+            Write-SessionLedgerAtomic -Path $ledgerPath -Ledger $ledger
         }
 
-        $resolvedDetail = if ($PSBoundParameters.ContainsKey('Detail')) {
-            $Detail
-        } elseif ($existingIndex -ge 0) {
-            [string]$items[$existingIndex].detail
-        } else {
-            ''
-        }
-
-        $resolvedLink = if ($PSBoundParameters.ContainsKey('Link')) {
-            $Link
-        } elseif ($existingIndex -ge 0) {
-            [string]$items[$existingIndex].link
-        } else {
-            ''
-        }
-
-        $record = [ordered]@{
-            id           = $Id
-            title        = $Title.Trim()
-            status       = $Status
-            detail       = $resolvedDetail
-            link         = $resolvedLink
-            updatedAtUtc = $nowUtc
-        }
-
-        if ($existingIndex -ge 0) {
-            $items[$existingIndex] = $record
-        } else {
-            $items.Add($record)
-        }
-
-        $ledger = [ordered]@{
-            schemaVersion = 1
-            updatedAtUtc  = $nowUtc
-            items         = $items.ToArray()
-        }
-        Write-SessionLedgerAtomic -Path $ledgerPath -Ledger $ledger
+        Invoke-PruneExpiredLedgers -Root $root
+        $resultJson
     }
 
     'remove' {
@@ -228,29 +501,43 @@ switch ($Action) {
             throw "Invalid -Id '$Id'. Must match $idPattern."
         }
 
-        $existing = Read-SessionLedger -Path $ledgerPath
-        $items = Get-NormalizedItemList -Existing $existing
-        $remaining = [Collections.Generic.List[object]]::new()
-        foreach ($item in $items) {
-            if ($item.id -cne $Id) {
-                $remaining.Add($item)
+        if (-not [IO.Directory]::Exists($root)) {
+            [ordered]@{
+                schemaVersion = 1
+                updatedAtUtc  = (Get-UtcTimestamp)
+                items         = @()
+            } | ConvertTo-Json -Depth 6
+            break
+        }
+
+        $resultJson = Invoke-WithSessionLock -Path $lockPath -Body {
+            $existing = Read-SessionLedger -Path $ledgerPath
+            $items = Get-NormalizedItemList -Existing $existing
+            $remaining = [Collections.Generic.List[object]]::new()
+            foreach ($item in $items) {
+                if ($item.id -cne $Id) {
+                    $remaining.Add($item)
+                }
+            }
+
+            $nowUtc = Get-UtcTimestamp
+            $ledger = [ordered]@{
+                schemaVersion = 1
+                updatedAtUtc  = $nowUtc
+                items         = $remaining.ToArray()
+            }
+
+            if ($remaining.Count -eq 0) {
+                if ([IO.File]::Exists($ledgerPath)) {
+                    [IO.File]::Delete($ledgerPath)
+                }
+                $ledger | ConvertTo-Json -Depth 6
+            } else {
+                Write-SessionLedgerAtomic -Path $ledgerPath -Ledger $ledger
             }
         }
 
-        $nowUtc = Get-UtcTimestamp
-        $ledger = [ordered]@{
-            schemaVersion = 1
-            updatedAtUtc  = $nowUtc
-            items         = $remaining.ToArray()
-        }
-
-        if ($remaining.Count -eq 0) {
-            if ([IO.File]::Exists($ledgerPath)) {
-                [IO.File]::Delete($ledgerPath)
-            }
-            $ledger | ConvertTo-Json -Depth 6
-        } else {
-            Write-SessionLedgerAtomic -Path $ledgerPath -Ledger $ledger
-        }
+        Invoke-PruneExpiredLedgers -Root $root
+        $resultJson
     }
 }

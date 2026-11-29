@@ -16,11 +16,21 @@ function Assert-True {
 function Invoke-LedgerCli {
     param(
         [string[]]$Arguments,
-        [hashtable]$EnvironmentOverrides = @{}
+        [hashtable]$EnvironmentOverrides = @{},
+        [string]$TargetScriptPath = $scriptPath
     )
 
     $saved = @{}
-    $managedVars = @('SESSION_LEDGER_ROOT', 'CODEX_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID')
+    $managedVars = @(
+        'SESSION_LEDGER_ROOT',
+        'SESSION_LEDGER_TTL_DAYS',
+        'CODEX_THREAD_ID',
+        'CLAUDE_CODE_SESSION_ID',
+        'ANTIGRAVITY_CONVERSATION_ID',
+        'CODEX_HOME',
+        'CLAUDE_CONFIG_DIR',
+        'ANTIGRAVITY_CONFIG_DIR'
+    )
     foreach ($var in $managedVars) {
         $saved[$var] = [Environment]::GetEnvironmentVariable($var)
         if ($EnvironmentOverrides.ContainsKey($var)) {
@@ -30,7 +40,7 @@ function Invoke-LedgerCli {
         }
     }
     try {
-        $output = (& $pwsh -NoProfile -ExecutionPolicy Bypass -File $scriptPath @Arguments 2>&1 | Out-String).Trim()
+        $output = (& $pwsh -NoProfile -ExecutionPolicy Bypass -File $TargetScriptPath @Arguments 2>&1 | Out-String).Trim()
         return [pscustomobject]@{
             ExitCode = $LASTEXITCODE
             Output   = $output
@@ -64,7 +74,7 @@ try {
     Assert-True ($emptyCompact.ExitCode -eq 0) 'show -Compact on absent ledger must exit 0.'
     Assert-True ($emptyCompact.Output -ceq 'nothing') "show -Compact on absent ledger must print 'nothing': $($emptyCompact.Output)"
 
-    # 3. Path traversal safety + exact SHA-256 hex filename + UTF-8 no BOM + no stray .tmp files.
+    # 3. Path traversal safety + exact SHA-256 hex filename + UTF-8 no BOM + no stray .tmp/.lock files.
     $trickySession = '../../evil/..\session-id'
     $expectedHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($trickySession))).ToLowerInvariant()
     $expectedPath = Join-Path $tempRoot "$expectedHex.ledger.json"
@@ -81,6 +91,8 @@ try {
     Assert-True (-not ($rawBytes.Length -ge 3 -and $rawBytes[0] -eq 0xEF -and $rawBytes[1] -eq 0xBB -and $rawBytes[2] -eq 0xBF)) 'Ledger file must be UTF-8 without BOM.'
     $tmpFiles = @(Get-ChildItem -LiteralPath $tempRoot -Filter '*.tmp')
     Assert-True ($tmpFiles.Count -eq 0) 'Atomic write must leave no temporary files behind.'
+    $lockFiles = @(Get-ChildItem -LiteralPath $tempRoot -Filter '*.ledger.lock')
+    Assert-True ($lockFiles.Count -eq 0) 'Session lock must be cleaned up after write.'
 
     $rawText = [IO.File]::ReadAllText($expectedPath, $utf8)
     Assert-True ($rawText -match '"items"\s*:\s*\[') 'items must serialize as a JSON array even for a single item.'
@@ -106,21 +118,34 @@ try {
     Assert-True ($parsedUpsert.items[0].detail -ceq 'Initial detail') 'Upsert without -Detail must preserve existing detail.'
     Assert-True ($parsedUpsert.items[0].link -ceq 'https://example.com/pr/1') 'Upsert without -Link must preserve existing link.'
 
+    # 5. show -Compact prints ONLY active items (open, waiting_external, blocked_on_user); -IncludeParked includes parked.
+    $compactWithoutParked = Invoke-LedgerCli -Arguments @('show', '-SessionId', $trickySession, '-Compact') -EnvironmentOverrides $envBase
+    Assert-True ($compactWithoutParked.ExitCode -eq 0) 'show -Compact must exit 0.'
+    Assert-True ($compactWithoutParked.Output -ceq '[item-2] Second task (waiting_external); [item-3] Third task (blocked_on_user)') "show -Compact must exclude parked items: $($compactWithoutParked.Output)"
+
+    $compactWithParked = Invoke-LedgerCli -Arguments @('show', '-SessionId', $trickySession, '-Compact', '-IncludeParked') -EnvironmentOverrides $envBase
+    Assert-True ($compactWithParked.ExitCode -eq 0) 'show -Compact -IncludeParked must exit 0.'
+    Assert-True ($compactWithParked.Output -ceq '[item-1] First task updated (parked); [item-2] Second task (waiting_external); [item-3] Third task (blocked_on_user)') "show -Compact -IncludeParked must include parked items: $($compactWithParked.Output)"
+
+    # Explicit empty detail/link clearing + done status.
+    $null = Invoke-LedgerCli -Arguments @('set', '-SessionId', $trickySession, '-Id', 'item-2', '-Title', 'Second task', '-Status', 'done') -EnvironmentOverrides $envBase
+    $null = Invoke-LedgerCli -Arguments @('set', '-SessionId', $trickySession, '-Id', 'item-3', '-Title', 'Third task', '-Status', 'done') -EnvironmentOverrides $envBase
+
+    # When only parked/done items remain: show -Compact prints 'nothing', while -IncludeParked shows parked.
+    $onlyParkedCompact = Invoke-LedgerCli -Arguments @('show', '-SessionId', $trickySession, '-Compact') -EnvironmentOverrides $envBase
+    Assert-True ($onlyParkedCompact.Output -ceq 'nothing') "Only parked/done show -Compact must print 'nothing': $($onlyParkedCompact.Output)"
+    $onlyParkedIncluded = Invoke-LedgerCli -Arguments @('show', '-SessionId', $trickySession, '-Compact', '-IncludeParked') -EnvironmentOverrides $envBase
+    Assert-True ($onlyParkedIncluded.Output -ceq '[item-1] First task updated (parked)') "Only parked/done show -Compact -IncludeParked must show parked item: $($onlyParkedIncluded.Output)"
+
     $clearDetail = Invoke-LedgerCli -Arguments @('set', '-SessionId', $trickySession, '-Id', 'item-1', '-Title', 'First task updated', '-Status', 'done', '-Detail', '', '-Link', '') -EnvironmentOverrides $envBase
     $parsedClearDetail = $clearDetail.Output | ConvertFrom-Json -NoEnumerate
     Assert-True ($parsedClearDetail.items[0].detail -ceq '') 'Explicit empty -Detail must clear detail.'
     Assert-True ($parsedClearDetail.items[0].link -ceq '') 'Explicit empty -Link must clear link.'
 
-    # 5. show -Compact excludes done items and formats remaining items cleanly.
-    $compact = Invoke-LedgerCli -Arguments @('show', '-SessionId', $trickySession, '-Compact') -EnvironmentOverrides $envBase
-    Assert-True ($compact.ExitCode -eq 0) 'show -Compact must exit 0.'
-    Assert-True ($compact.Output -ceq '[item-2] Second task (waiting_external); [item-3] Third task (blocked_on_user)') "Unexpected compact output: $($compact.Output)"
-
-    # When all items are done, show -Compact prints 'nothing'.
-    $null = Invoke-LedgerCli -Arguments @('set', '-SessionId', $trickySession, '-Id', 'item-2', '-Title', 'Second task', '-Status', 'done') -EnvironmentOverrides $envBase
-    $null = Invoke-LedgerCli -Arguments @('set', '-SessionId', $trickySession, '-Id', 'item-3', '-Title', 'Third task', '-Status', 'done') -EnvironmentOverrides $envBase
     $allDoneCompact = Invoke-LedgerCli -Arguments @('show', '-SessionId', $trickySession, '-Compact') -EnvironmentOverrides $envBase
     Assert-True ($allDoneCompact.Output -ceq 'nothing') "All-done show -Compact must print 'nothing': $($allDoneCompact.Output)"
+    $allDoneWithParked = Invoke-LedgerCli -Arguments @('show', '-SessionId', $trickySession, '-Compact', '-IncludeParked') -EnvironmentOverrides $envBase
+    Assert-True ($allDoneWithParked.Output -ceq 'nothing') "All-done show -Compact -IncludeParked must print 'nothing': $($allDoneWithParked.Output)"
 
     # 6. remove deletes matching item, keeps file while items remain, deletes file when empty.
     $remUnknown = Invoke-LedgerCli -Arguments @('remove', '-SessionId', $trickySession, '-Id', 'does-not-exist') -EnvironmentOverrides $envBase
@@ -146,7 +171,7 @@ try {
     $clear2 = Invoke-LedgerCli -Arguments @('clear', '-SessionId', 'sess-clear') -EnvironmentOverrides $envBase
     Assert-True ($clear2.ExitCode -eq 0 -and $clear2.Output -ceq '{"cleared":true}') 'clear on absent ledger must still succeed.'
 
-    # 8. Session ID auto-detection from env vars + explicit -SessionId override.
+    # 8. Session ID auto-detection: single env var outside installed home, ambiguity failure, and installed-home isolation (Opus-1).
     foreach ($varName in @('CODEX_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID')) {
         $envWithVar = @{ SESSION_LEDGER_ROOT = $tempRoot; $varName = "auto-$varName" }
         $rSet = Invoke-LedgerCli -Arguments @('set', '-Id', 'env-item', '-Title', "From $varName", '-Status', 'open') -EnvironmentOverrides $envWithVar
@@ -154,9 +179,92 @@ try {
         $rShow = Invoke-LedgerCli -Arguments @('show', '-Compact') -EnvironmentOverrides $envWithVar
         Assert-True ($rShow.Output -ceq "[env-item] From $varName (open)") "Compact show failed for ${varName}: $($rShow.Output)"
     }
-    $envOverride = @{ SESSION_LEDGER_ROOT = $tempRoot; CODEX_THREAD_ID = 'auto-CODEX_THREAD_ID' }
-    $rOverride = Invoke-LedgerCli -Arguments @('show', '-SessionId', 'explicit-other', '-Compact') -EnvironmentOverrides $envOverride
-    Assert-True ($rOverride.Output -ceq 'nothing') 'Explicit -SessionId must override environment variables.'
+
+    # Explicit -SessionId overrides environment variables even when multiple are set.
+    $envBoth = @{
+        SESSION_LEDGER_ROOT    = $tempRoot
+        CODEX_THREAD_ID        = 'codex-parent-ambiguous'
+        CLAUDE_CODE_SESSION_ID = 'claude-child-ambiguous'
+    }
+    $rOverride = Invoke-LedgerCli -Arguments @('show', '-SessionId', 'explicit-other', '-Compact') -EnvironmentOverrides $envBoth
+    Assert-True ($rOverride.ExitCode -eq 0 -and $rOverride.Output -ceq 'nothing') 'Explicit -SessionId must override multiple environment variables.'
+
+    # Outside an installed home, having 2+ session env vars set MUST fail requiring explicit -SessionId.
+    $rAmbiguous = Invoke-LedgerCli -Arguments @('set', '-Id', 'amb', '-Title', 'Ambiguous', '-Status', 'open') -EnvironmentOverrides $envBoth
+    Assert-True ($rAmbiguous.ExitCode -ne 0) 'Running from non-installed checkout with both CODEX_THREAD_ID and CLAUDE_CODE_SESSION_ID must fail.'
+    Assert-True ($rAmbiguous.Output -match '-SessionId') "Ambiguous env error must require explicit -SessionId: $($rAmbiguous.Output)"
+
+    # Inside a fake installed Claude home, BOTH CODEX_THREAD_ID and CLAUDE_CODE_SESSION_ID set must pick ONLY CLAUDE_CODE_SESSION_ID.
+    $fakeClaudeHome = Join-Path $tempRoot 'fake-claude-home'
+    $fakeClaudeScriptDir = Join-Path $fakeClaudeHome 'skills/session-ledger/scripts'
+    $null = [IO.Directory]::CreateDirectory($fakeClaudeScriptDir)
+    $fakeClaudeScript = Join-Path $fakeClaudeScriptDir 'Invoke-SessionLedger.ps1'
+    Copy-Item -LiteralPath $scriptPath -Destination $fakeClaudeScript
+
+    $envNestedClaude = @{
+        SESSION_LEDGER_ROOT    = $tempRoot
+        CLAUDE_CONFIG_DIR      = $fakeClaudeHome
+        CODEX_THREAD_ID        = 'codex-parent-nested'
+        CLAUDE_CODE_SESSION_ID = 'claude-child-nested'
+    }
+    $rNestedSet = Invoke-LedgerCli -TargetScriptPath $fakeClaudeScript -Arguments @(
+        'set', '-Id', 'nested-item', '-Title', 'Owned by Claude child', '-Status', 'open'
+    ) -EnvironmentOverrides $envNestedClaude
+    Assert-True ($rNestedSet.ExitCode -eq 0) "Nested Claude home set failed: $($rNestedSet.Output)"
+
+    $codexParentHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes('codex-parent-nested'))).ToLowerInvariant()
+    $claudeChildHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes('claude-child-nested'))).ToLowerInvariant()
+    Assert-True ([IO.File]::Exists((Join-Path $tempRoot "$claudeChildHex.ledger.json"))) 'Nested Claude run must write to CLAUDE_CODE_SESSION_ID ledger.'
+    Assert-True (-not [IO.File]::Exists((Join-Path $tempRoot "$codexParentHex.ledger.json"))) 'Nested Claude run must NEVER write to CODEX_THREAD_ID ledger.'
+
+    # Inside fake Claude home without CLAUDE_CODE_SESSION_ID, must fail rather than falling back to CODEX_THREAD_ID.
+    $envClaudeMissingOwn = @{
+        SESSION_LEDGER_ROOT = $tempRoot
+        CLAUDE_CONFIG_DIR   = $fakeClaudeHome
+        CODEX_THREAD_ID     = 'codex-parent-nested'
+    }
+    $rClaudeFallback = Invoke-LedgerCli -TargetScriptPath $fakeClaudeScript -Arguments @('show') -EnvironmentOverrides $envClaudeMissingOwn
+    Assert-True ($rClaudeFallback.ExitCode -ne 0) 'Installed Claude home must fail if CLAUDE_CODE_SESSION_ID is unset even when CODEX_THREAD_ID is set.'
+    Assert-True ($rClaudeFallback.Output -match 'CLAUDE_CODE_SESSION_ID') "Installed Claude home error should name CLAUDE_CODE_SESSION_ID: $($rClaudeFallback.Output)"
+
+    # Inside fake Codex and Antigravity homes, each reads ONLY its own variable.
+    $fakeCodexHome = Join-Path $tempRoot 'fake-codex-home'
+    $fakeCodexScriptDir = Join-Path $fakeCodexHome 'skills/session-ledger/scripts'
+    $null = [IO.Directory]::CreateDirectory($fakeCodexScriptDir)
+    $fakeCodexScript = Join-Path $fakeCodexScriptDir 'Invoke-SessionLedger.ps1'
+    Copy-Item -LiteralPath $scriptPath -Destination $fakeCodexScript
+    $rCodexOnly = Invoke-LedgerCli -TargetScriptPath $fakeCodexScript -Arguments @(
+        'set', '-Id', 'cx-1', '-Title', 'Codex task', '-Status', 'open'
+    ) -EnvironmentOverrides @{
+        SESSION_LEDGER_ROOT    = $tempRoot
+        CODEX_HOME             = $fakeCodexHome
+        CODEX_THREAD_ID        = 'codex-isolated'
+        CLAUDE_CODE_SESSION_ID = 'claude-other'
+    }
+    Assert-True ($rCodexOnly.ExitCode -eq 0) "Fake Codex home set failed: $($rCodexOnly.Output)"
+    $codexIsoHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes('codex-isolated'))).ToLowerInvariant()
+    $claudeOtherHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes('claude-other'))).ToLowerInvariant()
+    Assert-True ([IO.File]::Exists((Join-Path $tempRoot "$codexIsoHex.ledger.json"))) 'Fake Codex home must write to CODEX_THREAD_ID ledger.'
+    Assert-True (-not [IO.File]::Exists((Join-Path $tempRoot "$claudeOtherHex.ledger.json"))) 'Fake Codex home must not write to CLAUDE_CODE_SESSION_ID ledger.'
+
+    $fakeAgHome = Join-Path $tempRoot 'fake-ag-home'
+    $fakeAgScriptDir = Join-Path $fakeAgHome 'plugins/agent-customizations/skills/session-ledger/scripts'
+    $null = [IO.Directory]::CreateDirectory($fakeAgScriptDir)
+    $fakeAgScript = Join-Path $fakeAgScriptDir 'Invoke-SessionLedger.ps1'
+    Copy-Item -LiteralPath $scriptPath -Destination $fakeAgScript
+    $rAgOnly = Invoke-LedgerCli -TargetScriptPath $fakeAgScript -Arguments @(
+        'set', '-Id', 'ag-1', '-Title', 'Antigravity task', '-Status', 'open'
+    ) -EnvironmentOverrides @{
+        SESSION_LEDGER_ROOT        = $tempRoot
+        ANTIGRAVITY_CONFIG_DIR     = $fakeAgHome
+        CODEX_THREAD_ID            = 'codex-other-ag'
+        ANTIGRAVITY_CONVERSATION_ID = 'ag-isolated'
+    }
+    Assert-True ($rAgOnly.ExitCode -eq 0) "Fake Antigravity home set failed: $($rAgOnly.Output)"
+    $agIsoHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes('ag-isolated'))).ToLowerInvariant()
+    $codexOtherAgHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes('codex-other-ag'))).ToLowerInvariant()
+    Assert-True ([IO.File]::Exists((Join-Path $tempRoot "$agIsoHex.ledger.json"))) 'Fake Antigravity home must write to ANTIGRAVITY_CONVERSATION_ID ledger.'
+    Assert-True (-not [IO.File]::Exists((Join-Path $tempRoot "$codexOtherAgHex.ledger.json"))) 'Fake Antigravity home must not write to CODEX_THREAD_ID ledger.'
 
     # 9. Input validation errors.
     $invalidCases = @(
@@ -167,7 +275,9 @@ try {
         @('set', '-SessionId', 'val', '-Id', 'ok-id', '-Title', 'Valid title'),
         @('set', '-SessionId', 'val', '-Id', 'ok-id', '-Title', 'Valid title', '-Status', 'unknown_status'),
         @('remove', '-SessionId', 'val', '-Id', '../bad'),
-        @('clear', '-SessionId', 'val', '-Compact')
+        @('clear', '-SessionId', 'val', '-Compact'),
+        @('show', '-SessionId', 'val', '-IncludeParked'),
+        @('clear', '-SessionId', 'val', '-IncludeParked')
     )
     foreach ($argsCase in $invalidCases) {
         $res = Invoke-LedgerCli -Arguments $argsCase -EnvironmentOverrides $envBase
@@ -182,6 +292,75 @@ try {
     Assert-True ($corruptShow.ExitCode -ne 0) 'show on corrupt ledger must exit non-zero.'
     $corruptClear = Invoke-LedgerCli -Arguments @('clear', '-SessionId', 'sess-corrupt') -EnvironmentOverrides $envBase
     Assert-True ($corruptClear.ExitCode -eq 0 -and -not [IO.File]::Exists($corruptPath)) 'clear must remove corrupt ledger file.'
+
+    # 11. Overlapping multi-process concurrent writers on the same session preserve ALL items (Opus-5 + Sol-3).
+    $concurrentSess = 'sess-concurrent-lock-test'
+    $concurrentIds = @('a', 'b')
+    $procs = [Collections.Generic.List[Diagnostics.Process]]::new()
+    foreach ($cid in $concurrentIds) {
+        $psi = [Diagnostics.ProcessStartInfo]::new($pwsh)
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.Environment['SESSION_LEDGER_ROOT'] = $tempRoot
+        foreach ($arg in @(
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath,
+                'set', '-SessionId', $concurrentSess, '-Id', $cid, '-Title', "Concurrent item $cid", '-Status', 'open'
+            )) {
+            $psi.ArgumentList.Add($arg)
+        }
+        $procs.Add([Diagnostics.Process]::Start($psi))
+    }
+    foreach ($p in $procs) {
+        $exited = $p.WaitForExit(15000)
+        $stdout = $p.StandardOutput.ReadToEnd()
+        $stderr = $p.StandardError.ReadToEnd()
+        Assert-True $exited "Concurrent writer process timed out."
+        Assert-True ($p.ExitCode -eq 0) "Concurrent writer failed (exit $($p.ExitCode)): $stdout $stderr"
+        $p.Dispose()
+    }
+    $concurrentShow = Invoke-LedgerCli -Arguments @('show', '-SessionId', $concurrentSess) -EnvironmentOverrides $envBase
+    Assert-True ($concurrentShow.ExitCode -eq 0) "show after concurrent writes failed: $($concurrentShow.Output)"
+    $concurrentParsed = $concurrentShow.Output | ConvertFrom-Json -NoEnumerate
+    $foundIds = @($concurrentParsed.items | ForEach-Object { $_.id })
+    Assert-True ($foundIds -contains 'a') "Concurrent write lost item 'a': $($foundIds -join ',')"
+    Assert-True ($foundIds -contains 'b') "Concurrent write lost item 'b': $($foundIds -join ',')"
+    $concurrentHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($concurrentSess))).ToLowerInvariant()
+    Assert-True (-not [IO.File]::Exists((Join-Path $tempRoot "$concurrentHex.ledger.lock"))) 'Lock file must not linger after concurrent writes.'
+
+    # 12. TTL pruning on CLI mutation prunes expired .ledger.json and .agy-reminder.json while skipping fresh and locked files (Opus-7).
+    $ttlRoot = Join-Path $tempRoot 'ttl-prune-cli'
+    $null = [IO.Directory]::CreateDirectory($ttlRoot)
+    $oldTs = [DateTimeOffset]::UtcNow.AddDays(-20).ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
+    $freshTs = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
+
+    $expiredLedgerPath = Join-Path $ttlRoot 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.ledger.json'
+    $expiredAgyPath = Join-Path $ttlRoot 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.agy-reminder.json'
+    $freshLedgerPath = Join-Path $ttlRoot 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ledger.json'
+    $lockedHash = 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd'
+    $lockedLedgerPath = Join-Path $ttlRoot "$lockedHash.ledger.json"
+    $lockedLockPath = Join-Path $ttlRoot "$lockedHash.ledger.lock"
+
+    [IO.File]::WriteAllText($expiredLedgerPath, (@{ schemaVersion = 1; updatedAtUtc = $oldTs; items = @() } | ConvertTo-Json -Compress), $utf8)
+    [IO.File]::WriteAllText($expiredAgyPath, (@{ fingerprint = 'old'; updatedAtUtc = $oldTs } | ConvertTo-Json -Compress), $utf8)
+    [IO.File]::WriteAllText($freshLedgerPath, (@{ schemaVersion = 1; updatedAtUtc = $freshTs; items = @() } | ConvertTo-Json -Compress), $utf8)
+    [IO.File]::WriteAllText($lockedLedgerPath, (@{ schemaVersion = 1; updatedAtUtc = $oldTs; items = @() } | ConvertTo-Json -Compress), $utf8)
+
+    $heldLock = [IO.File]::Open($lockedLockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        $ttlTrigger = Invoke-LedgerCli -Arguments @(
+            'set', '-SessionId', 'ttl-active', '-Id', 't1', '-Title', 'Trigger prune', '-Status', 'open'
+        ) -EnvironmentOverrides @{ SESSION_LEDGER_ROOT = $ttlRoot; SESSION_LEDGER_TTL_DAYS = '14' }
+        Assert-True ($ttlTrigger.ExitCode -eq 0) "CLI set with TTL pruning failed: $($ttlTrigger.Output)"
+    } finally {
+        $heldLock.Dispose()
+        if ([IO.File]::Exists($lockedLockPath)) { [IO.File]::Delete($lockedLockPath) }
+    }
+
+    Assert-True (-not [IO.File]::Exists($expiredLedgerPath)) 'Expired .ledger.json must be pruned during CLI mutation.'
+    Assert-True (-not [IO.File]::Exists($expiredAgyPath)) 'Expired .agy-reminder.json must be pruned during CLI mutation.'
+    Assert-True ([IO.File]::Exists($freshLedgerPath)) 'Fresh .ledger.json within TTL must be preserved.'
+    Assert-True ([IO.File]::Exists($lockedLedgerPath)) 'Locked expired .ledger.json must be skipped safely during pruning.'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

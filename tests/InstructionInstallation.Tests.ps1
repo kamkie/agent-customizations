@@ -552,6 +552,86 @@ try {
         Assert-True ($backupName -cmatch '^\d{8}-\d{6}-[0-9a-f]{8}$') "Backup directory '$backupName' does not match unique timestamp-guid format."
     }
 
+    # Case F (Sol-2): Antigravity hooks.json merges only manifest-owned handler identities,
+    # preserving unrelated top-level hook groups and unrelated handlers in shared events
+    # across install, status.ps1 (InSync, drift = 0), and drift repairs (hook timeout + skill update).
+    $hooksMergeHome = Join-Path $root 'antigravity-hooks-merge'
+    $hooksMergeBundle = Join-Path $hooksMergeHome 'plugins/agent-customizations'
+    $hooksMergeFile = Join-Path $hooksMergeBundle 'hooks.json'
+    $null = New-Item -ItemType Directory -Path $hooksMergeBundle -Force
+    [IO.File]::WriteAllText((Join-Path $hooksMergeBundle 'plugin.json'), (Get-CustomizationPluginBundleContent -Target $antigravityTarget), [Text.UTF8Encoding]::new($false))
+    $seedHooksJson = ([ordered]@{
+        'custom-lint' = [ordered]@{
+            PostToolUse = @(
+                [ordered]@{
+                    matcher = '^Bash$'
+                    hooks = @(
+                        [ordered]@{
+                            type = 'command'
+                            command = 'custom-lint-check'
+                            timeout = 8
+                        }
+                    )
+                }
+            )
+        }
+        'session-ledger' = [ordered]@{
+            PreInvocation = @(
+                [ordered]@{
+                    type = 'command'
+                    command = 'custom-pre-invocation-check'
+                    timeout = 4
+                }
+            )
+        }
+    } | ConvertTo-Json -Depth 10)
+    [IO.File]::WriteAllText($hooksMergeFile, $seedHooksJson, [Text.UTF8Encoding]::new($false))
+
+    & $installer -Target Antigravity -AntigravityHome $hooksMergeHome -ExpectedInstructionHashes @{ antigravity = 'missing' } -AllowDirty -AllowNonMain | Out-Null
+    $mergeStatusOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $hooksMergeHome -SummaryOnly)
+    Assert-True ($LASTEXITCODE -eq 0) 'Antigravity status should report InSync when unrelated hook groups and handlers exist alongside managed handlers.'
+    $mergeStatusReport = ($mergeStatusOutput -join "`n") | ConvertFrom-Json
+    Assert-True ($mergeStatusReport.drift -eq 0) "Antigravity status should report drift = 0 with preserved unrelated hooks; found $($mergeStatusReport.drift)."
+
+    function Assert-AntigravityPreservedHooks {
+        param([string]$Phase)
+        $parsedHooks = Get-Content -LiteralPath $hooksMergeFile -Raw | ConvertFrom-Json
+        Assert-True ($null -ne $parsedHooks.PSObject.Properties['custom-lint'] -and
+            [string]$parsedHooks.'custom-lint'.PostToolUse[0].matcher -ceq '^Bash$' -and
+            [string]$parsedHooks.'custom-lint'.PostToolUse[0].hooks[0].command -ceq 'custom-lint-check' -and
+            [int]$parsedHooks.'custom-lint'.PostToolUse[0].hooks[0].timeout -eq 8) "Unrelated top-level custom-lint hook group was lost after $Phase."
+        $preList = @($parsedHooks.'session-ledger'.PreInvocation)
+        $customPre = @($preList | Where-Object { [string]$_.command -ceq 'custom-pre-invocation-check' })
+        $managedPre = @($preList | Where-Object { [string]$_.command -match 'ManagedHookId "session-ledger-pre-invocation"' })
+        $managedStop = @($parsedHooks.'session-ledger'.Stop | Where-Object { [string]$_.command -match 'ManagedHookId "session-ledger-stop"' })
+        Assert-True ($preList.Count -eq 2 -and $customPre.Count -eq 1 -and [int]$customPre[0].timeout -eq 4) "Unrelated shared-event PreInvocation handler was lost after $Phase."
+        Assert-True ($managedPre.Count -eq 1 -and [int]$managedPre[0].timeout -eq 5) "Managed PreInvocation handler was not in canonical state after $Phase."
+        Assert-True ($managedStop.Count -eq 1 -and [int]$managedStop[0].timeout -eq 5) "Managed Stop handler was not in canonical state after $Phase."
+    }
+
+    Assert-AntigravityPreservedHooks -Phase 'initial Antigravity install'
+
+    # Drift repair 1: modified managed Stop handler timeout.
+    $driftedMergeHooks = Get-Content -LiteralPath $hooksMergeFile -Raw | ConvertFrom-Json
+    $driftedMergeHooks.'session-ledger'.Stop[0].timeout = 99
+    [IO.File]::WriteAllText($hooksMergeFile, ($driftedMergeHooks | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $hooksMergeHome -SummaryOnly | Out-Null
+    Assert-True ($LASTEXITCODE -eq 1) 'Antigravity status did not detect managed Stop handler timeout drift.'
+    & $installer -Target Antigravity -AntigravityHome $hooksMergeHome -AllowDirty -AllowNonMain | Out-Null
+    $afterHookRepairOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $hooksMergeHome -SummaryOnly)
+    Assert-True ($LASTEXITCODE -eq 0 -and (($afterHookRepairOutput -join "`n") | ConvertFrom-Json).drift -eq 0) 'Antigravity status should return InSync (drift = 0) after managed hook timeout repair.'
+    Assert-AntigravityPreservedHooks -Phase 'managed hook timeout drift repair'
+
+    # Drift repair 2: skill file update inside the bundle.
+    $mergeSkillFile = Join-Path $hooksMergeBundle 'skills/session-ledger/SKILL.md'
+    Add-Content -LiteralPath $mergeSkillFile -Value "`n<!-- deliberate skill drift -->" -Encoding utf8
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $hooksMergeHome -SummaryOnly | Out-Null
+    Assert-True ($LASTEXITCODE -eq 1) 'Antigravity status did not detect skill drift.'
+    & $installer -Target Antigravity -AntigravityHome $hooksMergeHome -AllowDirty -AllowNonMain | Out-Null
+    $afterSkillRepairOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $hooksMergeHome -SummaryOnly)
+    Assert-True ($LASTEXITCODE -eq 0 -and (($afterSkillRepairOutput -join "`n") | ConvertFrom-Json).drift -eq 0) 'Antigravity status should return InSync (drift = 0) after skill drift repair.'
+    Assert-AntigravityPreservedHooks -Phase 'skill drift repair'
+
     Write-Host "Instruction installation precondition tests: OK ($assertions assertions)"
 } finally {
     $full = [IO.Path]::GetFullPath($root)

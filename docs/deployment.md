@@ -165,7 +165,7 @@ Antigravity deploys its managed guidance, skills, and plugin hooks as a single r
 - `skills/` — Antigravity-compatible skills with target-filtered `agents/antigravity.md` and `agents/antigravity-references/` overlays; and
 - `hooks.json` and `hooks/` — Antigravity-format plugin hook registrations and reviewed hook scripts, staged and swapped atomically with the rest of the bundle.
 
-New Antigravity sessions pick up the updated plugin files automatically while unrelated plugins under `~/.gemini/config/plugins/` remain untouched.
+Antigravity executes plugin `hooks.json` handlers with the plugin directory as working directory (so managed hooks invoke `./hooks/...` relative paths), and installer merges preserve unrelated hook groups and handlers in `hooks.json`. New Antigravity sessions pick up the updated plugin files automatically while unrelated plugins under `~/.gemini/config/plugins/` remain untouched.
 
 ## Switch to stock Codex prompts
 

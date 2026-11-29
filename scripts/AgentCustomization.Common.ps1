@@ -849,6 +849,11 @@ function Install-CustomizationPluginBundle {
                 throw "Plugin bundle target '$TargetName' hooks destination must reside inside '$bundleRootRelative'."
             }
             $stagedHooksPath = Join-Path $staging $subSpec.HooksDestinationRelInsideBundle
+            $liveHooksPath = Join-Path $HomePath ([string]$Target.hooks.destination)
+            if (Test-Path -LiteralPath $liveHooksPath -PathType Leaf) {
+                New-Item -ItemType Directory -Path (Split-Path -Parent $stagedHooksPath) -Force | Out-Null
+                Copy-Item -LiteralPath $liveHooksPath -Destination $stagedHooksPath -Force
+            }
             Update-CustomizationHookFile `
                 -HooksPath $stagedHooksPath `
                 -Entries @($Target.hooks.entries) `
@@ -910,10 +915,6 @@ function Install-CustomizationPluginBundle {
                 if ($stagedHookState -cne 'InSync') {
                     throw "Staged plugin bundle hook '$($entry.id)' validation failed with state '$stagedHookState'."
                 }
-            }
-            if ($hookFormat -eq 'antigravity' -and
-                -not (Test-CustomizationAntigravityBundleHooksClean -HooksPath $stagedHooksPath -Entries @($Target.hooks.entries))) {
-                throw "Staged plugin bundle Antigravity hooks.json schema validation failed: $stagedHooksPath"
             }
         }
 
@@ -1023,6 +1024,8 @@ function Get-CustomizationHookCommand {
 
     $scriptPath = Join-Path $HomePath ([string]$Entry.script)
     if ($Format -eq 'antigravity' -and -not [string]::IsNullOrWhiteSpace($BundleRootRelative)) {
+        # Antigravity runs plugin hooks with the plugin directory containing hooks.json
+        # as the working directory, so bundle-internal scripts use relative ./hooks/... paths.
         $normalizedScript = ([string]$Entry.script).Replace('\', '/')
         $bundlePrefix = $BundleRootRelative.TrimEnd('/', '\').Replace('\', '/') + '/'
         if ($normalizedScript.StartsWith($bundlePrefix, [StringComparison]::OrdinalIgnoreCase)) {
@@ -1151,74 +1154,6 @@ function Test-CustomizationHookDefinition {
     $expectedStatus = if ($Entry.PSObject.Properties.Name -contains 'statusMessage') { [string]$Entry.statusMessage } else { '' }
     $actualStatus = if ($Handler.PSObject.Properties.Name -contains 'statusMessage') { [string]$Handler.statusMessage } else { '' }
     return $actualStatus -ceq $expectedStatus
-}
-
-function Test-CustomizationAntigravityBundleHooksClean {
-    param(
-        [Parameter(Mandatory)][string]$HooksPath,
-        [Parameter(Mandatory)][object[]]$Entries
-    )
-
-    if (-not (Test-Path -LiteralPath $HooksPath -PathType Leaf)) { return $false }
-    try {
-        $config = Get-Content -LiteralPath $HooksPath -Raw | ConvertFrom-Json
-    } catch {
-        return $false
-    }
-    if ($null -eq $config -or $config -isnot [PSCustomObject]) { return $false }
-
-    $expectedByHookName = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
-    foreach ($entry in $Entries) {
-        $hookName = [string]$entry.hookName
-        $eventName = [string]$entry.event
-        if (-not $expectedByHookName.ContainsKey($hookName)) {
-            $expectedByHookName[$hookName] = [Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
-        }
-        $eventCounts = $expectedByHookName[$hookName]
-        if ($eventCounts.ContainsKey($eventName)) {
-            $eventCounts[$eventName] = $eventCounts[$eventName] + 1
-        } else {
-            $eventCounts[$eventName] = 1
-        }
-    }
-
-    $topProps = @($config.PSObject.Properties)
-    if ($topProps.Count -ne $expectedByHookName.Count) { return $false }
-
-    foreach ($hookNameProp in $topProps) {
-        if (-not $expectedByHookName.ContainsKey($hookNameProp.Name)) { return $false }
-        if ($null -eq $hookNameProp.Value -or $hookNameProp.Value -isnot [PSCustomObject]) { return $false }
-        $expectedEvents = $expectedByHookName[$hookNameProp.Name]
-        $eventProps = @($hookNameProp.Value.PSObject.Properties)
-        if ($eventProps.Count -ne $expectedEvents.Count) { return $false }
-        foreach ($eventProp in $eventProps) {
-            if (-not $expectedEvents.ContainsKey($eventProp.Name)) { return $false }
-            if ($eventProp.Value -isnot [System.Array]) { return $false }
-            $expectedCount = $expectedEvents[$eventProp.Name]
-            $isGrouped = Test-AntigravityGroupedHookEvent -EventName $eventProp.Name
-            if ($isGrouped) {
-                $handlerCount = 0
-                foreach ($group in $eventProp.Value) {
-                    if ($null -eq $group -or $group -isnot [PSCustomObject]) { return $false }
-                    $hooksProp = $group.PSObject.Properties['hooks']
-                    if (-not $hooksProp -or $hooksProp.Value -isnot [System.Array]) { return $false }
-                    foreach ($groupProp in $group.PSObject.Properties) {
-                        if ($groupProp.Name -cnotin @('matcher', 'hooks')) { return $false }
-                    }
-                    $handlerCount += @($hooksProp.Value).Count
-                }
-                if ($handlerCount -ne $expectedCount) { return $false }
-            } else {
-                if (@($eventProp.Value).Count -ne $expectedCount) { return $false }
-                foreach ($handler in $eventProp.Value) {
-                    if ($null -eq $handler -or $handler -isnot [PSCustomObject]) { return $false }
-                    if ($null -ne $handler.PSObject.Properties['hooks']) { return $false }
-                }
-            }
-        }
-    }
-
-    return $true
 }
 
 function Get-CustomizationHookState {
@@ -1353,7 +1288,9 @@ function Update-CustomizationHookFile {
             foreach ($configuredHookName in @($config.Keys)) {
                 if ($config[$configuredHookName] -isnot [Collections.IDictionary]) { continue }
                 $hookBlock = $config[$configuredHookName]
+                $removedFromBlock = $false
                 foreach ($configuredEvent in @($hookBlock.Keys)) {
+                    $removedFromEvent = $false
                     $updatedEventItems = [Collections.Generic.List[object]]::new()
                     foreach ($item in @($hookBlock[$configuredEvent])) {
                         if ($item -isnot [Collections.IDictionary]) {
@@ -1361,31 +1298,44 @@ function Update-CustomizationHookFile {
                             continue
                         }
                         if ($item.Contains('hooks')) {
-                            $remainingHandlers = @(
-                                foreach ($handler in @($item['hooks'])) {
-                                    if ($handler -isnot [Collections.IDictionary] -or
-                                        -not (Test-CustomizationHookHandlerMapIdentity -Handler $handler -Entry $entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative)) {
-                                        $handler
-                                    }
+                            $removedFromItem = $false
+                            $remainingHandlers = [Collections.Generic.List[object]]::new()
+                            foreach ($handler in @($item['hooks'])) {
+                                if ($handler -is [Collections.IDictionary] -and
+                                    (Test-CustomizationHookHandlerMapIdentity -Handler $handler -Entry $entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative)) {
+                                    $removedFromItem = $true
+                                    $removedFromEvent = $true
+                                    $removedFromBlock = $true
+                                } else {
+                                    $remainingHandlers.Add($handler)
                                 }
-                            )
-                            if ($remainingHandlers.Count -gt 0) {
-                                $item['hooks'] = $remainingHandlers
+                            }
+                            if ($removedFromItem) {
+                                if ($remainingHandlers.Count -gt 0) {
+                                    $item['hooks'] = $remainingHandlers.ToArray()
+                                    $updatedEventItems.Add($item)
+                                }
+                            } else {
                                 $updatedEventItems.Add($item)
                             }
                         } else {
-                            if (-not (Test-CustomizationHookHandlerMapIdentity -Handler $item -Entry $entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative)) {
+                            if (Test-CustomizationHookHandlerMapIdentity -Handler $item -Entry $entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative) {
+                                $removedFromEvent = $true
+                                $removedFromBlock = $true
+                            } else {
                                 $updatedEventItems.Add($item)
                             }
                         }
                     }
-                    if ($updatedEventItems.Count -eq 0) {
-                        $hookBlock.Remove($configuredEvent)
-                    } else {
-                        $hookBlock[$configuredEvent] = $updatedEventItems.ToArray()
+                    if ($removedFromEvent) {
+                        if ($updatedEventItems.Count -eq 0) {
+                            $hookBlock.Remove($configuredEvent)
+                        } else {
+                            $hookBlock[$configuredEvent] = $updatedEventItems.ToArray()
+                        }
                     }
                 }
-                if ($hookBlock.Count -eq 0) {
+                if ($removedFromBlock -and $hookBlock.Count -eq 0) {
                     $config.Remove($configuredHookName)
                 }
             }
@@ -1795,21 +1745,6 @@ function Get-CustomizationStatus {
                 State = $hookState
                 RegistrationState = $registrationState
             })
-        }
-        if ($hasPluginBundle -and $null -ne $bundleSubSpec -and $bundleSubSpec.HooksInBundle -and
-            $hookFormat -eq 'antigravity' -and (Test-Path -LiteralPath $hooksPath -PathType Leaf)) {
-            if (-not (Test-CustomizationAntigravityBundleHooksClean -HooksPath $hooksPath -Entries @($target.hooks.entries))) {
-                $hooksRelative = ([string]$target.hooks.destination).Replace('\', '/')
-                if ($reportedBundlePaths.Add($hooksRelative)) {
-                    $results.Add([pscustomobject]@{
-                        Target = $TargetName
-                        Kind = 'PluginBundle'
-                        Name = [string]$target.pluginBundle.name
-                        RelativePath = $hooksRelative
-                        State = 'Different'
-                    })
-                }
-            }
         }
     }
 

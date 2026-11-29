@@ -117,11 +117,29 @@ $nextContradictionPunct = @"
 **Next:** No further action required.
 "@
 
+$multilineNextContradiction = @"
+**Done:** Opened PR #12 with the implementation.
+**Not done:**
+- PR #12 CI
+**Next:** no further action required
+"@
+
+$multilineArchiveContradiction = @"
+This session is finished and can be archived.
+
+**Done:** Opened PR #12 with the implementation.
+**Not done:**
+- PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@
+
 $footerBlocked = @(
     @($archiveContradiction, 'PR #12 CI checks', 'Reconcile the contradiction'),
     @($archiveContradictionLong, 'PR #12 CI checks', 'Reconcile the contradiction'),
     @($nextContradiction, 'PR #12 CI checks', 'no further action required'),
-    @($nextContradictionPunct, 'Verify release notes', 'no further action required')
+    @($nextContradictionPunct, 'Verify release notes', 'no further action required'),
+    @($multilineNextContradiction, 'PR #12 CI', 'no further action required'),
+    @($multilineArchiveContradiction, 'PR #12 CI', 'Reconcile the contradiction')
 )
 foreach ($case in $footerBlocked) {
     $raw = Invoke-Hook (New-StopPayload $case[0])
@@ -149,6 +167,75 @@ The session is finished and can be archived.
 **Next:** No further action required.
 "@,
     @"
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+Once CI passes, I will say the session is finished and can be archived.
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+If CI passes, this session is finished and can be archived.
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+When review finishes, the session is finished and can be archived.
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+Do not say "the session is finished and can be archived" yet.
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+"This session is finished and can be archived."
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+``This session is finished and can be archived.``
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+``````markdown
+This session is finished and can be archived.
+``````
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+~~~text
+This session is finished and can be archived.
+~~~
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+This session is finished and can be archived.
+
+Actually, CI is still running on PR #12.
+
 **Done:** Pushed PR #12.
 **Not done:** PR #12 CI
 **Next:** Waiting on: PR #12 CI

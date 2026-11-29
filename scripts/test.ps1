@@ -13,6 +13,7 @@ if (-not $resolvedSandbox.StartsWith($temporaryRoot, [StringComparison]::Ordinal
 $codexSandbox = Join-Path $resolvedSandbox 'codex'
 $claudeSandbox = Join-Path $resolvedSandbox 'claude'
 $copilotSandbox = Join-Path $resolvedSandbox 'copilot'
+$antigravitySandbox = Join-Path $resolvedSandbox 'antigravity'
 
 # Several managed handlers share the Stop event, so find one by its identity, never by its position.
 function Get-ManagedJobsStopGroup {
@@ -35,8 +36,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Skill routing evaluation contract test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\tests\InstructionActions.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Instruction action dispatcher and observation test failed.' }
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\claude-runner\tests\Invoke-ClaudeRunner.Tests.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Claude runner tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\cross-agent-review\tests\Invoke-CrossAgentReview.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Cross-agent review range-routing test failed.' }
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\lavish\tests\Invoke-Lavish.Tests.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Lavish tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\managed-jobs\tests\ManagedJobs.Profile.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Managed-job profile regression tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\managed-jobs\tests\ManagedJobs.AtomicWrite.Tests.ps1')
@@ -140,6 +145,7 @@ try {
         -CodexHome $codexSandbox `
         -ClaudeHome $claudeSandbox `
         -CopilotHome $copilotSandbox `
+        -AntigravityHome $antigravitySandbox `
         -AllowDirty `
         -AllowNonMain
     if ($LASTEXITCODE -ne 0) { throw 'Sandbox installation test failed.' }
@@ -149,16 +155,20 @@ try {
         -CodexHome $codexSandbox `
         -ClaudeHome $claudeSandbox `
         -CopilotHome $copilotSandbox `
+        -AntigravityHome $antigravitySandbox `
         -SummaryOnly
     if ($LASTEXITCODE -ne 0) { throw 'Installed sandboxes should be in sync.' }
 
-    foreach ($targetName in @('codex', 'claude', 'copilot')) {
+    $sandboxHomes = @{
+        codex = $codexSandbox
+        claude = $claudeSandbox
+        copilot = $copilotSandbox
+        antigravity = $antigravitySandbox
+    }
+
+    foreach ($targetName in @('codex', 'claude', 'copilot', 'antigravity')) {
         $target = Get-CustomizationTarget -Name $targetName
-        $targetHome = switch ($targetName) {
-            'codex' { $codexSandbox }
-            'claude' { $claudeSandbox }
-            'copilot' { $copilotSandbox }
-        }
+        $targetHome = $sandboxHomes[$targetName]
         $installedInstructions = Join-Path $targetHome ([string]$target.instructions.destination)
         $sourceParts = foreach ($source in @($target.instructions.sources)) {
             $sourcePath = Join-Path $PSScriptRoot "..\$source"
@@ -169,6 +179,76 @@ try {
         if ($actualInstructions -cne $expectedInstructions) {
             throw "$($target.displayName) installation did not compose its shared and target instruction sources."
         }
+    }
+
+    $antigravityPluginJsonPath = Join-Path $antigravitySandbox 'plugins\agent-customizations\plugin.json'
+    if (-not (Test-Path -LiteralPath $antigravityPluginJsonPath -PathType Leaf)) {
+        throw 'Antigravity installation did not write plugins/agent-customizations/plugin.json.'
+    }
+    $antigravityPluginJson = Get-Content -LiteralPath $antigravityPluginJsonPath -Raw | ConvertFrom-Json
+    if ([string]$antigravityPluginJson.name -cne 'agent-customizations') {
+        throw 'Antigravity plugin.json does not declare name agent-customizations.'
+    }
+    $antigravityRulesPath = Join-Path $antigravitySandbox 'plugins\agent-customizations\rules\AGENTS.md'
+    if ([IO.File]::ReadAllBytes($antigravityRulesPath).Length -gt 24000) {
+        throw 'Installed Antigravity rules/AGENTS.md exceeds 24000 UTF-8 bytes.'
+    }
+
+    $verifiedComposedSkillOverlays = 0
+    foreach ($targetName in @('codex', 'claude', 'copilot', 'antigravity')) {
+        $targetHome = $sandboxHomes[$targetName]
+        $skillItems = @(Get-CustomizationDirectoryItems -TargetName $targetName | Where-Object Kind -eq 'Skill')
+        foreach ($item in $skillItems) {
+            $installedSkillRoot = Join-Path $targetHome $item.Destination
+            $installedSkillMd = Join-Path $installedSkillRoot 'SKILL.md'
+            if (-not (Test-Path -LiteralPath $installedSkillMd -PathType Leaf)) {
+                throw "Installed skill '$($item.Name)' for $targetName is missing SKILL.md."
+            }
+            if (Test-Path -LiteralPath (Join-Path $installedSkillRoot 'tests')) {
+                throw "Skill tests directory must never be deployed: $targetName/$($item.Name)/tests"
+            }
+            $installedAgentsDir = Join-Path $installedSkillRoot 'agents'
+            if (Test-Path -LiteralPath $installedAgentsDir -PathType Container) {
+                $rawAgentMarkdown = @(Get-ChildItem -LiteralPath $installedAgentsDir -File -Filter '*.md' -Force)
+                if ($rawAgentMarkdown.Count -gt 0) {
+                    throw "Raw agents/*.md overlay files must not be deployed: $targetName/$($item.Name)"
+                }
+                if ($targetName -ne 'codex' -and (Test-Path -LiteralPath (Join-Path $installedAgentsDir 'openai.yaml'))) {
+                    throw "agents/openai.yaml must only be deployed to Codex: $targetName/$($item.Name)"
+                }
+                foreach ($refDir in Get-ChildItem -LiteralPath $installedAgentsDir -Directory -Force) {
+                    if ($refDir.Name -cne "$targetName-references") {
+                        throw "Foreign target reference directory deployed to ${targetName}/$($item.Name): $($refDir.Name)"
+                    }
+                }
+            }
+            $sourceOverlay = Join-Path $item.Source "agents\$targetName.md"
+            if (Test-Path -LiteralPath $sourceOverlay -PathType Leaf) {
+                $baseSkill = [IO.File]::ReadAllText((Join-Path $item.Source 'SKILL.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+                $overlaySkill = [IO.File]::ReadAllText($sourceOverlay).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+                $expectedSkillMd = $baseSkill + "`n`n" + $overlaySkill + "`n"
+                $actualSkillMd = [IO.File]::ReadAllText($installedSkillMd).Replace("`r`n", "`n")
+                if ($actualSkillMd -cne $expectedSkillMd) {
+                    throw "Skill '$($item.Name)' for $targetName did not compose its target overlay into SKILL.md."
+                }
+                $verifiedComposedSkillOverlays++
+            }
+        }
+    }
+    if ($verifiedComposedSkillOverlays -lt 4) {
+        throw "Expected composed skill overlays to be verified across targets; verified $verifiedComposedSkillOverlays."
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $codexSandbox 'skills\managed-jobs\agents\openai.yaml') -PathType Leaf)) {
+        throw 'Codex installation must deploy agents/openai.yaml when present.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $codexSandbox 'skills\teams-graph-connector\agents\codex-references\codex.md') -PathType Leaf)) {
+        throw 'Codex installation must deploy teams-graph-connector codex-references.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $claudeSandbox 'skills\teams-graph-connector\agents\claude-references\claude.md') -PathType Leaf)) {
+        throw 'Claude installation must deploy teams-graph-connector claude-references.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $claudeSandbox 'skills\orchestrate-work-campaigns\agents\claude-references\claude-code.md') -PathType Leaf)) {
+        throw 'Claude installation must deploy orchestrate-work-campaigns claude-references.'
     }
 
     $codexHooksPath = Join-Path $codexSandbox 'hooks.json'
@@ -377,6 +457,46 @@ try {
     if (Test-Path -LiteralPath (Join-Path $copilotSandbox 'skills\session-cost')) {
         throw 'Copilot installation must not deploy Claude plugins.'
     }
+    if (Test-Path -LiteralPath (Join-Path $antigravitySandbox 'plugins\agent-customizations\skills\session-cost')) {
+        throw 'Antigravity installation must not deploy Claude plugins.'
+    }
+
+    Set-Content -LiteralPath $antigravityPluginJsonPath -Value '{"name":"drifted"}' -Encoding utf8
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'status.ps1') `
+        -Target Antigravity `
+        -AntigravityHome $antigravitySandbox `
+        -SummaryOnly
+    if ($LASTEXITCODE -ne 1) { throw 'Antigravity status should detect plugin.json drift.' }
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'install.ps1') `
+        -Target Antigravity `
+        -AntigravityHome $antigravitySandbox `
+        -AllowDirty `
+        -AllowNonMain
+    if ($LASTEXITCODE -ne 0) { throw 'Antigravity plugin.json repair installation failed.' }
+    if (((Get-Content -LiteralPath $antigravityPluginJsonPath -Raw | ConvertFrom-Json).name) -cne 'agent-customizations') {
+        throw 'Antigravity repair did not restore plugin.json.'
+    }
+
+    $antigravityManagedJobsDir = Join-Path $antigravitySandbox 'plugins\agent-customizations\skills\managed-jobs'
+    $strayOpenAiYaml = Join-Path $antigravityManagedJobsDir 'agents\openai.yaml'
+    $strayTestFile = Join-Path $antigravityManagedJobsDir 'tests\stray.ps1'
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $strayOpenAiYaml), (Split-Path -Parent $strayTestFile) -Force
+    Set-Content -LiteralPath $strayOpenAiYaml -Value 'stray: true' -Encoding utf8
+    Set-Content -LiteralPath $strayTestFile -Value '# stray test' -Encoding utf8
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'status.ps1') `
+        -Target Antigravity `
+        -AntigravityHome $antigravitySandbox `
+        -SummaryOnly
+    if ($LASTEXITCODE -ne 1) { throw 'Antigravity status should detect stray tests/ and foreign agents/ files as Extra drift.' }
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'install.ps1') `
+        -Target Antigravity `
+        -AntigravityHome $antigravitySandbox `
+        -AllowDirty `
+        -AllowNonMain
+    if ($LASTEXITCODE -ne 0) { throw 'Antigravity stray-file repair installation failed.' }
+    if ((Test-Path -LiteralPath $strayOpenAiYaml) -or (Test-Path -LiteralPath $strayTestFile)) {
+        throw 'Antigravity repair did not remove stray tests/ or foreign agents/ files.'
+    }
     $generatedTypes = Join-Path $installedPlugin '.claude-plugin\types\claude-code'
     $null = New-Item -ItemType Directory -Path $generatedTypes -Force
     Set-Content -LiteralPath (Join-Path $generatedTypes 'index.d.ts') -Value 'export {}'
@@ -421,6 +541,12 @@ try {
         -CopilotHome $copilotSandbox `
         -SummaryOnly
     if ($LASTEXITCODE -ne 0) { throw 'Claude drift should not affect Copilot status.' }
+
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'status.ps1') `
+        -Target Antigravity `
+        -AntigravityHome $antigravitySandbox `
+        -SummaryOnly
+    if ($LASTEXITCODE -ne 0) { throw 'Claude drift should not affect Antigravity status.' }
 
     Write-Host 'Deployment smoke test: OK'
 } finally {

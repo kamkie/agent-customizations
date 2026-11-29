@@ -6,9 +6,12 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ('instruction-install-test-' + [gui
 $codexRoot = Join-Path $root 'codex'
 $claudeRoot = Join-Path $root 'claude'
 $copilotRoot = Join-Path $root 'copilot'
+$antigravityRoot = Join-Path $root 'antigravity'
 $codexFile = Join-Path $codexRoot 'AGENTS.md'
 $claudeFile = Join-Path $claudeRoot 'CLAUDE.md'
 $copilotFile = Join-Path $copilotRoot 'copilot-instructions.md'
+$antigravityFile = Join-Path $antigravityRoot 'plugins/agent-customizations/rules/AGENTS.md'
+$antigravityBundleFile = Join-Path $antigravityRoot 'plugins/agent-customizations/plugin.json'
 $installer = Join-Path $PSScriptRoot '../scripts/install.ps1'
 $assertions = 0
 function Assert-True($condition, $message) {
@@ -17,11 +20,11 @@ function Assert-True($condition, $message) {
 }
 function Install-Expected($hashes, [string]$target = 'All', [switch]$Preview) {
     & $installer -Target $target -CodexHome $codexRoot -ClaudeHome $claudeRoot -CopilotHome $copilotRoot `
-        -ExpectedInstructionHashes $hashes -AllowDirty -AllowNonMain -WhatIf:$Preview | Out-Null
+        -AntigravityHome $antigravityRoot -ExpectedInstructionHashes $hashes -AllowDirty -AllowNonMain -WhatIf:$Preview | Out-Null
 }
 try {
     Assert-True ((Get-CustomizationInstructionHash $codexFile) -eq 'missing') 'Missing file hash differs.'
-    Install-Expected @{ codex = 'missing'; claude = 'missing'; copilot = 'missing' } -Preview
+    Install-Expected @{ codex = 'missing'; claude = 'missing'; copilot = 'missing'; antigravity = 'missing' } -Preview
     Assert-True (-not (Test-Path $root)) 'Preview wrote target state.'
     $nonFileHome = Join-Path $root 'nonfile'
     $null = New-Item -ItemType Directory -Path (Join-Path $nonFileHome 'AGENTS.md') -Force
@@ -30,7 +33,7 @@ try {
     $report = ($statusOutput -join "`n") | ConvertFrom-Json
     Assert-True ($report.instructionHashErrors -eq 1) 'Unavailable hash was not counted independently of ordinary drift.'
     Assert-True ($null -eq $report.targets[0].instructionHash -and $report.targets[0].instructionHashError -like '*not a file*') 'Unavailable hash erased or misrepresented the status report.'
-    $null = New-Item -ItemType Directory -Path $codexRoot, $claudeRoot, $copilotRoot -Force
+    $null = New-Item -ItemType Directory -Path $codexRoot, $claudeRoot, $copilotRoot, (Split-Path -Parent $antigravityFile) -Force
     # An upgrade must preserve an old prompt and the machine-local pointer until
     # the owner migrates config.toml. A fresh install must not introduce either.
     $legacyPrompt = Join-Path $codexRoot 'model-instructions-astra.md'
@@ -41,10 +44,14 @@ try {
     [IO.File]::WriteAllText($codexFile, 'Reviewed local codex rule')
     [IO.File]::WriteAllText($claudeFile, 'Reviewed local claude rule')
     [IO.File]::WriteAllText($copilotFile, 'Reviewed local copilot rule')
+    [IO.File]::WriteAllText($antigravityFile, 'Reviewed local antigravity rule')
+    [IO.File]::WriteAllText($antigravityBundleFile, '{"name":"stale-bundle"}')
+    $staleBundleHash = Get-CustomizationInstructionHash $antigravityBundleFile
     $hashes = @{
         codex = Get-CustomizationInstructionHash $codexFile
         claude = Get-CustomizationInstructionHash $claudeFile
         copilot = Get-CustomizationInstructionHash $copilotFile
+        antigravity = Get-CustomizationInstructionHash $antigravityFile
     }
     [IO.File]::AppendAllText($claudeFile, '. A concurrent new rule.')
     $changedClaude = [IO.File]::ReadAllText($claudeFile)
@@ -55,9 +62,13 @@ try {
     Assert-True ([IO.File]::ReadAllText($claudeFile) -ceq $changedClaude) 'Concurrent instruction was overwritten.'
     Assert-True (-not (Test-Path (Join-Path $codexRoot 'customization-backups'))) 'Rejected precondition created installation artifacts.'
     $rejected = $false
-    try { Install-Expected @{ codex = 'missing'; claude = Get-CustomizationInstructionHash $claudeFile; copilot = $hashes.copilot } } catch { $rejected = $_.Exception.Message -like 'Live instructions changed since review*' }
+    try { Install-Expected @{ codex = 'missing'; claude = Get-CustomizationInstructionHash $claudeFile; copilot = $hashes.copilot; antigravity = $hashes.antigravity } } catch { $rejected = $_.Exception.Message -like 'Live instructions changed since review*' }
     Assert-True $rejected 'Previously missing file appearing was not detected.'
-    foreach ($bad in @(@{ codex = $hashes.codex }, @{ codex = $hashes.codex; claude = 'invalid'; copilot = $hashes.copilot }, @{ codex = $hashes.codex; claude = $hashes.claude; copilot = $hashes.copilot; typo = 'missing' })) {
+    foreach ($bad in @(
+        @{ codex = $hashes.codex },
+        @{ codex = $hashes.codex; claude = 'invalid'; copilot = $hashes.copilot; antigravity = $hashes.antigravity },
+        @{ codex = $hashes.codex; claude = $hashes.claude; copilot = $hashes.copilot; antigravity = $hashes.antigravity; typo = 'missing' }
+    )) {
         $rejected = $false
         try { Install-Expected $bad } catch { $rejected = $_.Exception.Message -match 'ExpectedInstructionHashes|Invalid expected instruction hash' }
         Assert-True $rejected 'Incomplete or invalid precondition was accepted.'
@@ -69,15 +80,21 @@ try {
     foreach ($entry in @(
         @{ name = 'codex'; home = $codexRoot; file = $codexFile },
         @{ name = 'claude'; home = $claudeRoot; file = $claudeFile },
-        @{ name = 'copilot'; home = $copilotRoot; file = $copilotFile }
+        @{ name = 'copilot'; home = $copilotRoot; file = $copilotFile },
+        @{ name = 'antigravity'; home = $antigravityRoot; file = $antigravityFile }
     )) {
         $expected = Get-CustomizationInstructionContent -Target (Get-CustomizationTarget -Name $entry.name)
-        Assert-True ([IO.File]::ReadAllText($entry.file) -ceq $expected) 'Matching snapshot did not install composed content.'
+        Assert-True ([IO.File]::ReadAllText($entry.file) -ceq $expected) "Matching snapshot did not install composed content for $($entry.name)."
         $backups = @(Get-ChildItem (Join-Path $entry.home 'customization-backups') -Recurse -File | Where-Object Name -eq (Split-Path $entry.file -Leaf))
-        Assert-True ($backups.Count -eq 1) 'Instruction backup missing.'
-        Assert-True ((Get-CustomizationInstructionHash $backups[0].FullName) -eq $hashes[$entry.name]) 'Backup differs from accepted snapshot.'
+        Assert-True ($backups.Count -eq 1) "Instruction backup missing for $($entry.name)."
+        Assert-True ((Get-CustomizationInstructionHash $backups[0].FullName) -eq $hashes[$entry.name]) "Backup differs from accepted snapshot for $($entry.name)."
     }
-    $statusOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target All -CodexHome $codexRoot -ClaudeHome $claudeRoot -CopilotHome $copilotRoot -SummaryOnly)
+    $installedBundle = Get-Content -LiteralPath $antigravityBundleFile -Raw | ConvertFrom-Json
+    Assert-True ($installedBundle.name -ceq 'agent-customizations') 'Antigravity installation did not write plugin.json.'
+    $bundleBackups = @(Get-ChildItem (Join-Path $antigravityRoot 'customization-backups') -Recurse -File | Where-Object Name -eq 'plugin.json')
+    Assert-True ($bundleBackups.Count -eq 1 -and (Get-CustomizationInstructionHash $bundleBackups[0].FullName) -eq $staleBundleHash) 'Antigravity plugin.json backup missing or mismatched.'
+
+    $statusOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target All -CodexHome $codexRoot -ClaudeHome $claudeRoot -CopilotHome $copilotRoot -AntigravityHome $antigravityRoot -SummaryOnly)
     Assert-True ($LASTEXITCODE -eq 0) 'Matching installed instructions should pass status.'
     $report = ($statusOutput -join "`n") | ConvertFrom-Json
     Assert-True ($report.drift -eq 0) 'A leftover model prompt should not count as deployment drift.'
@@ -86,15 +103,22 @@ try {
     $freshCodex = Join-Path $root 'codex-fresh'
     & $installer -Target Codex -CodexHome $freshCodex -ExpectedInstructionHashes @{ codex = 'missing' } -AllowDirty -AllowNonMain | Out-Null
     Assert-True (-not (Test-Path (Join-Path $freshCodex 'model-instructions-astra.md')) -and -not (Test-Path (Join-Path $freshCodex 'config.toml'))) 'Fresh installation introduced a model override.'
+    $freshAntigravity = Join-Path $root 'antigravity-fresh'
+    & $installer -Target Antigravity -AntigravityHome $freshAntigravity -ExpectedInstructionHashes @{ antigravity = 'missing' } -AllowDirty -AllowNonMain | Out-Null
+    Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/rules/AGENTS.md') -PathType Leaf) 'Fresh Antigravity install did not create nested rules/AGENTS.md.'
+    Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/plugin.json') -PathType Leaf) 'Fresh Antigravity install did not create plugin.json.'
     # A single target requires only its own key; another target stays untouched.
     $claudeBefore = Get-CustomizationInstructionHash $claudeFile
     $copilotBefore = Get-CustomizationInstructionHash $copilotFile
+    $antigravityBefore = Get-CustomizationInstructionHash $antigravityFile
     Install-Expected @{ codex = Get-CustomizationInstructionHash $codexFile } -target Codex
-    Assert-True ((Get-CustomizationInstructionHash $claudeFile) -eq $claudeBefore -and (Get-CustomizationInstructionHash $copilotFile) -eq $copilotBefore) 'Single-target install changed another target.'
+    Assert-True ((Get-CustomizationInstructionHash $claudeFile) -eq $claudeBefore -and
+        (Get-CustomizationInstructionHash $copilotFile) -eq $copilotBefore -and
+        (Get-CustomizationInstructionHash $antigravityFile) -eq $antigravityBefore) 'Single-target install changed another target.'
     # A script-only hook update must not ask for re-trust; a changed definition must.
     function Install-CapturingWarnings($hashes) {
         $warnings = @()
-        & $installer -Target All -CodexHome $codexRoot -ClaudeHome $claudeRoot -CopilotHome $copilotRoot `
+        & $installer -Target All -CodexHome $codexRoot -ClaudeHome $claudeRoot -CopilotHome $copilotRoot -AntigravityHome $antigravityRoot `
             -ExpectedInstructionHashes $hashes `
             -AllowDirty -AllowNonMain -WarningVariable warnings | Out-Null
         return @($warnings | ForEach-Object { [string]$_ })
@@ -103,6 +127,7 @@ try {
         codex = Get-CustomizationInstructionHash $codexFile
         claude = Get-CustomizationInstructionHash $claudeFile
         copilot = Get-CustomizationInstructionHash $copilotFile
+        antigravity = Get-CustomizationInstructionHash $antigravityFile
     }
     $codexHookEntry = @((Get-CustomizationTarget -Name 'codex').hooks.entries)[0]
     $installedHookScript = Join-Path $codexRoot ([string]$codexHookEntry.script)

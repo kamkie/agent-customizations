@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "targets": {
     "codex": {
       "displayName": "Codex",
@@ -8,7 +8,7 @@
       "instructions": {
         "sources": [
           "global/shared.md",
-          "global/codex-overlay.md"
+          "global/agents/codex.md"
         ],
         "destination": "AGENTS.md"
       },
@@ -85,6 +85,8 @@
         "deep-research",
         "dyslexia-friendly-formatter",
         "execute-campaign-work-item",
+        "issue-triage",
+        "jira-closeout",
         "lavish",
         "managed-jobs",
         "orchestrate-work-campaigns",
@@ -102,7 +104,7 @@
       "instructions": {
         "sources": [
           "global/shared.md",
-          "global/claude-overlay.md"
+          "global/agents/claude.md"
         ],
         "destination": "CLAUDE.md"
       },
@@ -163,6 +165,8 @@
         "cross-agent-review",
         "dyslexia-friendly-formatter",
         "execute-campaign-work-item",
+        "issue-triage",
+        "jira-closeout",
         "managed-jobs",
         "orchestrate-work-campaigns",
         "shape-product-decisions",
@@ -184,7 +188,7 @@
       "instructions": {
         "sources": [
           "global/shared.md",
-          "global/copilot-overlay.md"
+          "global/agents/copilot.md"
         ],
         "destination": "copilot-instructions.md"
       },
@@ -194,6 +198,40 @@
         "cross-agent-review",
         "dyslexia-friendly-formatter",
         "execute-campaign-work-item",
+        "issue-triage",
+        "jira-closeout",
+        "managed-jobs",
+        "orchestrate-work-campaigns",
+        "shape-product-decisions",
+        "shared-term",
+        "store-secret-from-dialog"
+      ]
+    },
+    "antigravity": {
+      "displayName": "Antigravity",
+      "homeEnvironmentVariable": "ANTIGRAVITY_CONFIG_DIR",
+      "defaultHomeDirectory": ".gemini/config",
+      "pluginBundle": {
+        "name": "agent-customizations",
+        "root": "plugins/agent-customizations"
+      },
+      "instructions": {
+        "sources": [
+          "global/shared.md",
+          "global/agents/antigravity.md"
+        ],
+        "destination": "plugins/agent-customizations/rules/AGENTS.md",
+        "maxBytes": 24000
+      },
+      "skillsDestination": "plugins/agent-customizations/skills",
+      "skills": [
+        "claude-runner",
+        "clean-copy",
+        "cross-agent-review",
+        "dyslexia-friendly-formatter",
+        "execute-campaign-work-item",
+        "issue-triage",
+        "jira-closeout",
         "managed-jobs",
         "orchestrate-work-campaigns",
         "shape-product-decisions",

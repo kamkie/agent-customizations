@@ -1,9 +1,10 @@
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
 param(
-    [ValidateSet('All', 'Codex', 'Claude', 'Copilot')][string]$Target = 'All',
+    [ValidateSet('All', 'Codex', 'Claude', 'Copilot', 'Antigravity')][string]$Target = 'All',
     [string]$CodexHome,
     [string]$ClaudeHome,
     [string]$CopilotHome,
+    [string]$AntigravityHome,
     [hashtable]$ExpectedInstructionHashes,
     [switch]$AllowDirty,
     [switch]$AllowNonMain
@@ -52,6 +53,7 @@ if ($PSBoundParameters.ContainsKey('ExpectedInstructionHashes')) {
             'codex' { $CodexHome }
             'claude' { $ClaudeHome }
             'copilot' { $CopilotHome }
+            'antigravity' { $AntigravityHome }
         }
         $resolvedHome = Resolve-CustomizationHome -TargetName $targetName -HomePath $explicitHome
         Assert-CustomizationInstructionHash -Path (Join-Path $resolvedHome $targetConfig.instructions.destination) -Expected $expected
@@ -64,6 +66,7 @@ foreach ($targetName in $selectedTargets) {
         'codex' { $CodexHome }
         'claude' { $ClaudeHome }
         'copilot' { $CopilotHome }
+        'antigravity' { $AntigravityHome }
     }
     $resolvedHome = Resolve-CustomizationHome -TargetName $targetName -HomePath $explicitHome
     $status = @(Get-CustomizationStatus -TargetName $targetName -HomePath $resolvedHome)
@@ -86,12 +89,33 @@ foreach ($targetName in $selectedTargets) {
         $instructionTarget = Join-Path $resolvedHome ([string]$targetConfig.instructions.destination)
         $instructionState = $status | Where-Object Kind -eq 'Instructions' | Select-Object -First 1
         if ($instructionState.State -ne 'InSync') {
+            $instructionDirectory = Split-Path -Parent $instructionTarget
+            New-Item -ItemType Directory -Path $instructionDirectory -Force | Out-Null
             if (Test-Path -LiteralPath $instructionTarget -PathType Leaf) {
-                Copy-Item -LiteralPath $instructionTarget -Destination (Join-Path $backupRoot ([string]$targetConfig.instructions.destination)) -Force
+                $instructionBackup = Join-Path $backupRoot ([string]$targetConfig.instructions.destination)
+                New-Item -ItemType Directory -Path (Split-Path -Parent $instructionBackup) -Force | Out-Null
+                Copy-Item -LiteralPath $instructionTarget -Destination $instructionBackup -Force
             }
-            $temporaryInstruction = Join-Path $resolvedHome ('.instructions.install-' + [guid]::NewGuid().ToString('N'))
+            $temporaryInstruction = Join-Path $instructionDirectory ('.instructions.install-' + [guid]::NewGuid().ToString('N'))
             [IO.File]::WriteAllText($temporaryInstruction, $instructionContent, [Text.UTF8Encoding]::new($false))
             Move-Item -LiteralPath $temporaryInstruction -Destination $instructionTarget -Force
+        }
+
+        $bundleState = $status | Where-Object Kind -eq 'PluginBundle' | Select-Object -First 1
+        if ($bundleState -and $bundleState.State -ne 'InSync') {
+            $bundleRelativePath = [string]$bundleState.RelativePath
+            $bundleContent = Get-CustomizationPluginBundleContent -Target $targetConfig
+            $bundleTarget = Join-Path $resolvedHome $bundleRelativePath
+            $bundleDirectory = Split-Path -Parent $bundleTarget
+            New-Item -ItemType Directory -Path $bundleDirectory -Force | Out-Null
+            if (Test-Path -LiteralPath $bundleTarget -PathType Leaf) {
+                $bundleBackup = Join-Path $backupRoot $bundleRelativePath
+                New-Item -ItemType Directory -Path (Split-Path -Parent $bundleBackup) -Force | Out-Null
+                Copy-Item -LiteralPath $bundleTarget -Destination $bundleBackup -Force
+            }
+            $temporaryBundle = Join-Path $bundleDirectory ('.plugin.install-' + [guid]::NewGuid().ToString('N'))
+            [IO.File]::WriteAllText($temporaryBundle, $bundleContent, [Text.UTF8Encoding]::new($false))
+            Move-Item -LiteralPath $temporaryBundle -Destination $bundleTarget -Force
         }
 
         foreach ($item in Get-CustomizationDirectoryItems -TargetName $targetName) {
@@ -104,8 +128,22 @@ foreach ($targetName in $selectedTargets) {
             $backup = Join-Path $backupRoot $item.Destination
 
             New-Item -ItemType Directory -Path $destinationRoot -Force | Out-Null
-            Copy-Item -LiteralPath $item.Source -Destination $staging -Recurse -Force
             try {
+                if ($item.Kind -eq 'Skill') {
+                    New-Item -ItemType Directory -Path $staging -Force | Out-Null
+                    $skillContentMap = Get-CustomizationSkillContentMap -SkillRoot $item.Source -TargetName $targetName
+                    foreach ($entry in $skillContentMap.GetEnumerator()) {
+                        $stagedFile = Join-Path $staging $entry.Key
+                        New-Item -ItemType Directory -Path (Split-Path -Parent $stagedFile) -Force | Out-Null
+                        if ($entry.Value.Kind -eq 'Text') {
+                            [IO.File]::WriteAllText($stagedFile, [string]$entry.Value.Content, [Text.UTF8Encoding]::new($false))
+                        } else {
+                            Copy-Item -LiteralPath $entry.Value.SourcePath -Destination $stagedFile -Force
+                        }
+                    }
+                } else {
+                    Copy-Item -LiteralPath $item.Source -Destination $staging -Recurse -Force
+                }
                 if (Test-Path -LiteralPath $destination -PathType Container) {
                     New-Item -ItemType Directory -Path (Split-Path -Parent $backup) -Force | Out-Null
                     Move-Item -LiteralPath $destination -Destination $backup

@@ -13,12 +13,12 @@ function Assert-True($Condition, [string]$Message) {
 }
 
 try {
-    Write-Host 'Markdown links: testing link resolution and code examples'
+    Write-Host 'Markdown links: testing file link resolution and code examples'
     $document = Join-Path $sandbox 'nested/source.md'
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $document)
     $null = New-Item -ItemType Directory -Path (Join-Path (Split-Path -Parent $document) 'references')
     foreach ($name in @('existing.md', 'reference notes.md', 'hash#name.md', 'amp&name.md')) {
-        [IO.File]::WriteAllText((Join-Path (Split-Path -Parent $document) $name), '# Fixture')
+        [IO.File]::WriteAllText((Join-Path (Split-Path -Parent $document) $name), "# Fixture`n`n## Section`n")
     }
     [IO.File]::WriteAllText((Join-Path $sandbox 'parent.md'), '# Parent')
     $content = @'
@@ -50,17 +50,52 @@ try {
     Assert-True ($missing[0].Source -eq $document -and $missing[0].Target -eq 'missing.md') 'Missing-link finding did not identify its source and file target.'
     Assert-True ($missing[1].Target -eq 'missing-reference.md') 'Reference-style target was not resolved.'
 
+    Write-Host 'Markdown links: testing anchor link resolution'
+    $anchorDoc = Join-Path $sandbox 'nested/anchors.md'
+    $anchorContent = @'
+# Anchor Source
+
+## 1. First Step
+
+## Alpha & Beta
+
+## Repeated
+
+## Repeated
+
+[self numbered](#1-first-step)
+[self gfm ampersand](#alpha--beta)
+[self markdig ampersand](#alpha-beta)
+[self duplicate](#repeated-1)
+[cross-file](existing.md#section)
+[encoded hash file](hash%23name.md#section)
+[external anchor](https://example.invalid/page#missing)
+`[inline anchor](#missing-inline)`
+```markdown
+[fenced anchor](#missing-fenced)
+```
+'@
+    [IO.File]::WriteAllText($anchorDoc, $anchorContent)
+    Assert-True (@(Get-MissingMarkdownAnchorLink -Path $anchorDoc).Count -eq 0) 'Valid anchor links produced missing-anchor findings.'
+    [IO.File]::AppendAllText($anchorDoc, "`n[broken self](#no-such-heading)`n[broken cross](existing.md#no-such-section)`n")
+    $missingAnchors = @(Get-MissingMarkdownAnchorLink -Path $anchorDoc)
+    Assert-True ($missingAnchors.Count -eq 2) 'Missing self and cross-file anchors were not both detected.'
+    Assert-True ($missingAnchors[0].Anchor -eq 'no-such-heading' -and $missingAnchors[0].Target -eq '#no-such-heading') 'Broken self anchor was not reported accurately.'
+    Assert-True ($missingAnchors[1].Anchor -eq 'no-such-section' -and $missingAnchors[1].Target -eq 'existing.md#no-such-section') 'Broken cross-file anchor was not reported accurately.'
+
     Write-Host 'Markdown links: testing verifier integration with shipped sources'
     $fixture = Join-Path $sandbox 'repository'
     $null = New-Item -ItemType Directory -Path $fixture, (Join-Path $fixture 'scripts'), (Join-Path $fixture '.github')
-    foreach ($directory in @('config', 'global', 'skills', 'plugins', 'hooks', 'tests')) {
+    foreach ($directory in @('config', 'docs', 'global', 'skills', 'plugins', 'hooks', 'tests')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot $directory) -Destination $fixture -Recurse
     }
     foreach ($file in @('AGENTS.md', 'CLAUDE.md', 'README.md', 'LICENSE', 'SECURITY.md', '.github/CODEOWNERS', 'scripts/verify.ps1', 'scripts/AgentCustomization.Common.ps1')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot $file) -Destination (Join-Path $fixture $file)
     }
-    # An unshipped Markdown document must not widen the verifier's link scope.
-    [IO.File]::WriteAllText((Join-Path $fixture 'global/unmanaged.md'), '[unmanaged](missing-unmanaged.md)')
+    # An unscoped Markdown document outside verified roots must not widen the verifier's link scope.
+    $unscopedPath = Join-Path $fixture 'scratch/unmanaged.md'
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $unscopedPath) -Force
+    [IO.File]::WriteAllText($unscopedPath, '[unmanaged](missing-unmanaged.md)')
     $verifier = Join-Path $fixture 'scripts/verify.ps1'
     $output = @(& pwsh -NoProfile -File $verifier 2>&1)
     Assert-True ($LASTEXITCODE -eq 0) ('Shipped sources failed verification: ' + ($output -join ' '))
@@ -68,18 +103,30 @@ try {
     $manifest = Get-CustomizationManifest
     $codex = $manifest.targets.codex
     $sources = @($codex.instructions.sources[0], $codex.instructions.sources[-1],
+        'docs/deployment.md',
         ('skills/' + $codex.skills[0] + '/references/link-fixture.md'))
     foreach ($source in $sources) {
         Write-Host "Markdown links: injecting a missing link into $source"
         $path = Join-Path $fixture $source
-        $original = if (Test-Path -LiteralPath $path) { [IO.File]::ReadAllText($path) } else { '' }
+        $existed = Test-Path -LiteralPath $path
+        $original = if ($existed) { [IO.File]::ReadAllText($path) } else { '' }
         [IO.File]::WriteAllText($path, "[missing fixture](missing-fixture.md)`n`n" + $original)
         $output = @(& pwsh -NoProfile -File $verifier 2>&1)
         Assert-True ($LASTEXITCODE -eq 1) "Verifier accepted a missing link in $source."
         Assert-True (($output -join ' ') -like "*Missing local Markdown link: $source -> missing-fixture.md*") "Verifier did not identify the source and target in $source."
-        [IO.File]::WriteAllText($path, $original)
+        if ($existed) { [IO.File]::WriteAllText($path, $original) } else { Remove-Item -LiteralPath $path -Force }
     }
-    Write-Host "Markdown file-link tests: $assertions assertions passed"
+
+    Write-Host 'Markdown links: injecting a missing anchor into AGENTS.md'
+    $agentsPath = Join-Path $fixture 'AGENTS.md'
+    $originalAgents = [IO.File]::ReadAllText($agentsPath)
+    [IO.File]::WriteAllText($agentsPath, $originalAgents + "`n[broken anchor](#missing-anchor-fixture)`n")
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 1) 'Verifier accepted a missing anchor in AGENTS.md.'
+    Assert-True (($output -join ' ') -like '*Missing local Markdown anchor: AGENTS.md -> #missing-anchor-fixture*') 'Verifier did not report the missing anchor in AGENTS.md.'
+    [IO.File]::WriteAllText($agentsPath, $originalAgents)
+
+    Write-Host "Markdown link and anchor tests: $assertions assertions passed"
 } finally {
     if (Test-Path -LiteralPath $sandbox) {
         $resolved = (Resolve-Path -LiteralPath $sandbox).Path

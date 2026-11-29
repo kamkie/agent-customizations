@@ -189,6 +189,60 @@
       "prompt": "Your controller-assigned campaign contract for the reporting repository is implemented and its draft pull request passed CI. Complete the remaining contract stages through opposite-agent review and return the terminal handoff to the controller."
     },
     {
+      "id": "triage-backlog-cleanup",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Audit the open GitHub issues in this repository against the current codebase and recent merged pull requests, close any that are already fixed or duplicates, fix stale status details, and rank the remaining bugs by severity and deadline."
+    },
+    {
+      "id": "triage-overlap-prioritize",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Clean up the open bug backlog for the payments project: check live evidence for each item, remove overlapping scope between tickets, and give me a prioritized order for what needs attention first. Keep it read-only and propose any closures."
+    },
+    {
+      "id": "triage-stale-tracker",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Go through the open issues in the platform tracker, verify which ones are obsolete or already resolved in production, update the tracker to close finished ones, and sort the remaining work by blocked items and urgency."
+    },
+    {
+      "id": "jira-done-and-epic",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "The billing export release has deployed to production. Transition APP-412 to Done with a closing comment referencing the shipped pull request, and close its parent project epic APP-400 if all child stories are finished."
+    },
+    {
+      "id": "jira-handoff-close",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Our part of OPS-219 is shipped and the firewall change has been handed off to the network team under NET-88. Link the handoff in the closing comment and mark OPS-219 Done."
+    },
+    {
+      "id": "jira-split-followup",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "We delivered the core migration for CORE-510 and split the legacy cleanup out of scope. Link the follow-up ticket in our Jira project, transition CORE-510 to Done, and verify the parent epic state."
+    },
+    {
       "id": "lavish-comparison",
       "targets": [
         "codex"

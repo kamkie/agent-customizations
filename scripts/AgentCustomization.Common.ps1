@@ -11,24 +11,28 @@ function Get-CustomizationManifest {
     }
 
     $manifest = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-    if ($manifest.schemaVersion -ne 4) {
+    if ($manifest.schemaVersion -ne 5) {
         throw "Unsupported customization manifest schema: $($manifest.schemaVersion)"
     }
     return $manifest
 }
 
 function Get-CustomizationTargetNames {
-    param([ValidateSet('All', 'Codex', 'Claude', 'Copilot')][string]$Target = 'All')
+    param([ValidateSet('All', 'Codex', 'Claude', 'Copilot', 'Antigravity')][string]$Target = 'All')
 
-    if ($Target -eq 'All') { return @('codex', 'claude', 'copilot') }
+    if ($Target -eq 'All') { return @('codex', 'claude', 'copilot', 'antigravity') }
     return @($Target.ToLowerInvariant())
 }
 
 function Get-MissingMarkdownFileLink {
-    param([Parameter(Mandatory)][string]$Path)
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string]$BaseDirectory
+    )
 
     # Rendering keeps fenced and inline code examples out of the anchor list.
     $html = (ConvertFrom-Markdown -LiteralPath $Path).Html
+    $baseDir = if ([string]::IsNullOrWhiteSpace($BaseDirectory)) { Split-Path -Parent $Path } else { $BaseDirectory }
     foreach ($anchor in [regex]::Matches($html, '<a\b[^>]*\bhref="([^"]*)"')) {
         $link = [Net.WebUtility]::HtmlDecode($anchor.Groups[1].Value)
         if ($link -match '^(?:[a-z][a-z0-9+.-]*:|[/\\]|#)') { continue }
@@ -36,43 +40,148 @@ function Get-MissingMarkdownFileLink {
         # Split before decoding so an encoded # remains part of the filename.
         $target = [Uri]::UnescapeDataString(($link -split '[?#]', 2)[0])
         if ([string]::IsNullOrWhiteSpace($target) -or [IO.Path]::IsPathRooted($target)) { continue }
-        $destination = Join-Path (Split-Path -Parent $Path) $target
+        $destination = Join-Path $baseDir $target
         if (-not (Test-Path -LiteralPath $destination)) {
             [pscustomobject]@{ Source = $Path; Target = $target }
         }
     }
 }
 
-function Get-SkillFrontmatter {
+function Get-MarkdownHeadingSlugs {
     param([Parameter(Mandatory)][string]$Path)
+
+    $slugs = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return ,$slugs }
+
+    $html = (ConvertFrom-Markdown -LiteralPath $Path).Html
+    $githubCounts = [Collections.Generic.Dictionary[string, int]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($heading in [regex]::Matches($html, '<h([1-6])([^>]*)>(.*?)</h\1>', [Text.RegularExpressions.RegexOptions]::Singleline)) {
+        $attrs = $heading.Groups[2].Value
+        $idMatch = [regex]::Match($attrs, '\bid="([^"]+)"')
+        if ($idMatch.Success) {
+            [void]$slugs.Add([Net.WebUtility]::HtmlDecode($idMatch.Groups[1].Value))
+        }
+
+        # GitHub-flavored heading slugs preserve leading digits and per-space hyphens.
+        $innerText = [Net.WebUtility]::HtmlDecode(([regex]::Replace($heading.Groups[3].Value, '<[^>]+>', ''))).Trim().ToLowerInvariant()
+        $githubBase = [regex]::Replace($innerText, '[^\p{L}\p{N}\s_-]', '')
+        $githubBase = [regex]::Replace($githubBase, '\s', '-')
+        if (-not [string]::IsNullOrWhiteSpace($githubBase)) {
+            if ($githubCounts.ContainsKey($githubBase)) {
+                $count = $githubCounts[$githubBase]
+                $githubCounts[$githubBase] = $count + 1
+                [void]$slugs.Add("$githubBase-$count")
+            } else {
+                $githubCounts[$githubBase] = 1
+                [void]$slugs.Add($githubBase)
+            }
+        }
+    }
+
+    foreach ($named in [regex]::Matches($html, '<[a-z][a-z0-9]*\b[^>]*\b(?:id|name)="([^"]+)"', [Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+        [void]$slugs.Add([Net.WebUtility]::HtmlDecode($named.Groups[1].Value))
+    }
+
+    return ,$slugs
+}
+
+function Get-MissingMarkdownAnchorLink {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Collections.IDictionary]$SlugCache,
+        [string]$BaseDirectory,
+        [string]$ComposedIntoPath
+    )
+
+    $html = (ConvertFrom-Markdown -LiteralPath $Path).Html
+    $baseDir = if ([string]::IsNullOrWhiteSpace($BaseDirectory)) { Split-Path -Parent $Path } else { $BaseDirectory }
+    $cache = if ($SlugCache) { $SlugCache } else { [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase) }
+    foreach ($anchor in [regex]::Matches($html, '<a\b[^>]*\bhref="([^"]*)"')) {
+        $link = [Net.WebUtility]::HtmlDecode($anchor.Groups[1].Value)
+        if ($link -match '^(?:[a-z][a-z0-9+.-]*:|[/\\])') { continue }
+
+        $hashIndex = $link.IndexOf('#')
+        if ($hashIndex -lt 0) { continue }
+
+        $rawFilePart = $link.Substring(0, $hashIndex)
+        $rawFragment = $link.Substring($hashIndex + 1)
+        if ([string]::IsNullOrWhiteSpace($rawFragment)) { continue }
+
+        $fragment = [Uri]::UnescapeDataString($rawFragment)
+        $isSelfAnchor = [string]::IsNullOrWhiteSpace($rawFilePart)
+        $targetPath = if ($isSelfAnchor) {
+            [IO.Path]::GetFullPath($Path)
+        } else {
+            $filePart = [Uri]::UnescapeDataString(($rawFilePart -split '\?', 2)[0])
+            if ([string]::IsNullOrWhiteSpace($filePart) -or [IO.Path]::IsPathRooted($filePart)) { continue }
+            [IO.Path]::GetFullPath((Join-Path $baseDir $filePart))
+        }
+
+        if (-not (Test-Path -LiteralPath $targetPath -PathType Leaf)) { continue }
+        if ([IO.Path]::GetExtension($targetPath) -notin @('.md', '.markdown')) { continue }
+
+        if (-not ([Collections.IDictionary]$cache).Contains($targetPath)) {
+            $cache[$targetPath] = Get-MarkdownHeadingSlugs -Path $targetPath
+        }
+        $slugs = $cache[$targetPath]
+        $found = $slugs.Contains($fragment)
+        if (-not $found -and $isSelfAnchor -and -not [string]::IsNullOrWhiteSpace($ComposedIntoPath) -and (Test-Path -LiteralPath $ComposedIntoPath -PathType Leaf)) {
+            $composedFull = [IO.Path]::GetFullPath($ComposedIntoPath)
+            if (-not ([Collections.IDictionary]$cache).Contains($composedFull)) {
+                $cache[$composedFull] = Get-MarkdownHeadingSlugs -Path $composedFull
+            }
+            $found = $cache[$composedFull].Contains($fragment)
+        }
+        if (-not $found) {
+            [pscustomobject]@{
+                Source = $Path
+                Target = $link
+                TargetPath = $targetPath
+                Anchor = $fragment
+            }
+        }
+    }
+}
+
+function Get-SkillFrontmatterFromText {
+    param(
+        [Parameter(Mandatory)][string]$Text,
+        [string]$SourceLabel = '<memory>'
+    )
 
     # Skills use single-line scalar frontmatter. Reject any other YAML so that
     # checks and routing catalogs never see a value different from the deployed one.
-    $text = [IO.File]::ReadAllText($Path).Replace("`r`n", "`n")
-    $match = [regex]::Match($text, '\A---\n(.*?)\n---(?:\n|\z)', [Text.RegularExpressions.RegexOptions]::Singleline)
-    if (-not $match.Success) { throw "No frontmatter block opens $Path" }
+    $normalized = $Text.Replace("`r`n", "`n")
+    $match = [regex]::Match($normalized, '\A---\n(.*?)\n---(?:\n|\z)', [Text.RegularExpressions.RegexOptions]::Singleline)
+    if (-not $match.Success) { throw "No frontmatter block opens $SourceLabel" }
     $fields = [ordered]@{}
     foreach ($line in $match.Groups[1].Value -split "`n") {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         $field = [regex]::Match($line, '^([A-Za-z][\w-]*):[ \t]*(.*?)[ \t]*$')
-        if (-not $field.Success) { throw "Unsupported frontmatter line in ${Path}: $line" }
+        if (-not $field.Success) { throw "Unsupported frontmatter line in ${SourceLabel}: $line" }
         $key = $field.Groups[1].Value
         $value = $field.Groups[2].Value
         if ($value -match '^[>|]') {
-            throw "Block scalar for '$key' is unsupported in $Path"
+            throw "Block scalar for '$key' is unsupported in $SourceLabel"
         } elseif ($value.StartsWith('"')) {
             # Only \" and \\ are supported; other YAML escapes would need YAML decoding.
             $quoted = [regex]::Match($value, '^"((?:[^"\\]|\\["\\])*)"$')
-            if (-not $quoted.Success) { throw "Malformed or unsupported double-quoted '$key' in $Path" }
+            if (-not $quoted.Success) { throw "Malformed or unsupported double-quoted '$key' in $SourceLabel" }
             $value = [regex]::Replace($quoted.Groups[1].Value, '\\(["\\])', '$1')
         } elseif ($value.StartsWith("'")) {
             $quoted = [regex]::Match($value, "^'((?:[^']|'')*)'$")
-            if (-not $quoted.Success) { throw "Malformed single-quoted '$key' in $Path" }
+            if (-not $quoted.Success) { throw "Malformed single-quoted '$key' in $SourceLabel" }
             $value = $quoted.Groups[1].Value.Replace("''", "'")
         }
         $fields[$key] = $value
     }
     return [pscustomobject]$fields
+}
+
+function Get-SkillFrontmatter {
+    param([Parameter(Mandatory)][string]$Path)
+
+    return Get-SkillFrontmatterFromText -Text ([IO.File]::ReadAllText($Path)) -SourceLabel $Path
 }
 
 function Get-CustomizationTarget {
@@ -126,18 +235,24 @@ function Get-RelativeFileMap {
 # they are generated per engine build, not reviewed source.
 $CustomizationPluginGeneratedPrefix = '.claude-plugin/types/'
 
-# Skills and plugins are both deployed as whole directories under the target home.
+# Skills and plugins are deployed under the target home; skills are target-filtered and composed.
 function Get-CustomizationDirectoryItems {
     param([Parameter(Mandatory)][string]$TargetName)
 
     $repositoryRoot = Get-CustomizationRepositoryRoot
     $target = Get-CustomizationTarget -Name $TargetName
+    $skillsDestination = if ($null -ne $target.PSObject.Properties['skillsDestination'] -and
+        -not [string]::IsNullOrWhiteSpace([string]$target.skillsDestination)) {
+        [string]$target.skillsDestination
+    } else {
+        'skills'
+    }
     foreach ($skillName in @($target.skills)) {
         [pscustomobject]@{
             Kind = 'Skill'
             Name = [string]$skillName
             Source = Join-Path $repositoryRoot "skills\$skillName"
-            Destination = "skills\$skillName"
+            Destination = Join-Path $skillsDestination $skillName
             ExcludePrefix = $null
         }
     }
@@ -152,6 +267,105 @@ function Get-CustomizationDirectoryItems {
             }
         }
     }
+}
+
+function Get-CustomizationSkillContentMap {
+    param(
+        [Parameter(Mandatory)][string]$SkillRoot,
+        [Parameter(Mandatory)][string]$TargetName
+    )
+
+    $map = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
+    if (-not (Test-Path -LiteralPath $SkillRoot -PathType Container)) {
+        return $map
+    }
+
+    $targetKey = $TargetName.ToLowerInvariant()
+    $overlayPath = Join-Path $SkillRoot "agents\$targetKey.md"
+    $hasOverlay = Test-Path -LiteralPath $overlayPath -PathType Leaf
+    $allowedReferencesPrefix = "$targetKey-references/"
+
+    foreach ($file in Get-ChildItem -LiteralPath $SkillRoot -Recurse -File -Force) {
+        $relative = [IO.Path]::GetRelativePath($SkillRoot, $file.FullName).Replace('\', '/')
+
+        if ($relative.StartsWith('tests/', [StringComparison]::OrdinalIgnoreCase)) {
+            continue
+        }
+
+        if ($relative.Equals('SKILL.md', [StringComparison]::OrdinalIgnoreCase)) {
+            if ($hasOverlay) {
+                $baseContent = [IO.File]::ReadAllText($file.FullName).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+                $overlayContent = [IO.File]::ReadAllText($overlayPath).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+                $composed = if ([string]::IsNullOrWhiteSpace($overlayContent)) {
+                    $baseContent + "`n"
+                } else {
+                    $baseContent + "`n`n" + $overlayContent + "`n"
+                }
+                $map[$relative] = [pscustomobject]@{
+                    Kind = 'Text'
+                    Content = $composed
+                    SourcePath = $file.FullName
+                }
+            } else {
+                $map[$relative] = [pscustomobject]@{
+                    Kind = 'File'
+                    Content = $null
+                    SourcePath = $file.FullName
+                }
+            }
+            continue
+        }
+
+        if ($relative.StartsWith('agents/', [StringComparison]::OrdinalIgnoreCase)) {
+            $subPath = $relative.Substring('agents/'.Length)
+            if ($subPath -notlike '*/*') {
+                if ($subPath.EndsWith('.md', [StringComparison]::OrdinalIgnoreCase)) {
+                    continue
+                }
+                if ($subPath.Equals('openai.yaml', [StringComparison]::OrdinalIgnoreCase)) {
+                    if ($targetKey -ne 'codex') { continue }
+                    $map[$relative] = [pscustomobject]@{
+                        Kind = 'File'
+                        Content = $null
+                        SourcePath = $file.FullName
+                    }
+                    continue
+                }
+                continue
+            }
+
+            if ($subPath.StartsWith($allowedReferencesPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                $map[$relative] = [pscustomobject]@{
+                    Kind = 'File'
+                    Content = $null
+                    SourcePath = $file.FullName
+                }
+            }
+            continue
+        }
+
+        $map[$relative] = [pscustomobject]@{
+            Kind = 'File'
+            Content = $null
+            SourcePath = $file.FullName
+        }
+    }
+
+    return $map
+}
+
+function Get-CustomizationPluginBundleContent {
+    param([Parameter(Mandatory)]$Target)
+
+    $bundleProperty = $Target.PSObject.Properties['pluginBundle']
+    if (-not $bundleProperty -or -not $bundleProperty.Value) {
+        throw 'Plugin bundle configuration is missing.'
+    }
+    $bundleName = [string]$bundleProperty.Value.name
+    if ([string]::IsNullOrWhiteSpace($bundleName)) {
+        throw 'Plugin bundle name is missing.'
+    }
+    return ([ordered]@{ name = $bundleName } | ConvertTo-Json -Depth 4).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"
 }
 
 function Test-FilesEqual {
@@ -469,6 +683,26 @@ function Get-CustomizationStatus {
         State = $instructionState
     })
 
+    if ($null -ne $target.PSObject.Properties['pluginBundle'] -and $target.pluginBundle) {
+        $bundleRelativePath = (([string]$target.pluginBundle.root).TrimEnd('/', '\') + '/plugin.json').Replace('\', '/')
+        $bundleContent = Get-CustomizationPluginBundleContent -Target $target
+        $bundleTarget = Join-Path $HomePath $bundleRelativePath
+        $bundleState = if (-not (Test-Path -LiteralPath $bundleTarget -PathType Leaf)) {
+            'Missing'
+        } elseif (Test-TextContentEqual -Expected $bundleContent -Target $bundleTarget) {
+            'InSync'
+        } else {
+            'Different'
+        }
+        $results.Add([pscustomobject]@{
+            Target = $TargetName
+            Kind = 'PluginBundle'
+            Name = [string]$target.pluginBundle.name
+            RelativePath = $bundleRelativePath
+            State = $bundleState
+        })
+    }
+
     if ($target.PSObject.Properties.Name -contains 'hooks') {
         $hooksPath = Join-Path $HomePath ([string]$target.hooks.destination)
         $hookFormat = Get-CustomizationHookHandlerFormat -Target $target
@@ -498,8 +732,45 @@ function Get-CustomizationStatus {
     }
 
     foreach ($item in Get-CustomizationDirectoryItems -TargetName $TargetName) {
-        $sourceFiles = Get-RelativeFileMap -Root $item.Source -ExcludePrefix $item.ExcludePrefix
         $targetFiles = Get-RelativeFileMap -Root (Join-Path $HomePath $item.Destination) -ExcludePrefix $item.ExcludePrefix
+        if ($item.Kind -eq 'Skill') {
+            $sourceEntries = Get-CustomizationSkillContentMap -SkillRoot $item.Source -TargetName $TargetName
+            $relativePaths = @($sourceEntries.Keys) + @($targetFiles.Keys) | Sort-Object -Unique
+
+            foreach ($relativePath in $relativePaths) {
+                $sourceExists = $sourceEntries.ContainsKey($relativePath)
+                $targetExists = $targetFiles.ContainsKey($relativePath)
+                $state = if (-not $sourceExists) {
+                    'Extra'
+                } elseif (-not $targetExists) {
+                    'Missing'
+                } else {
+                    $sourceEntry = $sourceEntries[$relativePath]
+                    if ($sourceEntry.Kind -eq 'Text') {
+                        if (Test-TextContentEqual -Expected $sourceEntry.Content -Target $targetFiles[$relativePath]) {
+                            'InSync'
+                        } else {
+                            'Different'
+                        }
+                    } elseif (Test-FilesEqual -Source $sourceEntry.SourcePath -Target $targetFiles[$relativePath]) {
+                        'InSync'
+                    } else {
+                        'Different'
+                    }
+                }
+
+                $results.Add([pscustomobject]@{
+                    Target = $TargetName
+                    Kind = $item.Kind
+                    Name = $item.Name
+                    RelativePath = $relativePath
+                    State = $state
+                })
+            }
+            continue
+        }
+
+        $sourceFiles = Get-RelativeFileMap -Root $item.Source -ExcludePrefix $item.ExcludePrefix
         $relativePaths = @($sourceFiles.Keys) + @($targetFiles.Keys) | Sort-Object -Unique
 
         foreach ($relativePath in $relativePaths) {

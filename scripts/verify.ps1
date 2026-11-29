@@ -24,6 +24,21 @@ foreach ($relativePath in $requiredRepositoryFiles) {
     }
 }
 
+foreach ($docFile in @('AGENTS.md', 'CLAUDE.md', 'README.md')) {
+    $docPath = Join-Path $repositoryRoot $docFile
+    if (Test-Path -LiteralPath $docPath -PathType Leaf) {
+        [void]$markdownFiles.Add($docPath)
+    }
+}
+foreach ($docRoot in @('docs', 'global')) {
+    $docRootPath = Join-Path $repositoryRoot $docRoot
+    if (Test-Path -LiteralPath $docRootPath -PathType Container) {
+        foreach ($file in Get-ChildItem -LiteralPath $docRootPath -Recurse -File -Filter '*.md') {
+            [void]$markdownFiles.Add($file.FullName)
+        }
+    }
+}
+
 $claudeRepositoryInstructions = Join-Path $repositoryRoot 'CLAUDE.md'
 if (Test-Path -LiteralPath $claudeRepositoryInstructions -PathType Leaf) {
     $claudeImport = (Get-Content -LiteralPath $claudeRepositoryInstructions -Raw).Trim()
@@ -49,11 +64,41 @@ $supportedHookEvents = @(
     'PreToolUse', 'PostToolUse', 'PermissionRequest',
     'UserPromptSubmit', 'PreCompact', 'PostCompact', 'Stop', 'StopFailure'
 )
+$codexDiscoveryLimit = 32768
+$codexInstructionBytes = $null
+$combinedCodexInstructionBytes = $null
+$antigravityInstructionBytes = $null
+
 foreach ($targetName in $targetNames) {
     $target = $manifest.targets.PSObject.Properties[$targetName].Value
     foreach ($field in @('displayName', 'homeEnvironmentVariable', 'defaultHomeDirectory')) {
         if ([string]::IsNullOrWhiteSpace([string]$target.$field)) {
             $errors.Add("Target '$targetName' has no $field")
+        }
+    }
+
+    $pluginBundleProperty = $target.PSObject.Properties['pluginBundle']
+    if ($pluginBundleProperty) {
+        $bundle = $pluginBundleProperty.Value
+        if (-not $bundle -or [string]::IsNullOrWhiteSpace([string]$bundle.name)) {
+            $errors.Add("Target '$targetName' pluginBundle has no name")
+        }
+        if (-not $bundle -or [string]::IsNullOrWhiteSpace([string]$bundle.root)) {
+            $errors.Add("Target '$targetName' pluginBundle has no root")
+        } elseif ([IO.Path]::IsPathRooted([string]$bundle.root) -or ([string]$bundle.root) -match '(^|[\\/])\.\.([\\/]|$)') {
+            $errors.Add("Target '$targetName' pluginBundle root must be a safe relative path: $($bundle.root)")
+        }
+    }
+
+    $skillsDestination = 'skills'
+    $skillsDestinationProperty = $target.PSObject.Properties['skillsDestination']
+    if ($skillsDestinationProperty) {
+        if ([string]::IsNullOrWhiteSpace([string]$skillsDestinationProperty.Value)) {
+            $errors.Add("Target '$targetName' skillsDestination must not be empty")
+        } elseif ([IO.Path]::IsPathRooted([string]$skillsDestinationProperty.Value) -or ([string]$skillsDestinationProperty.Value) -match '(^|[\\/])\.\.([\\/]|$)') {
+            $errors.Add("Target '$targetName' skillsDestination must be a safe relative path: $($skillsDestinationProperty.Value)")
+        } else {
+            $skillsDestination = [string]$skillsDestinationProperty.Value
         }
     }
 
@@ -65,21 +110,56 @@ foreach ($targetName in $targetNames) {
         if ([string]::IsNullOrWhiteSpace([string]$instructions.destination)) {
             $errors.Add("Target '$targetName' instructions have no destination")
         }
+        $maxBytes = $null
+        $maxBytesProperty = $instructions.PSObject.Properties['maxBytes']
+        if ($maxBytesProperty) {
+            $rawMaxBytes = $maxBytesProperty.Value
+            if (($rawMaxBytes -isnot [int] -and $rawMaxBytes -isnot [long]) -or [long]$rawMaxBytes -le 0) {
+                $errors.Add("Target '$targetName' instructions maxBytes must be a positive integer")
+            } else {
+                $maxBytes = [int]$rawMaxBytes
+            }
+        }
         $sourcesProperty = $instructions.PSObject.Properties['sources']
         $instructionSources = @(if ($sourcesProperty) { $sourcesProperty.Value })
         if ($instructionSources.Count -eq 0) {
             $errors.Add("Target '$targetName' instructions have no sources")
         }
+        $allSourcesExist = $instructionSources.Count -gt 0
         foreach ($source in $instructionSources) {
             if ([string]::IsNullOrWhiteSpace([string]$source)) {
                 $errors.Add("Target '$targetName' instructions contain an empty source")
+                $allSourcesExist = $false
                 continue
             }
             $instructionSource = Join-Path $repositoryRoot ([string]$source)
             if (-not (Test-Path -LiteralPath $instructionSource -PathType Leaf)) {
                 $errors.Add("Target '$targetName' instruction source does not exist: $source")
+                $allSourcesExist = $false
             } elseif ([IO.Path]::GetExtension($instructionSource) -eq '.md') {
                 [void]$markdownFiles.Add($instructionSource)
+            }
+        }
+
+        if ($allSourcesExist) {
+            try {
+                $compiled = Get-CustomizationInstructionContent -Target $target
+                $expectedParts = foreach ($source in $instructionSources) {
+                    [IO.File]::ReadAllText((Join-Path $repositoryRoot ([string]$source))).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+                }
+                $expectedCompiled = ($expectedParts -join "`n`n") + "`n"
+                if ($compiled -cne $expectedCompiled) {
+                    $errors.Add("Compiled $targetName instructions do not match their exact ordered sources")
+                }
+
+                $compiledBytes = [Text.Encoding]::UTF8.GetByteCount($compiled)
+                if ($targetName -eq 'codex') { $codexInstructionBytes = $compiledBytes }
+                if ($targetName -eq 'antigravity') { $antigravityInstructionBytes = $compiledBytes }
+                if ($null -ne $maxBytes -and $compiledBytes -gt $maxBytes) {
+                    $errors.Add("Compiled $targetName instructions exceed $maxBytes UTF-8 bytes: $compiledBytes")
+                }
+            } catch {
+                $errors.Add("Cannot compile $targetName instructions: $($_.Exception.Message)")
             }
         }
     }
@@ -100,7 +180,7 @@ foreach ($targetName in $targetNames) {
         }
         foreach ($pluginName in @($plugins.entries)) {
             [void]$declaredPlugins.Add("$targetName/$pluginName")
-            if ([string]$plugins.destination -eq 'skills' -and $pluginName -in @($target.skills)) {
+            if ([string]$plugins.destination -eq $skillsDestination -and $pluginName -in @($target.skills)) {
                 $errors.Add("Target '$targetName' plugin '$pluginName' collides with a skill of the same name")
             }
             $pluginManifest = Join-Path $repositoryRoot "plugins\$targetName\$pluginName\.claude-plugin\plugin.json"
@@ -167,39 +247,35 @@ foreach ($targetName in $targetNames) {
             }
             $hookScript = Join-Path $repositoryRoot ([string]$entry.source)
             if (-not (Test-Path -LiteralPath $hookScript -PathType Leaf)) {
-                $errors.Add("Target '$targetName' hook script does not exist: $($entry.script)")
+                $errors.Add("Target '$targetName' hook script does not exist: $($entry.source)")
             }
         }
     }
 }
 
-$codexDiscoveryLimit = 32768
-$codexInstructionBytes = $null
-# Codex's default discovery budget applies to AGENTS.md, not Claude imports or
-# model instructions. Check UTF-8 bytes, including multibyte text, before use.
-foreach ($source in @('AGENTS.md') + @($manifest.targets.codex.instructions.sources)) {
-    $path = Join-Path $repositoryRoot $source
-    if (Test-Path -LiteralPath $path -PathType Leaf) {
-        if ([IO.File]::ReadAllBytes($path).Length -gt $codexDiscoveryLimit) {
-            $errors.Add("Codex AGENTS source exceeds $codexDiscoveryLimit UTF-8 bytes: $source")
+# Codex's default discovery budget applies to the combined global and repository
+# AGENTS.md chain. Check UTF-8 bytes, including multibyte text, before use.
+if ($manifest.targets.PSObject.Properties['codex']) {
+    foreach ($source in @('AGENTS.md') + @($manifest.targets.codex.instructions.sources)) {
+        $path = Join-Path $repositoryRoot $source
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            if ([IO.File]::ReadAllBytes($path).Length -gt $codexDiscoveryLimit) {
+                $errors.Add("Codex AGENTS source exceeds $codexDiscoveryLimit UTF-8 bytes: $source")
+            }
         }
     }
-}
-try {
-    $compiled = Get-CustomizationInstructionContent -Target $manifest.targets.codex
-    $codexInstructionBytes = [Text.Encoding]::UTF8.GetByteCount($compiled)
-    if ($codexInstructionBytes -gt $codexDiscoveryLimit) {
-        $errors.Add("Compiled Codex AGENTS.md exceeds $codexDiscoveryLimit UTF-8 bytes: $codexInstructionBytes")
+    if ($null -ne $codexInstructionBytes) {
+        if ($codexInstructionBytes -gt $codexDiscoveryLimit) {
+            $errors.Add("Compiled Codex AGENTS.md exceeds $codexDiscoveryLimit UTF-8 bytes: $codexInstructionBytes")
+        }
+        $repoAgentsPath = Join-Path $repositoryRoot 'AGENTS.md'
+        if (Test-Path -LiteralPath $repoAgentsPath -PathType Leaf) {
+            $combinedCodexInstructionBytes = [IO.File]::ReadAllBytes($repoAgentsPath).Length + $codexInstructionBytes
+            if ($combinedCodexInstructionBytes -gt $codexDiscoveryLimit) {
+                $errors.Add("Combined Codex AGENTS.md budget (AGENTS.md + compiled global AGENTS.md) exceeds $codexDiscoveryLimit UTF-8 bytes: $combinedCodexInstructionBytes")
+            }
+        }
     }
-    # This tail belongs to the final Codex overlay. Detect missing/reordered
-    # source entries and truncated source/output rather than counting keywords.
-    $finalSource = [IO.File]::ReadAllText((Join-Path $repositoryRoot 'global/codex-overlay.md')).Replace("`r`n", "`n").TrimEnd()
-    if ($finalSource -notmatch '(?s)\n## Subagents\n\n.+inherit the conversation\.$' -or
-        -not $compiled.TrimEnd().EndsWith($finalSource, [StringComparison]::Ordinal)) {
-        $errors.Add('Compiled Codex AGENTS.md is missing its complete final Subagents section')
-    }
-} catch {
-    $errors.Add("Cannot compile Codex AGENTS.md: $($_.Exception.Message)")
 }
 
 $actualSkills = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'skills') -Directory -Force |
@@ -217,8 +293,8 @@ foreach ($skillName in $declaredSkills) {
     }
 
     # Frontmatter limits follow Anthropic's skill authoring rules. The reserved
-    # words apply only where Claude Code loads the skill; Codex and Copilot
-    # skills may name the Claude tool they wrap.
+    # words apply only where Claude Code loads the skill; Codex, Copilot, and
+    # Antigravity skills may name the Claude tool they wrap.
     try {
         $frontmatter = Get-SkillFrontmatter -Path $skillFile
     } catch {
@@ -233,7 +309,8 @@ foreach ($skillName in $declaredSkills) {
         $errors.Add("Skill directory '$skillName' does not match frontmatter name '$name'")
     } elseif ($name.Length -gt 64 -or $name -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$') {
         $errors.Add("Skill '$skillName' name must be at most 64 lowercase letters, digits, and single hyphens")
-    } elseif ($skillName -in @($manifest.targets.claude.skills) -and $name -match 'anthropic|claude') {
+    } elseif ($manifest.targets.PSObject.Properties['claude'] -and
+        $skillName -in @($manifest.targets.claude.skills) -and $name -match 'anthropic|claude') {
         $errors.Add("Claude-deployed skill '$skillName' name contains a reserved word")
     }
     if ([string]::IsNullOrWhiteSpace($description)) {
@@ -245,18 +322,76 @@ foreach ($skillName in $declaredSkills) {
         $errors.Add("Skill '$skillName' frontmatter contains an XML tag")
     }
 
+    $agentsRoot = Join-Path $skillRoot 'agents'
+    if (Test-Path -LiteralPath $agentsRoot -PathType Container) {
+        foreach ($agentFile in Get-ChildItem -LiteralPath $agentsRoot -File -Filter '*.md' -Force) {
+            $agentTargetName = [IO.Path]::GetFileNameWithoutExtension($agentFile.Name)
+            if ($agentTargetName -cnotin $targetNames) {
+                $errors.Add("Skill '$skillName' has overlay for unknown target '$agentTargetName': skills/$skillName/agents/$($agentFile.Name)")
+            }
+        }
+        foreach ($agentDirectory in Get-ChildItem -LiteralPath $agentsRoot -Directory -Force) {
+            if ($agentDirectory.Name -cnotmatch '^([a-z0-9-]+)-references$' -or $Matches[1] -cnotin $targetNames) {
+                $errors.Add("Skill '$skillName' has invalid agents subdirectory: skills/$skillName/agents/$($agentDirectory.Name)")
+            }
+        }
+    }
+
     # Partial reads must still reveal a long reference's scope.
-    $referenceRoot = Join-Path $skillRoot 'references'
-    if (Test-Path -LiteralPath $referenceRoot -PathType Container) {
+    $referenceRoots = [Collections.Generic.List[string]]::new()
+    $sharedReferenceRoot = Join-Path $skillRoot 'references'
+    if (Test-Path -LiteralPath $sharedReferenceRoot -PathType Container) {
+        $referenceRoots.Add($sharedReferenceRoot)
+    }
+    if (Test-Path -LiteralPath $agentsRoot -PathType Container) {
+        foreach ($agentDirectory in Get-ChildItem -LiteralPath $agentsRoot -Directory -Force) {
+            if ($agentDirectory.Name -cmatch '^[a-z0-9-]+-references$') {
+                $referenceRoots.Add($agentDirectory.FullName)
+            }
+        }
+    }
+    foreach ($referenceRoot in $referenceRoots) {
         foreach ($reference in Get-ChildItem -LiteralPath $referenceRoot -Recurse -File -Filter '*.md') {
             $lines = @(Get-Content -LiteralPath $reference.FullName)
             $firstSection = $lines | Where-Object { $_ -match '^## ' } | Select-Object -First 1
             if ($lines.Count -gt 100 -and $firstSection -notmatch '^## Contents\s*$') {
-                $errors.Add("Reference over 100 lines needs '## Contents' as its first section: skills/$skillName/references/$($reference.Name)")
+                $relativeReference = [IO.Path]::GetRelativePath($repositoryRoot, $reference.FullName).Replace('\', '/')
+                $errors.Add("Reference over 100 lines needs '## Contents' as its first section: $relativeReference")
             }
         }
     }
 }
+
+foreach ($targetName in $targetNames) {
+    $target = $manifest.targets.PSObject.Properties[$targetName].Value
+    foreach ($skillName in @($target.skills)) {
+        $skillRoot = Join-Path $repositoryRoot "skills\$skillName"
+        $skillFile = Join-Path $skillRoot 'SKILL.md'
+        if (-not (Test-Path -LiteralPath $skillFile -PathType Leaf)) { continue }
+        try {
+            $skillMap = Get-CustomizationSkillContentMap -SkillRoot $skillRoot -TargetName $targetName
+            if (-not $skillMap.ContainsKey('SKILL.md')) {
+                $errors.Add("Composed skill '$skillName' for target '$targetName' is missing SKILL.md")
+                continue
+            }
+            $skillEntry = $skillMap['SKILL.md']
+            $composedText = if ($skillEntry.Kind -eq 'Text') {
+                [string]$skillEntry.Content
+            } else {
+                [IO.File]::ReadAllText($skillEntry.SourcePath)
+            }
+            $composedFrontmatter = Get-SkillFrontmatterFromText -Text $composedText -SourceLabel "skills/$skillName/SKILL.md ($targetName)"
+            $composedName = if ($composedFrontmatter -and $composedFrontmatter.PSObject.Properties['name']) { [string]$composedFrontmatter.name } else { '' }
+            $composedDescription = if ($composedFrontmatter -and $composedFrontmatter.PSObject.Properties['description']) { [string]$composedFrontmatter.description } else { '' }
+            if ($composedName -cne $skillName -or [string]::IsNullOrWhiteSpace($composedDescription)) {
+                $errors.Add("Composed SKILL.md for target '$targetName' skill '$skillName' has invalid frontmatter")
+            }
+        } catch {
+            $errors.Add("Composed SKILL.md for target '$targetName' skill '$skillName' failed frontmatter check: $($_.Exception.Message)")
+        }
+    }
+}
+
 foreach ($skillName in $actualSkills) {
     if (-not $declaredSkills.Contains($skillName)) {
         $errors.Add("Undeclared skill directory: $skillName")
@@ -274,25 +409,52 @@ if (Test-Path -LiteralPath $pluginsRoot -PathType Container) {
     }
 }
 
+$slugCache = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach ($file in $markdownFiles | Sort-Object) {
-    foreach ($missing in Get-MissingMarkdownFileLink -Path $file) {
+    $relativeFile = [IO.Path]::GetRelativePath($repositoryRoot, $file).Replace('\', '/')
+    $linkParams = @{ Path = $file }
+    $anchorParams = @{ Path = $file; SlugCache = $slugCache }
+    # Skill target overlays under skills/<name>/agents/<target>.md are composed
+    # into skills/<name>/SKILL.md, so their relative links resolve from the skill root.
+    if ($relativeFile -match '^skills/([^/]+)/agents/[^/]+\.md$') {
+        $skillRootForLinks = Join-Path $repositoryRoot ("skills\" + $Matches[1])
+        $linkParams['BaseDirectory'] = $skillRootForLinks
+        $anchorParams['BaseDirectory'] = $skillRootForLinks
+        $anchorParams['ComposedIntoPath'] = Join-Path $skillRootForLinks 'SKILL.md'
+    }
+    foreach ($missing in Get-MissingMarkdownFileLink @linkParams) {
         $relativeSource = [IO.Path]::GetRelativePath($repositoryRoot, $missing.Source).Replace('\', '/')
         $errors.Add("Missing local Markdown link: $relativeSource -> $($missing.Target)")
     }
+    foreach ($missingAnchor in Get-MissingMarkdownAnchorLink @anchorParams) {
+        $relativeSource = [IO.Path]::GetRelativePath($repositoryRoot, $missingAnchor.Source).Replace('\', '/')
+        $errors.Add("Missing local Markdown anchor: $relativeSource -> $($missingAnchor.Target)")
+    }
 }
 
-$managedRoots = @(
-    (Join-Path $repositoryRoot 'global'),
-    (Join-Path $repositoryRoot 'skills'),
-    (Join-Path $repositoryRoot 'plugins'),
-    (Join-Path $repositoryRoot 'hooks'),
-    (Join-Path $repositoryRoot 'tests')
+$managedScanTargets = @(
+    'AGENTS.md',
+    'CLAUDE.md',
+    'README.md',
+    'SECURITY.md',
+    'config\manifest.json',
+    '.github',
+    'scripts',
+    'docs',
+    'global',
+    'skills',
+    'plugins',
+    'hooks',
+    'tests'
 )
 $forbiddenExtensions = @('.jsonl', '.log', '.key', '.pem')
-$hazardPattern = '(?i)(gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|C:\\Users\\[^\\\s]+|[A-Z]:\\Projects\\)'
-$managedFiles = @(foreach ($root in $managedRoots) {
-    if (Test-Path -LiteralPath $root -PathType Container) {
-        Get-ChildItem -LiteralPath $root -Recurse -File -Force
+$hazardPattern = '(?i)(gh[opsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|C:[\\/]Users[\\/](?!<|example\b|user\b|name\b)[^\\/\s"''`>]+|[A-Z]:[\\/]Projects[\\/])'
+$managedFiles = @(foreach ($scanTarget in $managedScanTargets) {
+    $fullPath = Join-Path $repositoryRoot $scanTarget
+    if (Test-Path -LiteralPath $fullPath -PathType Leaf) {
+        Get-Item -LiteralPath $fullPath -Force
+    } elseif (Test-Path -LiteralPath $fullPath -PathType Container) {
+        Get-ChildItem -LiteralPath $fullPath -Recurse -File -Force
     }
 })
 foreach ($file in $managedFiles) {
@@ -325,7 +487,7 @@ if (-not (Test-Path -LiteralPath $campaignPolicyTest -PathType Leaf)) {
 }
 
 if ($errors.Count -gt 0) {
-    $errors | ForEach-Object { Write-Error $_ }
+    $errors | ForEach-Object { Write-Error $_ -ErrorAction Continue }
     exit 1
 }
 
@@ -337,5 +499,7 @@ if ($errors.Count -gt 0) {
     plugins = $declaredPlugins.Count
     managedSourceFiles = $managedFiles.Count
     codexInstructionBytes = $codexInstructionBytes
+    combinedCodexInstructionBytes = $combinedCodexInstructionBytes
+    antigravityInstructionBytes = $antigravityInstructionBytes
     result = 'Valid'
 } | ConvertTo-Json -Depth 4

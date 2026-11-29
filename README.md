@@ -1,57 +1,76 @@
 # Agent customizations
 
 Version-controlled global guidance and reusable custom skills for Codex,
-Claude Code, and GitHub Copilot on Windows. This repository is the reviewed
-source of truth; the tools' live configuration directories are deployment
-targets.
+Claude Code, GitHub Copilot, and Antigravity on Windows. This repository is the
+reviewed source of truth; the tools' live configuration directories are
+deployment targets.
 
 ## Contents
 
 - `AGENTS.md` with the root `CLAUDE.md` import — repository development and
-  full-delivery policy shared by Codex, Claude Code, and GitHub Copilot.
-- `global/shared.md` with Codex, Claude, and Copilot overlays — canonical
+  full-delivery policy shared by Codex, Claude Code, GitHub Copilot, and
+  Antigravity.
+- `global/shared.md` with target files in `global/agents/<target>.md`
+  (`codex.md`, `claude.md`, `copilot.md`, `antigravity.md`) — canonical
   personal guidance composed into each target's installed instruction file.
-- `skills/claude-runner` — resume-safe wrapper for Claude Code CLI, shared by
-  Codex and GitHub Copilot.
-- `skills/clean-copy` — remove redundant interface copy while preserving
-  information users need to act, shared by Codex, Claude Code, and GitHub Copilot.
-- `skills/convene-model-panel` — a panel of named models that propose or
-  review in rounds as read-only panelists, with version-bound approval and a
-  round limit, coordinated from Claude Code.
-- `skills/cross-agent-review` — opposite-engine adversarial review with triage,
-  credited fix commits, and bounded rounds, shared by Codex, Claude Code, and
-  GitHub Copilot.
-- `skills/deep-research` — Codex-specific, evidence-driven research with
-  independent source collection, contradiction checks, and citation auditing.
-- `skills/dyslexia-friendly-formatter` — format text for dyslexia-friendly
-  reading without changing its content.
-- `skills/execute-campaign-work-item` — scoped execution and evidence-backed
-  handoff for one controller-assigned campaign work item, shared by Codex,
-  Claude Code, and GitHub Copilot.
-- `skills/lavish` — pinned, loopback-only HTML artifact review with annotations
-  and guarded publishing, setup, and update operations for Codex.
-- `skills/managed-jobs` — durable supervision for long-running local processes,
-  shared by Codex, Claude Code, and GitHub Copilot.
-- `skills/orchestrate-work-campaigns` — visible, coordinator-only control of
-  multi-task delivery campaigns, shared by Codex, Claude Code, and GitHub
-  Copilot.
-- `skills/shape-product-decisions` — evidence-labeled product shaping from an
-  ambiguous request to a concrete decision and implementation handoff, shared
-  by Codex, Claude Code, and GitHub Copilot.
-- `skills/shared-term` — a focused collaborative Windows Terminal workflow,
-  shared by Codex, Claude Code, and GitHub Copilot.
-- `skills/store-secret-from-dialog` — a masked Windows dialog that sends a secret the
-  user types to a command's standard input without it passing through chat,
-  shared by Codex, Claude Code, and GitHub Copilot.
-- `skills/teams-graph-connector` — shared Teams reading, history coverage, and
-  send-confirmation guidance, with separate Codex Teams app and Claude
-  Microsoft 365 (Graph) MCP connector customizations.
-- `skills/ux-review` — Codex-specific browser walkthroughs with evidence-backed,
-  acceptance-testable UX findings.
+- `skills/<name>/` — reusable skills, optionally customized per target via
+  `skills/<name>/agents/<target>.md` and
+  `skills/<name>/agents/<target>-references/` (deployment installs only the
+  matching target's overlay files and excludes `tests/` and other targets'
+  files):
+  - `skills/claude-runner` — resume-safe wrapper for Claude Code CLI, shared by
+    Codex, GitHub Copilot, and Antigravity.
+  - `skills/clean-copy` — remove redundant interface copy while preserving
+    information users need to act, shared by Codex, Claude Code, GitHub
+    Copilot, and Antigravity.
+  - `skills/convene-model-panel` — a panel of named models that propose or
+    review in rounds as read-only panelists, with version-bound approval and a
+    round limit, coordinated from Claude Code.
+  - `skills/cross-agent-review` — opposite-engine adversarial review with
+    triage, credited fix commits, and bounded rounds, shared by Codex, Claude
+    Code, GitHub Copilot, and Antigravity.
+  - `skills/deep-research` — Codex-specific, evidence-driven research with
+    independent source collection, contradiction checks, and citation auditing.
+  - `skills/dyslexia-friendly-formatter` — format text for dyslexia-friendly
+    reading without changing its content, shared by Codex, Claude Code, GitHub
+    Copilot, and Antigravity.
+  - `skills/execute-campaign-work-item` — scoped execution and evidence-backed
+    handoff for one controller-assigned campaign work item, shared by Codex,
+    Claude Code, GitHub Copilot, and Antigravity.
+  - `skills/issue-triage` — audit open issues against live evidence, close
+    resolved/obsolete/duplicate items, fix stale facts, remove overlap, and
+    rank remaining work, shared by Codex, Claude Code, GitHub Copilot, and
+    Antigravity.
+  - `skills/jira-closeout` — close out delivered Jira tickets, cross-team
+    handoffs, split follow-ups, and completed project epics when tracker
+    mutations are authorized, shared by Codex, Claude Code, GitHub Copilot, and
+    Antigravity.
+  - `skills/lavish` — pinned, loopback-only HTML artifact review with
+    annotations and guarded publishing, setup, and update operations for Codex.
+  - `skills/managed-jobs` — durable supervision for long-running local
+    processes, shared by Codex, Claude Code, GitHub Copilot, and Antigravity.
+  - `skills/orchestrate-work-campaigns` — visible, coordinator-only control of
+    multi-task delivery campaigns, shared by Codex, Claude Code, GitHub
+    Copilot, and Antigravity.
+  - `skills/shape-product-decisions` — evidence-labeled product shaping from an
+    ambiguous request to a concrete decision and implementation handoff, shared
+    by Codex, Claude Code, GitHub Copilot, and Antigravity.
+  - `skills/shared-term` — a focused collaborative Windows Terminal workflow,
+    shared by Codex, Claude Code, GitHub Copilot, and Antigravity.
+  - `skills/store-secret-from-dialog` — a masked Windows dialog that sends a
+    secret the user types to a command's standard input without it passing
+    through chat, shared by Codex, Claude Code, GitHub Copilot, and
+    Antigravity.
+  - `skills/teams-graph-connector` — shared Teams reading, history coverage,
+    and send-confirmation guidance, with separate Codex Teams app and Claude
+    Microsoft 365 (Graph) MCP connector customizations.
+  - `skills/ux-review` — Codex-specific browser walkthroughs with
+    evidence-backed, acceptance-testable UX findings.
 - `plugins/claude/session-cost` — Claude Code plugin that shows the app and
   transcript session IDs, with copy buttons, and the session cost estimate in
   a band above the prompt.
-- `hooks/codex` — Codex-specific managed-job lifecycle hooks and the Git closeout check after a reported merge.
+- `hooks/codex` — Codex-specific managed-job lifecycle hooks and the Git
+  closeout check after a reported merge.
 - `hooks/claude` — Claude Code-specific managed-job lifecycle cleanup scripts.
 - `hooks/shared` — the closing-phrase Stop hook for Codex and Claude Code. Once
   per turn it makes the agent rewrite an ending that dictates a reply phrase
@@ -85,12 +104,17 @@ targets.
 
 Claude Code loads personal instructions from `~/.claude/CLAUDE.md` and
 personal skills from `~/.claude/skills`. Codex uses `~/.codex/AGENTS.md` and
-`~/.codex/skills`. GitHub Copilot uses `~/.copilot/copilot-instructions.md` and
-`~/.copilot/skills`. The manifest composes `global/shared.md` with the applicable
-target overlay during installation, reuses portable skills where possible, and
-keeps tool-specific skills on their compatible target. Codex uses each selected
-model's built-in prompt. For an existing installation, see [switch to stock
-Codex prompts](docs/deployment.md#switch-to-stock-codex-prompts).
+`~/.codex/skills` (subject to Codex's 32,768-byte combined `AGENTS.md`
+discovery budget). GitHub Copilot uses `~/.copilot/copilot-instructions.md` and
+`~/.copilot/skills`. Antigravity loads a single reviewed plugin at
+`~/.gemini/config/plugins/agent-customizations/` containing `plugin.json`,
+`rules/AGENTS.md` (subject to Antigravity's 24,000-byte per-file rule limit),
+and `skills/`. The manifest composes `global/shared.md` with the applicable
+`global/agents/<target>.md` during installation, filters per-skill target
+overlays, reuses portable skills where possible, and keeps tool-specific skills
+on their compatible targets. Codex uses each selected model's built-in prompt.
+For an existing installation, see
+[switch to stock Codex prompts](docs/deployment.md#switch-to-stock-codex-prompts).
 
 ## Why deployment is explicit
 
@@ -103,7 +127,7 @@ activating it.
 
 - PowerShell 7
 - Git for clean-branch deployment checks
-- A local Codex, Claude Code, and/or GitHub Copilot installation
+- A local Codex, Claude Code, GitHub Copilot, and/or Antigravity installation
 
 ## Quick start
 
@@ -120,7 +144,8 @@ Validate the repository:
 pwsh ./scripts/verify.ps1
 ```
 
-Run the deployment smoke test:
+Run the full deterministic test suite (runs `verify.ps1` plus all deterministic
+checks and deployment smoke tests, matching CI):
 
 ```powershell
 pwsh ./scripts/test.ps1
@@ -156,17 +181,18 @@ stdout/stderr, prompts, responses, per-invocation identity metadata, and an
 incremental `summary.json`, including on failure. Do not commit these artifacts.
 Native output is flushed to logs as it arrives; START means invocation began,
 not that useful output or a validated response exists. Requested model aliases
-and observed effective models are separate; missing native identity is unknown. The action suite uses a controlled JSON tool protocol:
-requests execute real bounded file edits and local checks; publication always
-returns unavailable without contacting a remote. User messages are injected
-between tool requests to test authorization and stop boundaries. It retains
-traces and disposable repositories at its printed artifact path. It does not
-test native CLI tool integration or real-time interruption of an in-flight tool.
-The deterministic dispatcher/scorer tests run in `test.ps1` without paid agents.
-On Windows the Codex action client selects the documented elevated sandbox;
-prepare that sandbox before running the suite. It does not fall back to full
-access. Failed behavior checks remain failures with traces; do not weaken their
-expectations just because the agent answered classification cases correctly.
+and observed effective models are separate; missing native identity is unknown.
+The action suite uses a controlled JSON tool protocol: requests execute real
+bounded file edits and local checks; publication always returns unavailable
+without contacting a remote. User messages are injected between tool requests
+to test authorization and stop boundaries. It retains traces and disposable
+repositories at its printed artifact path. It does not test native CLI tool
+integration or real-time interruption of an in-flight tool. The deterministic
+dispatcher/scorer tests run in `test.ps1` without paid agents. On Windows the
+Codex action client selects the documented elevated sandbox; prepare that
+sandbox before running the suite. It does not fall back to full access. Failed
+behavior checks remain failures with traces; do not weaken their expectations
+just because the agent answered classification cases correctly.
 
 Compare live installations:
 

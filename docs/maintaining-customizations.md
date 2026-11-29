@@ -1,11 +1,11 @@
 # Maintaining agent instructions and skills
 
-Use this guide when changing reviewed agent instructions, an existing skill, or the references and tooling that support them. It complements the [customization ownership and skill-admission policy](customization-ownership.md), which remains authoritative for deciding where a rule belongs.
+Use this guide when changing reviewed agent instructions, an existing skill, or the references and tooling that support them across Codex, Claude Code, GitHub Copilot, and Antigravity. It complements the [customization ownership and skill-admission policy](customization-ownership.md), which remains authoritative for deciding where a rule belongs.
 
 ## Establish the maintenance boundary
 
 1. Edit the reviewed sources in this repository, not files in a live agent home. Deployment is a separate, explicitly authorized activation step.
-2. Read the complete canonical instruction or `SKILL.md`, every reference required by the changed behavior, and the relevant target mapping in `config/manifest.json` before editing. For global guidance, read `global/shared.md` and the applicable target overlay; the installed instruction is their ordered composition.
+2. Read the complete canonical instruction or `SKILL.md`, every reference and target overlay required by the changed behavior, and the relevant target mapping in `config/manifest.json` before editing. For global guidance, read `global/shared.md` and the applicable `global/agents/<target>.md` (`codex.md`, `claude.md`, `copilot.md`, or `antigravity.md`); the installed instruction is their ordered composition.
 3. Classify each new or changed rule by ownership. Keep stable personal defaults in global guidance, repeated portable workflows in skills, and repository contracts in the repository that owns them.
 4. Preserve precedence. A skill may discover and obey higher-precedence policy, but it must not copy repository actors, commands, merge gates, or other target-specific contracts into a reusable workflow.
 5. Keep runtime state and private material out of reviewed sources. Do not import sessions, logs, records, credentials, machine paths, or generated configuration as durable instructions.
@@ -31,7 +31,8 @@ Include only information an agent needs before changing the repository. Do not d
 - Write direct, testable instructions. State the trigger, required behavior, important boundary, and expected evidence when those are not obvious.
 - Replace obsolete behavior instead of preserving contradictory old and new rules. Remove duplicated copies whose independent maintenance could drift.
 - When another source owns a mutable detail, link to or discover that source at runtime. Repeat only a short safety boundary that readers need at both routing points, and identify the canonical owner.
-- Keep target-specific behavior in the target's instruction file. Change shared global guidance only when the behavior is intentionally shared and valid across all managed targets.
+- Keep target-specific behavior in `global/agents/<target>.md` using the standardized optional sections (`## Session and branch lifecycle`, `## Subagents and delegation`, `## Long-running work and CI`, `## User interaction and UI tools`, `## Tool and browser quirks`, omitting sections that do not apply). Change `global/shared.md` only when the behavior is intentionally shared and valid across all managed targets.
+- Respect target instruction size limits: combined Codex `AGENTS.md` (`global/shared.md` + `global/agents/codex.md` + repository `AGENTS.md`) must stay within Codex's 32,768 UTF-8 byte discovery budget, and compiled Antigravity instructions (`global/shared.md` + `global/agents/antigravity.md` installed to `rules/AGENTS.md`) must stay within Antigravity's 24,000 UTF-8 byte per-file rule cap.
 - Classify each imported live rule before copying it. Preserve the user's stated reuse scope: a global preference does not become repository-only because its latest occurrence was local. When rejecting an ownership review finding, cite the owning contract; passing behavior tests does not establish portability.
 
 ## Maintain skill entrypoints and references
@@ -46,9 +47,9 @@ The entrypoint must contain enough information to complete the common path witho
 - non-negotiable authorization, safety, secret-handling, and process-lifecycle rules needed on a normal run; and
 - the normal completion, evidence, or handoff expectation.
 
-Use [Author the routing surface](customization-ownership.md#author-the-routing-surface) as the canonical rule for what belongs in `SKILL.md` versus `references/`. Link each reference at the decision point that requires it. Do not require a reference merely to finish setup or construct the common invocation.
+Use [Author the routing surface](customization-ownership.md#author-the-routing-surface) as the canonical rule for what belongs in `SKILL.md` versus `references/`. Link each reference at the decision point that requires it. Do not require a reference merely to finish setup or construct the common invocation. When a shared skill needs target-specific instructions or reference material, place them in `skills/<name>/agents/<target>.md` and `skills/<name>/agents/<target>-references/`; deployment installs only the matching target's overlay files and excludes `tests/` and other targets' files.
 
-`verify.ps1` enforces the Agent Skills frontmatter limits: a name of at most 64 lowercase letters, digits, and hyphens; a non-empty description of at most 1,024 characters; and no XML tags. Claude-deployed skill names must not contain `anthropic` or `claude`; a Codex-only skill may name the Claude tool it wraps, as `claude-runner` does. Name a new skill for the activity it performs in lowercase hyphenated words, such as `shape-product-decisions`; a product name fits only a skill that wraps that product, as `lavish` does. Do not rename an existing skill only for style, because the manifest, guidance, and installed homes all refer to it by name.
+`verify.ps1` enforces the Agent Skills frontmatter limits: a name of at most 64 lowercase letters, digits, and hyphens; a non-empty description of at most 1,024 characters; and no XML tags. Claude-deployed skill names must not contain `anthropic` or `claude`; a non-Claude skill may name the Claude tool it wraps, as `claude-runner` does (deployed to Codex, GitHub Copilot, and Antigravity). Name a new skill for the activity it performs in lowercase hyphenated words, such as `shape-product-decisions`, `issue-triage`, or `jira-closeout`; a product name fits only a skill that wraps that product, as `lavish` does. Do not rename an existing skill only for style, because the manifest, guidance, and installed homes all refer to it by name.
 
 Write paths in skill examples with forward slashes; PowerShell accepts them on every platform. Refer to an MCP tool by its fully qualified `Server:tool` name when the server name is stable. When a connector's server name varies by installation, use the bare tool name and make the skill discover the connected tools and inspect their schemas before calling them.
 
@@ -56,7 +57,7 @@ A reference longer than 100 lines must open with a `## Contents` section as its 
 
 Compactness is an outcome, not a line-count target. Remove repetition and low-value prose, but do not shorten an entrypoint until its examples depend on undefined variables, hidden setup, or mandatory reference loading. Keep each reference focused enough that an agent can load the needed branch without loading unrelated material.
 
-When behavior changes, update the entrypoint, directly affected references, scripts, and deterministic tests together. Change the manifest or deployment tooling only when target mapping or installation behavior actually changes.
+When behavior changes, update the entrypoint, directly affected references and target overlays, scripts, and deterministic tests together. Change the manifest or deployment tooling only when target mapping or installation behavior actually changes.
 
 ## Validate progressive disclosure
 

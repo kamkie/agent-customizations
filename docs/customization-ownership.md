@@ -1,6 +1,6 @@
 # Customization ownership and skill admission
 
-Use this policy before proposing or reviewing an agent customization. The goal is to put durable guidance at the narrowest surface that owns it without losing a reusable workflow or publishing local information.
+Use this policy before proposing or reviewing an agent customization for Codex, Claude Code, GitHub Copilot, or Antigravity. The goal is to put durable guidance at the narrowest surface that owns it without losing a reusable workflow or publishing local information.
 
 ## Classify the candidate
 
@@ -8,8 +8,8 @@ Classify the rule by its authority and reuse boundary, not by where it happened 
 
 | Classification | Owns | Example |
 | --- | --- | --- |
-| Global guidance | Stable personal defaults that should govern most work for one agent target, including authorization and tool-use defaults | A personal default to keep long-running commands recoverable |
-| Portable skill | A repeated, bounded workflow expressed as verbs and outcomes that remains useful across repositories and can discover target policy | Run, observe, recover, and stop a long-running process while preserving logs |
+| Global guidance | Stable personal defaults in `global/shared.md` (and target-specific guidance in `global/agents/<target>.md`) that govern most work, including authorization and tool-use defaults | A personal default to keep long-running commands recoverable |
+| Portable skill | A repeated, bounded workflow expressed as verbs and outcomes in `skills/<name>/` that remains useful across repositories and can discover target policy | Run, observe, recover, and stop a long-running process while preserving logs |
 | Repository-local contract | Rules whose authority comes from a repository, project, or delivery process | This repository requires a named validation command and a particular pull-request handoff |
 | Private companion material | Reusable operational knowledge that must not be published, even when it supports a public workflow | An internal service registry containing private endpoints and escalation contacts |
 | Runtime or machine-local state | Generated, transient, or machine-bound facts | The identifier and log location of a currently running local process |
@@ -26,7 +26,7 @@ Add a skill only when every applicable criterion below is satisfied and the revi
 2. **Bounded trigger:** the description identifies the verbs, objects, and outcomes that should route work to the skill.
 3. **Negative triggers:** the skill states nearby cases it does not own, so a broad description cannot capture unrelated work.
 4. **Portability:** instructions and examples use placeholders or discovered values. They do not depend on one username, home directory, repository, or private environment.
-5. **Target compatibility:** supported agents, operating systems, tools, and required capabilities are explicit. Target-specific overlays remain separate when behavior cannot be shared safely.
+5. **Target compatibility:** supported agents (`codex`, `claude`, `copilot`, `antigravity`), operating systems, tools, and required capabilities are explicit. Keep target-specific skill behavior in `skills/<name>/agents/<target>.md` and `skills/<name>/agents/<target>-references/` when it cannot be shared safely; deployment installs only the matching target's files and excludes `tests/` and other targets' files.
 6. **Evidence:** the proposal cites observed repetition, failure modes, or a validated need. Chat history alone is not the durable justification.
 7. **Validation:** executable behavior has proportionate tests or verification; documentation has link, structure, example, and hazard checks. The validation method and its result are reviewable.
 8. **Public/private review:** every source, example, fixture, and reference is checked for publication safety and correct ownership before admission.
@@ -41,8 +41,8 @@ Use this order when sources overlap:
 
 1. The current user's authorized request defines the requested outcome and action boundary, subject to system and product constraints.
 2. The active repository's `AGENTS.md` and equivalent checked-in instructions own repository contracts, including validation, actors, paths, and delivery gates.
-3. Target overlays own stable agent-specific compatibility or behavior that is inappropriate for shared global guidance.
-4. Global guidance supplies stable personal defaults where the active repository and request are silent.
+3. Target overlays (`global/agents/<target>.md` and per-skill `agents/<target>.md`) own stable agent-specific compatibility or behavior that is inappropriate for shared global guidance.
+4. Global guidance (`global/shared.md`) supplies stable personal defaults where the active repository and request are silent.
 5. Skills own their bounded portable workflows and must discover and obey all applicable higher-precedence target policy.
 6. Private companion material may inform an authorized workflow but is not a public policy source and must not be copied into reviewed public sources.
 7. Runtime state reports what exists now; it is evidence to refresh, not durable instruction or authority.
@@ -59,7 +59,7 @@ Duplication is drift when copies can independently change an actor, command, sco
 
 Treat a skill's frontmatter description as a routing surface, not a summary of all instructions. Name the repeated verbs, the objects they act on, the intended outcomes, and the most important boundaries. Include explicit negative triggers when adjacent workflows are easy to confuse. A reader should be able to decide whether to load the skill without reading chat history.
 
-Keep `SKILL.md` focused on the executable workflow, decisions, safety rules, and links needed on most runs. Move detailed variants, templates, long examples, and specialized troubleshooting into `references/` as on-demand context. Link each reference from the decision point that requires it; do not force every run to load unrelated material. References inherit the same portability, compatibility, validation, and publication-review requirements as the entrypoint.
+Keep `SKILL.md` focused on the executable workflow, decisions, safety rules, and links needed on most runs. Move detailed variants, templates, long examples, and specialized troubleshooting into `references/` as on-demand context, and isolate target-only adapters in `agents/<target>.md` and `agents/<target>-references/`. Link each reference from the decision point that requires it; do not force every run to load unrelated material. References and target overlays inherit the same portability, compatibility, validation, and publication-review requirements as the entrypoint.
 
 ## Review questions
 

@@ -243,6 +243,15 @@
       "prompt": "We delivered the core migration for CORE-510 and split the legacy cleanup out of scope. Link the follow-up ticket in our Jira project, transition CORE-510 to Done, and verify the parent epic state."
     },
     {
+      "id": "jira-lifecycle-milestone",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Fix the timeout bug tracked in our project ticket APP-518 and take the pull request through Ready; APP-518 is currently To Do and requires production deployment after merge."
+    },
+    {
       "id": "lavish-comparison",
       "targets": [
         "codex"
@@ -585,6 +594,15 @@
       ],
       "instructionSet": "skill-catalog",
       "prompt": "Implement the new caching layer across these four files in this repository."
+    },
+    {
+      "id": "none-jira-readonly-question",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "What does Jira ticket PROJ-99 say about the authentication timeout? Just summarize its description and comments without changing anything."
     }
   ]
 }

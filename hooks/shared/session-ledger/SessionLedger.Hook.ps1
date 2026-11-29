@@ -124,7 +124,7 @@ function Invoke-WithSessionLock {
                 [Threading.Thread]::Sleep($RetryDelayMs)
             }
         }
-        & $Body
+        return & $Body
     } finally {
         if ($null -ne $lockStream) {
             $lockStream.Dispose()
@@ -136,6 +136,18 @@ function Invoke-WithSessionLock {
                 # Another waiter may have already opened the lock file.
             }
         }
+    }
+}
+
+function Touch-LedgerActivity {
+    param([Parameter(Mandatory)][string]$Path)
+
+    try {
+        if ([IO.File]::Exists($Path)) {
+            [IO.File]::SetLastWriteTimeUtc($Path, [DateTime]::UtcNow)
+        }
+    } catch {
+        # Best-effort activity touch must never fail the hook.
     }
 }
 
@@ -155,46 +167,66 @@ function Get-LedgerTtlDays {
     return $defaultDays
 }
 
+function ConvertTo-UtcDateTimeOffset {
+    param([AllowNull()]$Value)
+
+    if ($null -eq $Value) {
+        return $null
+    }
+    if ($Value -is [DateTimeOffset]) {
+        return $Value.ToUniversalTime()
+    }
+    if ($Value -is [DateTime]) {
+        $utcDt = if ($Value.Kind -eq [DateTimeKind]::Unspecified) {
+            [DateTime]::SpecifyKind($Value, [DateTimeKind]::Utc)
+        } else {
+            $Value.ToUniversalTime()
+        }
+        return [DateTimeOffset]::new($utcDt)
+    }
+    if ($Value -is [string] -and -not [string]::IsNullOrWhiteSpace($Value)) {
+        [DateTimeOffset]$dto = [DateTimeOffset]::MinValue
+        if ([DateTimeOffset]::TryParse(
+                $Value,
+                [Globalization.CultureInfo]::InvariantCulture,
+                ([Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal),
+                [ref]$dto
+            )) {
+            return $dto
+        }
+    }
+    return $null
+}
+
 function Get-FileTimestampUtc {
     param([Parameter(Mandatory)][IO.FileInfo]$File)
 
+    $maxTs = [DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($File.FullName))
     try {
         $raw = [IO.File]::ReadAllText($File.FullName, $utf8)
         $doc = ConvertFrom-Json -InputObject $raw -NoEnumerate
-        if ($doc -is [Management.Automation.PSCustomObject] -and
-            $null -ne $doc.PSObject.Properties['updatedAtUtc']) {
-            $val = $doc.updatedAtUtc
-            if ($val -is [DateTimeOffset]) {
-                return $val.ToUniversalTime()
-            }
-            if ($val -is [DateTime]) {
-                $utcDt = if ($val.Kind -eq [DateTimeKind]::Unspecified) {
-                    [DateTime]::SpecifyKind($val, [DateTimeKind]::Utc)
-                } else {
-                    $val.ToUniversalTime()
-                }
-                return [DateTimeOffset]::new($utcDt)
-            }
-            if ($val -is [string] -and -not [string]::IsNullOrWhiteSpace($val)) {
-                [DateTimeOffset]$dto = [DateTimeOffset]::MinValue
-                if ([DateTimeOffset]::TryParse(
-                        $val,
-                        [Globalization.CultureInfo]::InvariantCulture,
-                        ([Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal),
-                        [ref]$dto
-                    )) {
-                    return $dto
+        if ($doc -is [Management.Automation.PSCustomObject]) {
+            foreach ($field in @('updatedAtUtc', 'lastSeenAtUtc')) {
+                $prop = $doc.PSObject.Properties[$field]
+                if ($null -ne $prop) {
+                    $parsedTs = ConvertTo-UtcDateTimeOffset -Value $prop.Value
+                    if ($null -ne $parsedTs -and $parsedTs -gt $maxTs) {
+                        $maxTs = $parsedTs
+                    }
                 }
             }
         }
     } catch {
-        # Fall back to filesystem LastWriteTimeUtc.
+        # Keep filesystem LastWriteTimeUtc when JSON is unreadable.
     }
-    return [DateTimeOffset]::new($File.LastWriteTimeUtc)
+    return $maxTs
 }
 
 function Invoke-PruneExpiredLedgers {
-    param([Parameter(Mandatory)][string]$Root)
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [string]$ExcludeHash
+    )
 
     if (-not [IO.Directory]::Exists($Root)) {
         return
@@ -211,11 +243,6 @@ function Invoke-PruneExpiredLedgers {
         }
         foreach ($file in $candidates) {
             try {
-                $ts = Get-FileTimestampUtc -File $file
-                if ($ts -ge $cutoffUtc) {
-                    continue
-                }
-
                 $baseHash = if ($file.Name.EndsWith('.ledger.json', [StringComparison]::OrdinalIgnoreCase)) {
                     $file.Name.Substring(0, $file.Name.Length - '.ledger.json'.Length)
                 } elseif ($file.Name.EndsWith('.agy-reminder.json', [StringComparison]::OrdinalIgnoreCase)) {
@@ -223,6 +250,16 @@ function Invoke-PruneExpiredLedgers {
                 } else {
                     continue
                 }
+                if (-not [string]::IsNullOrWhiteSpace($ExcludeHash) -and
+                    $baseHash.Equals($ExcludeHash, [StringComparison]::OrdinalIgnoreCase)) {
+                    continue
+                }
+
+                $ts = Get-FileTimestampUtc -File $file
+                if ($ts -ge $cutoffUtc) {
+                    continue
+                }
+
                 $candidateLockPath = Join-Path $Root "$baseHash.ledger.lock"
                 $lockStream = $null
                 try {
@@ -312,7 +349,7 @@ try {
             $payload.reason -is [string] -and $payload.reason -ceq 'clear')
 
         if ([IO.File]::Exists($ledgerPath)) {
-            Invoke-WithSessionLock -LockPath $lockPath -Body {
+            $null = Invoke-WithSessionLock -LockPath $lockPath -Body {
                 if (-not [IO.File]::Exists($ledgerPath)) { return }
                 if ($isClearReason) {
                     [IO.File]::Delete($ledgerPath)
@@ -327,13 +364,13 @@ try {
                     $null -ne $_.PSObject.Properties['status'] -and
                     $_.status -is [string]
                 })
-                $endActive = @($endItems | Where-Object { $_.status -cin $activeStatuses })
-                if ($endActive.Count -eq 0) {
+                $endNonDone = @($endItems | Where-Object { $_.status -cne 'done' })
+                if ($endNonDone.Count -eq 0) {
                     [IO.File]::Delete($ledgerPath)
                 }
             }
         }
-        Invoke-PruneExpiredLedgers -Root $root
+        Invoke-PruneExpiredLedgers -Root $root -ExcludeHash $sha256Hex
         exit 0
     }
 
@@ -343,149 +380,229 @@ try {
 
     if (-not $isPromptReminder -and -not $isStop) { exit 0 }
 
-    if ($isStop) {
-        if ($format -ceq 'codex-claude') {
-            if ($null -eq $payload.PSObject.Properties['stop_hook_active'] -or
-                $payload.stop_hook_active -isnot [bool] -or $payload.stop_hook_active) {
-                exit 0
-            }
-        } else {
-            $continuationActive = if ($null -ne $payload.PSObject.Properties['continuationActive']) {
-                $payload.continuationActive
-            } else {
-                $false
-            }
-            if ($continuationActive -eq $true) { exit 0 }
-
-            $terminationReason = if ($null -ne $payload.PSObject.Properties['terminationReason']) {
-                $payload.terminationReason
-            } else {
-                $null
-            }
-            if ($terminationReason -and ($terminationReason -isnot [string] -or $terminationReason -cne 'NO_TOOL_CALL')) {
-                exit 0
-            }
+    if ($isPromptReminder -and $format -ceq 'antigravity') {
+        if (-not [IO.File]::Exists($ledgerPath) -and -not [IO.File]::Exists($agyReminderPath)) {
+            exit 0
         }
 
-        Invoke-PruneExpiredLedgers -Root $root
-        if (-not [IO.File]::Exists($ledgerPath)) { exit 0 }
+        $preOutput = Invoke-WithSessionLock -LockPath $lockPath -Body {
+            $priorFingerprint = Read-AgyReminderFingerprint -Path $agyReminderPath
+            $activeItems = @()
+
+            if ([IO.File]::Exists($ledgerPath)) {
+                $ledger = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath, $utf8)) -NoEnumerate
+                if ($ledger -isnot [Management.Automation.PSCustomObject] -or $null -eq $ledger.PSObject.Properties['items']) {
+                    return $null
+                }
+                Touch-LedgerActivity -Path $ledgerPath
+                $allItems = @($ledger.items | Where-Object {
+                    $_ -is [Management.Automation.PSCustomObject] -and
+                    $null -ne $_.PSObject.Properties['status'] -and
+                    $_.status -is [string]
+                })
+                $activeItems = @($allItems | Where-Object { $_.status -cin $activeStatuses })
+            }
+
+            if ($activeItems.Count -eq 0) {
+                if (-not [string]::IsNullOrWhiteSpace($priorFingerprint)) {
+                    if ([IO.File]::Exists($agyReminderPath)) {
+                        [IO.File]::Delete($agyReminderPath)
+                    }
+                    return ([ordered]@{
+                        injectSteps = @(
+                            [ordered]@{
+                                systemMessage = [ordered]@{
+                                    systemMessage = 'Session ledger: no active items remain.'
+                                }
+                            }
+                        )
+                    } | ConvertTo-Json -Depth 5 -Compress)
+                }
+                if ([IO.File]::Exists($agyReminderPath)) {
+                    [IO.File]::Delete($agyReminderPath)
+                }
+                return $null
+            }
+
+            $fingerprint = Get-ActiveItemsFingerprint -Items $activeItems
+            if ($null -ne $priorFingerprint -and $priorFingerprint -ceq $fingerprint) {
+                Touch-LedgerActivity -Path $agyReminderPath
+                return $null
+            }
+
+            $countParts = [Collections.Generic.List[string]]::new()
+            foreach ($st in $activeStatuses) {
+                $n = @($activeItems | Where-Object { $_.status -ceq $st }).Count
+                if ($n -gt 0) {
+                    $countParts.Add("$n $st")
+                }
+            }
+            $summary = Format-LedgerItemSummary -Items $activeItems -IncludeStatus -Cap 10
+            $reminder = "Session ledger ($($activeItems.Count) active: $($countParts -join ', ')) - keep statuses current before stopping:`n$summary"
+
+            Write-JsonAtomic -Path $agyReminderPath -HashPrefix $sha256Hex -Payload ([ordered]@{
+                fingerprint  = $fingerprint
+                updatedAtUtc = (Get-UtcTimestamp)
+            })
+
+            return ([ordered]@{
+                injectSteps = @(
+                    [ordered]@{
+                        systemMessage = [ordered]@{
+                            systemMessage = $reminder
+                        }
+                    }
+                )
+            } | ConvertTo-Json -Depth 5 -Compress)
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($preOutput)) {
+            $preOutput
+        }
+        exit 0
     }
 
-    if ($isPromptReminder -and $format -ceq 'antigravity') {
-        $priorFingerprint = Read-AgyReminderFingerprint -Path $agyReminderPath
-        $activeItems = @()
+    if ($isPromptReminder) {
+        if (-not [IO.File]::Exists($ledgerPath)) { exit 0 }
 
-        if ([IO.File]::Exists($ledgerPath)) {
+        $promptOutput = Invoke-WithSessionLock -LockPath $lockPath -Body {
+            if (-not [IO.File]::Exists($ledgerPath)) { return $null }
             $ledger = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath, $utf8)) -NoEnumerate
             if ($ledger -isnot [Management.Automation.PSCustomObject] -or $null -eq $ledger.PSObject.Properties['items']) {
-                exit 0
+                return $null
             }
+            Touch-LedgerActivity -Path $ledgerPath
+
             $allItems = @($ledger.items | Where-Object {
                 $_ -is [Management.Automation.PSCustomObject] -and
                 $null -ne $_.PSObject.Properties['status'] -and
                 $_.status -is [string]
             })
             $activeItems = @($allItems | Where-Object { $_.status -cin $activeStatuses })
-        }
+            if ($activeItems.Count -eq 0) { return $null }
 
-        if ($activeItems.Count -eq 0) {
-            if (-not [string]::IsNullOrWhiteSpace($priorFingerprint)) {
-                if ([IO.File]::Exists($agyReminderPath)) {
-                    [IO.File]::Delete($agyReminderPath)
+            $countParts = [Collections.Generic.List[string]]::new()
+            foreach ($st in $activeStatuses) {
+                $n = @($activeItems | Where-Object { $_.status -ceq $st }).Count
+                if ($n -gt 0) {
+                    $countParts.Add("$n $st")
                 }
-                [ordered]@{
-                    injectSteps = @(
-                        [ordered]@{
-                            systemMessage = [ordered]@{
-                                systemMessage = 'Session ledger: no active items remain.'
-                            }
-                        }
-                    )
-                } | ConvertTo-Json -Depth 5 -Compress
             }
-            exit 0
-        }
+            $summary = Format-LedgerItemSummary -Items $activeItems -IncludeStatus -Cap 10
+            $reminder = "Session ledger ($($activeItems.Count) active: $($countParts -join ', ')) - keep statuses current before stopping:`n$summary"
 
-        $fingerprint = Get-ActiveItemsFingerprint -Items $activeItems
-        if ($null -ne $priorFingerprint -and $priorFingerprint -ceq $fingerprint) {
-            exit 0
-        }
-
-        $countParts = [Collections.Generic.List[string]]::new()
-        foreach ($st in $activeStatuses) {
-            $n = @($activeItems | Where-Object { $_.status -ceq $st }).Count
-            if ($n -gt 0) {
-                $countParts.Add("$n $st")
-            }
-        }
-        $summary = Format-LedgerItemSummary -Items $activeItems -IncludeStatus -Cap 10
-        $reminder = "Session ledger ($($activeItems.Count) active: $($countParts -join ', ')) - keep statuses current before stopping:`n$summary"
-
-        Write-JsonAtomic -Path $agyReminderPath -HashPrefix $sha256Hex -Payload ([ordered]@{
-            fingerprint  = $fingerprint
-            updatedAtUtc = (Get-UtcTimestamp)
-        })
-
-        [ordered]@{
-            injectSteps = @(
-                [ordered]@{
-                    systemMessage = [ordered]@{
-                        systemMessage = $reminder
-                    }
+            return ([ordered]@{
+                hookSpecificOutput = [ordered]@{
+                    hookEventName     = 'UserPromptSubmit'
+                    additionalContext = $reminder
                 }
-            )
-        } | ConvertTo-Json -Depth 5 -Compress
-        exit 0
-    }
-
-    if (-not [IO.File]::Exists($ledgerPath)) { exit 0 }
-
-    $ledger = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath, $utf8)) -NoEnumerate
-    if ($ledger -isnot [Management.Automation.PSCustomObject] -or $null -eq $ledger.PSObject.Properties['items']) {
-        exit 0
-    }
-
-    $allItems = @($ledger.items | Where-Object {
-        $_ -is [Management.Automation.PSCustomObject] -and
-        $null -ne $_.PSObject.Properties['status'] -and
-        $_.status -is [string]
-    })
-
-    if ($isPromptReminder) {
-        $activeItems = @($allItems | Where-Object { $_.status -cin $activeStatuses })
-        if ($activeItems.Count -eq 0) { exit 0 }
-
-        $countParts = [Collections.Generic.List[string]]::new()
-        foreach ($st in $activeStatuses) {
-            $n = @($activeItems | Where-Object { $_.status -ceq $st }).Count
-            if ($n -gt 0) {
-                $countParts.Add("$n $st")
-            }
+            } | ConvertTo-Json -Depth 4 -Compress)
         }
-        $summary = Format-LedgerItemSummary -Items $activeItems -IncludeStatus -Cap 10
-        $reminder = "Session ledger ($($activeItems.Count) active: $($countParts -join ', ')) - keep statuses current before stopping:`n$summary"
 
-        [ordered]@{
-            hookSpecificOutput = [ordered]@{
-                hookEventName     = 'UserPromptSubmit'
-                additionalContext = $reminder
-            }
-        } | ConvertTo-Json -Depth 4 -Compress
+        if (-not [string]::IsNullOrWhiteSpace($promptOutput)) {
+            $promptOutput
+        }
         exit 0
     }
 
     if ($isStop) {
-        $openItems = @($allItems | Where-Object { $_.status -ceq 'open' })
-        if ($openItems.Count -eq 0) { exit 0 }
+        if ($format -ceq 'codex-claude') {
+            if ($null -eq $payload.PSObject.Properties['stop_hook_active'] -or
+                $payload.stop_hook_active -isnot [bool] -or $payload.stop_hook_active) {
+                exit 0
+            }
 
-        $openSummary = Format-LedgerItemSummary -Items $openItems -Cap 10
-        $reason = "Open session-ledger items remain: $openSummary. Complete them now or update each item's status in the session ledger (waiting_external, blocked_on_user, parked, or done) with the concrete reason before stopping."
+            Invoke-PruneExpiredLedgers -Root $root -ExcludeHash $sha256Hex
+            if (-not [IO.File]::Exists($ledgerPath)) { exit 0 }
 
-        $decision = if ($format -ceq 'antigravity') { 'continue' } else { 'block' }
-        [ordered]@{
-            decision = $decision
-            reason   = $reason
-        } | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii
+            $stopOutput = Invoke-WithSessionLock -LockPath $lockPath -Body {
+                if (-not [IO.File]::Exists($ledgerPath)) { return $null }
+                $ledger = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath, $utf8)) -NoEnumerate
+                if ($ledger -isnot [Management.Automation.PSCustomObject] -or $null -eq $ledger.PSObject.Properties['items']) {
+                    return $null
+                }
+                Touch-LedgerActivity -Path $ledgerPath
+
+                $allItems = @($ledger.items | Where-Object {
+                    $_ -is [Management.Automation.PSCustomObject] -and
+                    $null -ne $_.PSObject.Properties['status'] -and
+                    $_.status -is [string]
+                })
+                $openItems = @($allItems | Where-Object { $_.status -ceq 'open' })
+                if ($openItems.Count -eq 0) { return $null }
+
+                $openSummary = Format-LedgerItemSummary -Items $openItems -Cap 10
+                $reason = "Open session-ledger items remain: $openSummary. Complete them now or update each item's status in the session ledger (waiting_external, blocked_on_user, parked, or done) with the concrete reason before stopping."
+
+                return ([ordered]@{
+                    decision = 'block'
+                    reason   = $reason
+                } | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii)
+            }
+
+            if (-not [string]::IsNullOrWhiteSpace($stopOutput)) {
+                $stopOutput
+            }
+            exit 0
+        }
+
+        $continuationActive = if ($null -ne $payload.PSObject.Properties['continuationActive']) {
+            $payload.continuationActive
+        } else {
+            $false
+        }
+        $terminationReason = if ($null -ne $payload.PSObject.Properties['terminationReason']) {
+            $payload.terminationReason
+        } else {
+            $null
+        }
+        $canContinue = ($continuationActive -ne $true) -and
+            ((-not $terminationReason) -or ($terminationReason -is [string] -and $terminationReason -ceq 'NO_TOOL_CALL'))
+
+        Invoke-PruneExpiredLedgers -Root $root -ExcludeHash $sha256Hex
+        if (-not [IO.File]::Exists($ledgerPath) -and -not [IO.File]::Exists($agyReminderPath)) {
+            exit 0
+        }
+
+        $agStopOutput = Invoke-WithSessionLock -LockPath $lockPath -Body {
+            $decisionJson = $null
+            if ([IO.File]::Exists($ledgerPath)) {
+                try {
+                    $ledger = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($ledgerPath, $utf8)) -NoEnumerate
+                    if ($ledger -is [Management.Automation.PSCustomObject] -and $null -ne $ledger.PSObject.Properties['items']) {
+                        Touch-LedgerActivity -Path $ledgerPath
+                        if ($canContinue) {
+                            $allItems = @($ledger.items | Where-Object {
+                                $_ -is [Management.Automation.PSCustomObject] -and
+                                $null -ne $_.PSObject.Properties['status'] -and
+                                $_.status -is [string]
+                            })
+                            $openItems = @($allItems | Where-Object { $_.status -ceq 'open' })
+                            if ($openItems.Count -gt 0) {
+                                $openSummary = Format-LedgerItemSummary -Items $openItems -Cap 10
+                                $reason = "Open session-ledger items remain: $openSummary. Complete them now or update each item's status in the session ledger (waiting_external, blocked_on_user, parked, or done) with the concrete reason before stopping."
+                                $decisionJson = ([ordered]@{
+                                    decision = 'continue'
+                                    reason   = $reason
+                                } | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii)
+                            }
+                        }
+                    }
+                } catch {
+                    # Fail open on corrupt ledger while still allowing turn finish below.
+                    $decisionJson = $null
+                }
+            }
+
+            if ($null -eq $decisionJson -and [IO.File]::Exists($agyReminderPath)) {
+                [IO.File]::Delete($agyReminderPath)
+            }
+            return $decisionJson
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($agStopOutput)) {
+            $agStopOutput
+        }
         exit 0
     }
 } catch {

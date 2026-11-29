@@ -47,14 +47,41 @@ function Invoke-LedgerSet {
         [Parameter(Mandatory)][string]$SessionId,
         [Parameter(Mandatory)][string]$Id,
         [Parameter(Mandatory)][string]$Title,
-        [Parameter(Mandatory)][string]$Status
+        [Parameter(Mandatory)][string]$Status,
+        [string]$Detail
     )
 
     $savedRoot = $env:SESSION_LEDGER_ROOT
     $env:SESSION_LEDGER_ROOT = $LedgerRoot
     try {
-        $null = & $pwsh -NoProfile -ExecutionPolicy Bypass -File $cliPath set -SessionId $SessionId -Id $Id -Title $Title -Status $Status
+        $cliArgs = @('set', '-SessionId', $SessionId, '-Id', $Id, '-Title', $Title, '-Status', $Status)
+        if ($PSBoundParameters.ContainsKey('Detail')) {
+            $cliArgs += @('-Detail', $Detail)
+        }
+        $null = & $pwsh -NoProfile -ExecutionPolicy Bypass -File $cliPath @cliArgs
         Assert-True ($LASTEXITCODE -eq 0) "CLI set failed for $SessionId/$Id"
+    } finally {
+        $env:SESSION_LEDGER_ROOT = $savedRoot
+    }
+}
+
+function Invoke-LedgerShow {
+    param(
+        [Parameter(Mandatory)][string]$LedgerRoot,
+        [Parameter(Mandatory)][string]$SessionId,
+        [switch]$Compact,
+        [switch]$IncludeParked
+    )
+
+    $savedRoot = $env:SESSION_LEDGER_ROOT
+    $env:SESSION_LEDGER_ROOT = $LedgerRoot
+    try {
+        $cliArgs = @('show', '-SessionId', $SessionId)
+        if ($Compact) { $cliArgs += '-Compact' }
+        if ($IncludeParked) { $cliArgs += '-IncludeParked' }
+        $output = (& $pwsh -NoProfile -ExecutionPolicy Bypass -File $cliPath @cliArgs 2>&1 | Out-String).Trim()
+        Assert-True ($LASTEXITCODE -eq 0) "CLI show failed for ${SessionId}: $output"
+        return $output
     } finally {
         $env:SESSION_LEDGER_ROOT = $savedRoot
     }
@@ -251,27 +278,43 @@ try {
     Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sAg -Id 'ag-open' -Title 'Verify schema' -Status 'waiting_external'
     Assert-True ((Invoke-LedgerHook -InputText $agStopOk -LedgerRoot $tempRoot) -eq '') 'Antigravity Stop must not continue when no open items remain.'
 
-    # 6. Codex/Claude SessionEnd: retains active items across resume, deletes only when all done/parked or reason=='clear' (Opus-2 + Sol-1).
-    foreach ($activeStatus in @('open', 'waiting_external', 'blocked_on_user')) {
-        $sessKeep = "sess-retain-$activeStatus"
-        Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sessKeep -Id 'k1' -Title "Active $activeStatus" -Status $activeStatus
+    # 6. Codex/Claude SessionEnd: retains any non-done items (including parked) across resume,
+    # deletes only when all items are done (or empty) or reason=='clear' (Opus-2, Sol-1, Sol-R2-1, Opus-R2-3).
+    foreach ($nonDoneStatus in @('open', 'waiting_external', 'blocked_on_user', 'parked')) {
+        $sessKeep = "sess-retain-$nonDoneStatus"
+        Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sessKeep -Id 'k1' -Title "Kept $nonDoneStatus" -Status $nonDoneStatus
         $keepFile = Get-LedgerPathForSession -LedgerRoot $tempRoot -SessionId $sessKeep
         $endKeep = ([ordered]@{ hook_event_name = 'SessionEnd'; session_id = $sessKeep; reason = 'prompt_input_exit' } | ConvertTo-Json -Compress)
-        Assert-True ((Invoke-LedgerHook -InputText $endKeep -LedgerRoot $tempRoot) -eq '') "SessionEnd must emit empty stdout for $activeStatus."
-        Assert-True ([IO.File]::Exists($keepFile)) "SessionEnd must RETAIN ledger with $activeStatus item so resume keeps it."
+        Assert-True ((Invoke-LedgerHook -InputText $endKeep -LedgerRoot $tempRoot) -eq '') "SessionEnd must emit empty stdout for $nonDoneStatus."
+        Assert-True ([IO.File]::Exists($keepFile)) "SessionEnd must RETAIN ledger with $nonDoneStatus item so resume keeps it."
     }
 
-    # SessionEnd deletes ledger when all items are done or parked.
-    $sessDoneParked = 'sess-all-done-parked'
+    # Ledger with done + parked items (including detail) survives SessionEnd and remains readable on resume.
+    $sessDoneParked = 'sess-done-and-parked'
     Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sessDoneParked -Id 'd1' -Title 'Done task' -Status 'done'
-    Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sessDoneParked -Id 'p1' -Title 'Parked task' -Status 'parked'
+    Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sessDoneParked -Id 'p1' -Title 'Parked follow-up' -Status 'parked' -Detail 'Revisit after release freeze'
     $doneParkedFile = Get-LedgerPathForSession -LedgerRoot $tempRoot -SessionId $sessDoneParked
-    Assert-True ([IO.File]::Exists($doneParkedFile)) 'Done/parked ledger should exist before SessionEnd.'
+    Assert-True ([IO.File]::Exists($doneParkedFile)) 'Done+parked ledger should exist before SessionEnd.'
     $endDoneParked = ([ordered]@{ hook_event_name = 'SessionEnd'; session_id = $sessDoneParked } | ConvertTo-Json -Compress)
-    Assert-True ((Invoke-LedgerHook -InputText $endDoneParked -LedgerRoot $tempRoot) -eq '') 'SessionEnd must emit empty stdout.'
-    Assert-True (-not [IO.File]::Exists($doneParkedFile)) 'SessionEnd must DELETE ledger when only done/parked items remain.'
+    Assert-True ((Invoke-LedgerHook -InputText $endDoneParked -LedgerRoot $tempRoot) -eq '') 'SessionEnd must emit empty stdout for done+parked ledger.'
+    Assert-True ([IO.File]::Exists($doneParkedFile)) 'SessionEnd must PRESERVE ledger when parked items remain.'
+    $resumedShow = (Invoke-LedgerShow -LedgerRoot $tempRoot -SessionId $sessDoneParked) | ConvertFrom-Json -NoEnumerate
+    $resumedParked = @($resumedShow.items | Where-Object { $_.id -ceq 'p1' })
+    Assert-True ($resumedParked.Count -eq 1 -and $resumedParked[0].status -ceq 'parked' -and $resumedParked[0].detail -ceq 'Revisit after release freeze') 'Parked item and detail must remain intact on resume after SessionEnd.'
+    $resumedCompact = Invoke-LedgerShow -LedgerRoot $tempRoot -SessionId $sessDoneParked -Compact -IncludeParked
+    Assert-True ($resumedCompact -ceq '[p1] Parked follow-up (parked)') "show -Compact -IncludeParked after SessionEnd resume mismatch: $resumedCompact"
 
-    # SessionEnd with reason=='clear' deletes ledger EVEN WHEN open items exist.
+    # SessionEnd deletes ledger when ALL items are done.
+    $sessAllDone = 'sess-all-done'
+    Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sessAllDone -Id 'd1' -Title 'Done task 1' -Status 'done'
+    Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sessAllDone -Id 'd2' -Title 'Done task 2' -Status 'done'
+    $allDoneFile = Get-LedgerPathForSession -LedgerRoot $tempRoot -SessionId $sessAllDone
+    Assert-True ([IO.File]::Exists($allDoneFile)) 'All-done ledger should exist before SessionEnd.'
+    $endAllDone = ([ordered]@{ hook_event_name = 'SessionEnd'; session_id = $sessAllDone } | ConvertTo-Json -Compress)
+    Assert-True ((Invoke-LedgerHook -InputText $endAllDone -LedgerRoot $tempRoot) -eq '') 'SessionEnd must emit empty stdout for all-done ledger.'
+    Assert-True (-not [IO.File]::Exists($allDoneFile)) 'SessionEnd must DELETE ledger when every item is done.'
+
+    # SessionEnd with reason=='clear' deletes ledger EVEN WHEN open or parked items exist.
     $codexFile = Get-LedgerPathForSession -LedgerRoot $tempRoot -SessionId $sCodex
     Assert-True ([IO.File]::Exists($codexFile)) 'Codex active ledger should exist before SessionEnd clear.'
     $endClear = ([ordered]@{ hook_event_name = 'SessionEnd'; session_id = $sCodex; reason = 'clear' } | ConvertTo-Json -Compress)
@@ -279,10 +322,17 @@ try {
     Assert-True (-not [IO.File]::Exists($codexFile)) 'SessionEnd with reason=clear must delete ledger even with active items.'
     Assert-True ((Invoke-LedgerHook -InputText $endClear -LedgerRoot $tempRoot) -eq '') 'SessionEnd on already-absent ledger must succeed silently.'
 
-    # 7. TTL expiry pruning during SessionEnd and Stop (Opus-7).
+    $endClearParked = ([ordered]@{ hook_event_name = 'SessionEnd'; session_id = $sessDoneParked; reason = 'clear' } | ConvertTo-Json -Compress)
+    Assert-True ((Invoke-LedgerHook -InputText $endClearParked -LedgerRoot $tempRoot) -eq '') 'SessionEnd clear on parked ledger must emit empty stdout.'
+    Assert-True (-not [IO.File]::Exists($doneParkedFile)) 'SessionEnd with reason=clear must delete ledger even with parked items.'
+
+    # 7. TTL expiry pruning during SessionEnd and Stop (Opus-7, Sol-R2-2).
     $ttlRoot = Join-Path $tempRoot 'ttl-hook-prune'
     $null = [IO.Directory]::CreateDirectory($ttlRoot)
+    $oldDt = [DateTime]::UtcNow.AddDays(-20)
     $oldTs = [DateTimeOffset]::UtcNow.AddDays(-20).ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
+    $veryOldDt = [DateTime]::UtcNow.AddDays(-30)
+    $veryOldTs = [DateTimeOffset]::UtcNow.AddDays(-30).ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
     $freshTs = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
 
     $staleByJson = Join-Path $ttlRoot '1111111111111111111111111111111111111111111111111111111111111111.ledger.json'
@@ -294,11 +344,14 @@ try {
     $lockedStaleLock = Join-Path $ttlRoot "$lockedHash.ledger.lock"
 
     [IO.File]::WriteAllText($staleByJson, (@{ schemaVersion = 1; updatedAtUtc = $oldTs; items = @() } | ConvertTo-Json -Compress), $utf8)
+    [IO.File]::SetLastWriteTimeUtc($staleByJson, $oldDt)
     [IO.File]::WriteAllText($staleByMtime, '{corrupt-no-timestamp', $utf8)
-    [IO.File]::SetLastWriteTimeUtc($staleByMtime, [DateTime]::UtcNow.AddDays(-20))
+    [IO.File]::SetLastWriteTimeUtc($staleByMtime, $oldDt)
     [IO.File]::WriteAllText($staleAgy, (@{ fingerprint = 'stale'; updatedAtUtc = $oldTs } | ConvertTo-Json -Compress), $utf8)
+    [IO.File]::SetLastWriteTimeUtc($staleAgy, $oldDt)
     [IO.File]::WriteAllText($freshLedger, (@{ schemaVersion = 1; updatedAtUtc = $freshTs; items = @() } | ConvertTo-Json -Compress), $utf8)
     [IO.File]::WriteAllText($lockedStale, (@{ schemaVersion = 1; updatedAtUtc = $oldTs; items = @() } | ConvertTo-Json -Compress), $utf8)
+    [IO.File]::SetLastWriteTimeUtc($lockedStale, $oldDt)
 
     $heldLock = [IO.File]::Open($lockedStaleLock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     try {
@@ -310,7 +363,7 @@ try {
         if ([IO.File]::Exists($lockedStaleLock)) { [IO.File]::Delete($lockedStaleLock) }
     }
 
-    Assert-True (-not [IO.File]::Exists($staleByJson)) 'SessionEnd must prune expired .ledger.json (updatedAtUtc).'
+    Assert-True (-not [IO.File]::Exists($staleByJson)) 'SessionEnd must prune expired .ledger.json (updatedAtUtc + mtime).'
     Assert-True (-not [IO.File]::Exists($staleByMtime)) 'SessionEnd must prune expired .ledger.json (LastWriteTimeUtc fallback).'
     Assert-True (-not [IO.File]::Exists($staleAgy)) 'SessionEnd must prune expired .agy-reminder.json.'
     Assert-True ([IO.File]::Exists($freshLedger)) 'SessionEnd must keep fresh .ledger.json within TTL.'
@@ -321,6 +374,189 @@ try {
     Assert-True ((Invoke-LedgerHook -InputText $stopPrunePayload -LedgerRoot $ttlRoot -ExtraEnv @{ SESSION_LEDGER_TTL_DAYS = '14' }) -eq '') 'Stop pruning must pass silently when no open items exist.'
     Assert-True (-not [IO.File]::Exists($lockedStale)) 'Stop hook must prune expired stale ledger once unlocked.'
     Assert-True ([IO.File]::Exists($freshLedger)) 'Stop hook must preserve fresh ledger within TTL.'
+
+    # 8. Sol-R2-2: Activity refresh via UserPromptSubmit / show / PreInvocation protects aged ledgers from TTL pruning,
+    # and Stop never prunes the current session's own hash.
+    $agedCodexSess = 'aged-active-codex'
+    $agedCodexPath = Get-LedgerPathForSession -LedgerRoot $ttlRoot -SessionId $agedCodexSess
+    $agedLedgerJson = ([ordered]@{
+        schemaVersion = 1
+        updatedAtUtc  = $veryOldTs
+        items         = @(
+            [ordered]@{
+                id           = 'old-open'
+                title        = 'Still open long-running task'
+                status       = 'open'
+                detail       = ''
+                link         = ''
+                updatedAtUtc = $veryOldTs
+            }
+        )
+    } | ConvertTo-Json -Depth 4 -Compress)
+    [IO.File]::WriteAllText($agedCodexPath, $agedLedgerJson, $utf8)
+    [IO.File]::SetLastWriteTimeUtc($agedCodexPath, $veryOldDt)
+
+    # Accessing via UserPromptSubmit refreshes LastWriteTimeUtc without mutating item updatedAtUtc.
+    $agedPromptOut = Invoke-LedgerHook -InputText (([ordered]@{ hook_event_name = 'UserPromptSubmit'; session_id = $agedCodexSess } | ConvertTo-Json -Compress)) -LedgerRoot $ttlRoot -ExtraEnv @{ SESSION_LEDGER_TTL_DAYS = '14' }
+    Assert-True ($agedPromptOut.Contains('[old-open] Still open long-running task (open)')) "UserPromptSubmit on aged ledger must inject reminder: $agedPromptOut"
+
+    # Trigger TTL pruning from ANOTHER session -> must NOT prune $agedCodexPath because activity was refreshed.
+    Assert-True ((Invoke-LedgerHook -InputText $stopPrunePayload -LedgerRoot $ttlRoot -ExtraEnv @{ SESSION_LEDGER_TTL_DAYS = '14' }) -eq '') 'Other session Stop prune should succeed.'
+    Assert-True ([IO.File]::Exists($agedCodexPath)) 'Aged ledger accessed via UserPromptSubmit must NOT be pruned by TTL.'
+
+    # Stop on $agedCodexSess must NOT prune it and MUST still fire the open Stop guard!
+    $agedStopOut = Invoke-LedgerHook -InputText (([ordered]@{ hook_event_name = 'Stop'; session_id = $agedCodexSess; stop_hook_active = $false } | ConvertTo-Json -Compress)) -LedgerRoot $ttlRoot -ExtraEnv @{ SESSION_LEDGER_TTL_DAYS = '14' }
+    Assert-True (-not [string]::IsNullOrWhiteSpace($agedStopOut)) 'Stop on refreshed aged ledger must still fire open Stop guard.'
+    $agedStopJson = $agedStopOut | ConvertFrom-Json
+    Assert-True ($agedStopJson.decision -ceq 'block' -and $agedStopJson.reason.Contains('[old-open]')) "Unexpected aged Stop block output: $agedStopOut"
+    Assert-True ([IO.File]::Exists($agedCodexPath)) 'Aged ledger must survive Stop.'
+
+    # Even WITHOUT prior prompt/show touch, Stop must NEVER prune its own session hash during that invocation.
+    $selfOldSess = 'aged-self-stop-never-pruned'
+    $selfOldPath = Get-LedgerPathForSession -LedgerRoot $ttlRoot -SessionId $selfOldSess
+    [IO.File]::WriteAllText($selfOldPath, $agedLedgerJson, $utf8)
+    [IO.File]::SetLastWriteTimeUtc($selfOldPath, $veryOldDt)
+    $selfStopOut = Invoke-LedgerHook -InputText (([ordered]@{ hook_event_name = 'Stop'; session_id = $selfOldSess; stop_hook_active = $false } | ConvertTo-Json -Compress)) -LedgerRoot $ttlRoot -ExtraEnv @{ SESSION_LEDGER_TTL_DAYS = '14' }
+    Assert-True (-not [string]::IsNullOrWhiteSpace($selfStopOut)) 'Stop must never prune its own session hash before checking open items.'
+    Assert-True (($selfStopOut | ConvertFrom-Json).decision -ceq 'block') "Self aged Stop should block on open item: $selfStopOut"
+    Assert-True ([IO.File]::Exists($selfOldPath)) 'Self aged ledger must still exist and have refreshed activity after Stop.'
+
+    # Same activity refresh check for Antigravity PreInvocation -> other-session prune -> Antigravity Stop continue guard.
+    $agedAgSess = 'aged-active-ag'
+    $agedAgPath = Get-LedgerPathForSession -LedgerRoot $ttlRoot -SessionId $agedAgSess
+    [IO.File]::WriteAllText($agedAgPath, $agedLedgerJson, $utf8)
+    [IO.File]::SetLastWriteTimeUtc($agedAgPath, $veryOldDt)
+    $agedAgPreOut = Invoke-LedgerHook -InputText (([ordered]@{ hookEventName = 'PreInvocation'; conversationId = $agedAgSess } | ConvertTo-Json -Compress)) -LedgerRoot $ttlRoot -ExtraEnv @{ SESSION_LEDGER_TTL_DAYS = '14' }
+    Assert-True ($agedAgPreOut.Contains('[old-open] Still open long-running task (open)')) "PreInvocation on aged ledger must inject reminder: $agedAgPreOut"
+    Assert-True ((Invoke-LedgerHook -InputText $stopPrunePayload -LedgerRoot $ttlRoot -ExtraEnv @{ SESSION_LEDGER_TTL_DAYS = '14' }) -eq '') 'Other session prune after PreInvocation should succeed.'
+    Assert-True ([IO.File]::Exists($agedAgPath)) 'Aged Antigravity ledger accessed via PreInvocation must NOT be pruned.'
+    $agedAgStopOut = Invoke-LedgerHook -InputText (([ordered]@{ hookEventName = 'Stop'; conversationId = $agedAgSess; continuationActive = $false; terminationReason = 'NO_TOOL_CALL' } | ConvertTo-Json -Compress)) -LedgerRoot $ttlRoot -ExtraEnv @{ SESSION_LEDGER_TTL_DAYS = '14' }
+    Assert-True (($agedAgStopOut | ConvertFrom-Json).decision -ceq 'continue') "Aged Antigravity Stop must still emit decision=continue: $agedAgStopOut"
+
+    # 9. Sol-R2-6 + Opus-R2-1: Antigravity turn reset on Stop, concurrent PreInvocation deduplication, and prune vs refresh lock safety.
+    $sAgTurn = 'ag-turn-reset-session'
+    $agTurnPre = ([ordered]@{ hookEventName = 'PreInvocation'; conversationId = $sAgTurn } | ConvertTo-Json -Compress)
+    $agTurnStopFinish = ([ordered]@{ hookEventName = 'Stop'; conversationId = $sAgTurn; continuationActive = $false; terminationReason = 'NO_TOOL_CALL' } | ConvertTo-Json -Compress)
+    $agTurnStopContActive = ([ordered]@{ hookEventName = 'Stop'; conversationId = $sAgTurn; continuationActive = $true; terminationReason = 'NO_TOOL_CALL' } | ConvertTo-Json -Compress)
+    $agTurnReminderFile = Get-AgyReminderPathForSession -LedgerRoot $tempRoot -SessionId $sAgTurn
+
+    # Turn 1 with waiting_external item: PreInvocation injects -> second PreInvocation silent -> Stop allows finish & resets -> next turn re-anchors.
+    Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sAgTurn -Id 'ci-1' -Title 'Wait for CI' -Status 'waiting_external'
+    $turn1Pre1 = Invoke-LedgerHook -InputText $agTurnPre -LedgerRoot $tempRoot
+    Assert-True ($turn1Pre1.Contains('[ci-1] Wait for CI (waiting_external)')) "Turn 1 first PreInvocation must inject: $turn1Pre1"
+    Assert-True ([IO.File]::Exists($agTurnReminderFile)) 'Turn 1 PreInvocation must create .agy-reminder.json.'
+    Assert-True ((Invoke-LedgerHook -InputText $agTurnPre -LedgerRoot $tempRoot) -eq '') 'Turn 1 second unchanged PreInvocation must be silent.'
+    Assert-True ((Invoke-LedgerHook -InputText $agTurnStopFinish -LedgerRoot $tempRoot) -eq '') 'Stop with no open items must allow turn to finish.'
+    Assert-True (-not [IO.File]::Exists($agTurnReminderFile)) 'Antigravity Stop allowing turn finish must delete .agy-reminder.json.'
+    $turn2Pre1 = Invoke-LedgerHook -InputText $agTurnPre -LedgerRoot $tempRoot
+    Assert-True ($turn2Pre1.Contains('[ci-1] Wait for CI (waiting_external)')) "Next turn PreInvocation must re-anchor after Stop reset: $turn2Pre1"
+    Assert-True ([IO.File]::Exists($agTurnReminderFile)) 'Next turn PreInvocation must recreate .agy-reminder.json.'
+
+    # When Stop emits decision=continue (open item), reminder stays until Stop actually allows finish (continuationActive=true).
+    Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sAgTurn -Id 'open-turn' -Title 'Finish edits' -Status 'open'
+    $turn3Pre1 = Invoke-LedgerHook -InputText $agTurnPre -LedgerRoot $tempRoot
+    Assert-True ($turn3Pre1.Contains('[open-turn] Finish edits (open)')) 'PreInvocation must emit updated reminder for open item.'
+    $turn3StopContinue = Invoke-LedgerHook -InputText $agTurnStopFinish -LedgerRoot $tempRoot
+    Assert-True (($turn3StopContinue | ConvertFrom-Json).decision -ceq 'continue') 'Stop with open item must emit decision=continue.'
+    Assert-True ([IO.File]::Exists($agTurnReminderFile)) 'Stop returning decision=continue must preserve .agy-reminder.json during the continued turn.'
+    Assert-True ((Invoke-LedgerHook -InputText $agTurnPre -LedgerRoot $tempRoot) -eq '') 'Continued-turn PreInvocation with unchanged ledger must remain silent.'
+    Assert-True ((Invoke-LedgerHook -InputText $agTurnStopContActive -LedgerRoot $tempRoot) -eq '') 'Stop with continuationActive=true must allow turn finish.'
+    Assert-True (-not [IO.File]::Exists($agTurnReminderFile)) 'Stop with continuationActive=true allowing turn finish must delete .agy-reminder.json.'
+    $turn4Pre1 = Invoke-LedgerHook -InputText $agTurnPre -LedgerRoot $tempRoot
+    Assert-True ($turn4Pre1.Contains('[open-turn] Finish edits (open)')) 'Next turn after continuationActive=true Stop must re-anchor.'
+
+    # Overlapping concurrent PreInvocation processes: EXACTLY ONE emits the reminder (no duplicate).
+    $sAgConcurrent = 'ag-concurrent-preinvocation'
+    Invoke-LedgerSet -LedgerRoot $tempRoot -SessionId $sAgConcurrent -Id 'c1' -Title 'Concurrent guard' -Status 'open'
+    $concurrentPrePayload = ([ordered]@{ hookEventName = 'PreInvocation'; conversationId = $sAgConcurrent } | ConvertTo-Json -Compress)
+    $preProcs = [Collections.Generic.List[Diagnostics.Process]]::new()
+    for ($pIdx = 0; $pIdx -lt 3; $pIdx++) {
+        $psi = [Diagnostics.ProcessStartInfo]::new($pwsh)
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardInput = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.Environment['SESSION_LEDGER_ROOT'] = $tempRoot
+        foreach ($arg in @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $hookPath, '-ManagedHookId', 'session-ledger-pre-invocation')) {
+            $psi.ArgumentList.Add($arg)
+        }
+        $proc = [Diagnostics.Process]::Start($psi)
+        $preProcs.Add($proc)
+    }
+    foreach ($proc in $preProcs) {
+        $proc.StandardInput.Write($concurrentPrePayload)
+        $proc.StandardInput.Close()
+    }
+    $emittedOutputs = [Collections.Generic.List[string]]::new()
+    foreach ($proc in $preProcs) {
+        $exited = $proc.WaitForExit(15000)
+        $stdout = $proc.StandardOutput.ReadToEnd().Trim()
+        $stderr = $proc.StandardError.ReadToEnd().Trim()
+        Assert-True $exited 'Concurrent PreInvocation process timed out.'
+        Assert-True ($proc.ExitCode -eq 0) "Concurrent PreInvocation failed (exit $($proc.ExitCode)): $stderr"
+        if (-not [string]::IsNullOrWhiteSpace($stdout)) {
+            $emittedOutputs.Add($stdout)
+        }
+        $proc.Dispose()
+    }
+    Assert-True ($emittedOutputs.Count -eq 1) "Exactly ONE concurrent PreInvocation process must emit a reminder; got $($emittedOutputs.Count)."
+    Assert-True ($emittedOutputs[0].Contains('[c1] Concurrent guard (open)')) "Concurrent PreInvocation output mismatch: $($emittedOutputs[0])"
+
+    # Prune racing a fresh marker refresh stays consistent under the lock.
+    $raceRoot = Join-Path $tempRoot 'agy-prune-race'
+    $null = [IO.Directory]::CreateDirectory($raceRoot)
+    $sRace = 'ag-prune-vs-refresh'
+    Invoke-LedgerSet -LedgerRoot $raceRoot -SessionId $sRace -Id 'r1' -Title 'Race item' -Status 'open'
+    $raceReminderPath = Get-AgyReminderPathForSession -LedgerRoot $raceRoot -SessionId $sRace
+    $racePrePayload = ([ordered]@{ hookEventName = 'PreInvocation'; conversationId = $sRace } | ConvertTo-Json -Compress)
+    $raceOtherStop = ([ordered]@{ hook_event_name = 'Stop'; session_id = 'other-pruner'; stop_hook_active = $false } | ConvertTo-Json -Compress)
+
+    for ($trial = 1; $trial -le 3; $trial++) {
+        # Seed an expired stale-fingerprint .agy-reminder.json so PreInvocation refreshes it while Stop tries to prune it.
+        [IO.File]::WriteAllText($raceReminderPath, (@{ fingerprint = "stale-$trial"; updatedAtUtc = $veryOldTs } | ConvertTo-Json -Compress), $utf8)
+        [IO.File]::SetLastWriteTimeUtc($raceReminderPath, $veryOldDt)
+
+        $psiPre = [Diagnostics.ProcessStartInfo]::new($pwsh)
+        $psiPre.UseShellExecute = $false
+        $psiPre.RedirectStandardInput = $true
+        $psiPre.RedirectStandardOutput = $true
+        $psiPre.RedirectStandardError = $true
+        $psiPre.Environment['SESSION_LEDGER_ROOT'] = $raceRoot
+        $psiPre.Environment['SESSION_LEDGER_TTL_DAYS'] = '14'
+        foreach ($arg in @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $hookPath, '-ManagedHookId', 'session-ledger-pre-invocation')) {
+            $psiPre.ArgumentList.Add($arg)
+        }
+
+        $psiPrune = [Diagnostics.ProcessStartInfo]::new($pwsh)
+        $psiPrune.UseShellExecute = $false
+        $psiPrune.RedirectStandardInput = $true
+        $psiPrune.RedirectStandardOutput = $true
+        $psiPrune.RedirectStandardError = $true
+        $psiPrune.Environment['SESSION_LEDGER_ROOT'] = $raceRoot
+        $psiPrune.Environment['SESSION_LEDGER_TTL_DAYS'] = '14'
+        foreach ($arg in @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $hookPath, '-ManagedHookId', 'session-ledger-stop')) {
+            $psiPrune.ArgumentList.Add($arg)
+        }
+
+        $pPre = [Diagnostics.Process]::Start($psiPre)
+        $pPrune = [Diagnostics.Process]::Start($psiPrune)
+        $pPre.StandardInput.Write($racePrePayload)
+        $pPre.StandardInput.Close()
+        $pPrune.StandardInput.Write($raceOtherStop)
+        $pPrune.StandardInput.Close()
+
+        Assert-True ($pPre.WaitForExit(15000)) "Race trial $trial PreInvocation timed out."
+        Assert-True ($pPrune.WaitForExit(15000)) "Race trial $trial Stop pruner timed out."
+        $preStdOut = $pPre.StandardOutput.ReadToEnd().Trim()
+        Assert-True ($pPre.ExitCode -eq 0 -and $pPrune.ExitCode -eq 0) "Race trial $trial exited non-zero."
+        $pPre.Dispose()
+        $pPrune.Dispose()
+
+        Assert-True ($preStdOut.Contains('[r1] Race item (open)')) "Race trial $trial PreInvocation did not emit reminder: $preStdOut"
+        Assert-True ([IO.File]::Exists($raceReminderPath)) "Race trial $trial lost refreshed .agy-reminder.json to concurrent TTL pruner."
+        $refreshedDoc = [IO.File]::ReadAllText($raceReminderPath, $utf8) | ConvertFrom-Json
+        Assert-True ($refreshedDoc.fingerprint -cne "stale-$trial") "Race trial $trial left stale fingerprint in .agy-reminder.json."
+    }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

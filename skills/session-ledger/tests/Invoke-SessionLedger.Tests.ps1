@@ -227,6 +227,27 @@ try {
     Assert-True ($rClaudeFallback.ExitCode -ne 0) 'Installed Claude home must fail if CLAUDE_CODE_SESSION_ID is unset even when CODEX_THREAD_ID is set.'
     Assert-True ($rClaudeFallback.Output -match 'CLAUDE_CODE_SESSION_ID') "Installed Claude home error should name CLAUDE_CODE_SESSION_ID: $($rClaudeFallback.Output)"
 
+    # Sol-R2-3: A nested copy inside CLAUDE_CONFIG_DIR (not the exact canonical Claude script path)
+    # must NEVER silently select Claude when both CODEX_THREAD_ID and CLAUDE_CODE_SESSION_ID are set.
+    $nestedCopyDir = Join-Path $fakeClaudeHome 'nested-codex/skills/session-ledger/scripts'
+    $null = [IO.Directory]::CreateDirectory($nestedCopyDir)
+    $nestedCopyScript = Join-Path $nestedCopyDir 'Invoke-SessionLedger.ps1'
+    Copy-Item -LiteralPath $scriptPath -Destination $nestedCopyScript
+    $rNestedCopyAmbiguous = Invoke-LedgerCli -TargetScriptPath $nestedCopyScript -Arguments @(
+        'set', '-Id', 'nc-1', '-Title', 'Should refuse', '-Status', 'open'
+    ) -EnvironmentOverrides @{
+        SESSION_LEDGER_ROOT    = $tempRoot
+        CLAUDE_CONFIG_DIR      = $fakeClaudeHome
+        CODEX_THREAD_ID        = 'codex-nested-copy'
+        CLAUDE_CODE_SESSION_ID = 'claude-nested-copy'
+    }
+    Assert-True ($rNestedCopyAmbiguous.ExitCode -ne 0) 'Nested copy inside CLAUDE_CONFIG_DIR must not match Claude by directory prefix when both env vars are set.'
+    Assert-True ($rNestedCopyAmbiguous.Output -match '-SessionId') "Nested copy ambiguity error must require -SessionId: $($rNestedCopyAmbiguous.Output)"
+    $codexNestedCopyHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes('codex-nested-copy'))).ToLowerInvariant()
+    $claudeNestedCopyHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes('claude-nested-copy'))).ToLowerInvariant()
+    Assert-True (-not [IO.File]::Exists((Join-Path $tempRoot "$codexNestedCopyHex.ledger.json"))) 'Refused nested copy must not write Codex ledger.'
+    Assert-True (-not [IO.File]::Exists((Join-Path $tempRoot "$claudeNestedCopyHex.ledger.json"))) 'Refused nested copy must not write Claude ledger.'
+
     # Inside fake Codex and Antigravity homes, each reads ONLY its own variable.
     $fakeCodexHome = Join-Path $tempRoot 'fake-codex-home'
     $fakeCodexScriptDir = Join-Path $fakeCodexHome 'skills/session-ledger/scripts'
@@ -328,10 +349,13 @@ try {
     $concurrentHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($concurrentSess))).ToLowerInvariant()
     Assert-True (-not [IO.File]::Exists((Join-Path $tempRoot "$concurrentHex.ledger.lock"))) 'Lock file must not linger after concurrent writes.'
 
-    # 12. TTL pruning on CLI mutation prunes expired .ledger.json and .agy-reminder.json while skipping fresh and locked files (Opus-7).
+    # 12. TTL pruning on CLI mutation prunes expired .ledger.json and .agy-reminder.json while skipping fresh, touched, and locked files (Opus-7, Sol-R2-2).
     $ttlRoot = Join-Path $tempRoot 'ttl-prune-cli'
     $null = [IO.Directory]::CreateDirectory($ttlRoot)
+    $oldDt = [DateTime]::UtcNow.AddDays(-20)
     $oldTs = [DateTimeOffset]::UtcNow.AddDays(-20).ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
+    $veryOldDt = [DateTime]::UtcNow.AddDays(-30)
+    $veryOldTs = [DateTimeOffset]::UtcNow.AddDays(-30).ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
     $freshTs = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
 
     $expiredLedgerPath = Join-Path $ttlRoot 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.ledger.json'
@@ -340,11 +364,28 @@ try {
     $lockedHash = 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd'
     $lockedLedgerPath = Join-Path $ttlRoot "$lockedHash.ledger.json"
     $lockedLockPath = Join-Path $ttlRoot "$lockedHash.ledger.lock"
+    $touchedSess = 'ttl-touched-by-show'
+    $touchedHex = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($touchedSess))).ToLowerInvariant()
+    $touchedLedgerPath = Join-Path $ttlRoot "$touchedHex.ledger.json"
+    $lastSeenLedgerPath = Join-Path $ttlRoot 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.ledger.json'
 
     [IO.File]::WriteAllText($expiredLedgerPath, (@{ schemaVersion = 1; updatedAtUtc = $oldTs; items = @() } | ConvertTo-Json -Compress), $utf8)
+    [IO.File]::SetLastWriteTimeUtc($expiredLedgerPath, $oldDt)
     [IO.File]::WriteAllText($expiredAgyPath, (@{ fingerprint = 'old'; updatedAtUtc = $oldTs } | ConvertTo-Json -Compress), $utf8)
+    [IO.File]::SetLastWriteTimeUtc($expiredAgyPath, $oldDt)
     [IO.File]::WriteAllText($freshLedgerPath, (@{ schemaVersion = 1; updatedAtUtc = $freshTs; items = @() } | ConvertTo-Json -Compress), $utf8)
     [IO.File]::WriteAllText($lockedLedgerPath, (@{ schemaVersion = 1; updatedAtUtc = $oldTs; items = @() } | ConvertTo-Json -Compress), $utf8)
+    [IO.File]::SetLastWriteTimeUtc($lockedLedgerPath, $oldDt)
+
+    # Ledger with updatedAtUtc & mtime 30 days ago, refreshed by CLI show.
+    [IO.File]::WriteAllText($touchedLedgerPath, (@{ schemaVersion = 1; updatedAtUtc = $veryOldTs; items = @(@{ id = 'k'; title = 'Keep'; status = 'open'; detail = ''; link = ''; updatedAtUtc = $veryOldTs }) } | ConvertTo-Json -Depth 4 -Compress), $utf8)
+    [IO.File]::SetLastWriteTimeUtc($touchedLedgerPath, $veryOldDt)
+    $showTouch = Invoke-LedgerCli -Arguments @('show', '-SessionId', $touchedSess, '-Compact') -EnvironmentOverrides @{ SESSION_LEDGER_ROOT = $ttlRoot }
+    Assert-True ($showTouch.ExitCode -eq 0 -and $showTouch.Output -ceq '[k] Keep (open)') "CLI show on aged ledger failed: $($showTouch.Output)"
+
+    # Ledger with old updatedAtUtc & old mtime, but fresh lastSeenAtUtc.
+    [IO.File]::WriteAllText($lastSeenLedgerPath, (@{ schemaVersion = 1; updatedAtUtc = $veryOldTs; lastSeenAtUtc = $freshTs; items = @() } | ConvertTo-Json -Compress), $utf8)
+    [IO.File]::SetLastWriteTimeUtc($lastSeenLedgerPath, $veryOldDt)
 
     $heldLock = [IO.File]::Open($lockedLockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     try {
@@ -361,6 +402,8 @@ try {
     Assert-True (-not [IO.File]::Exists($expiredAgyPath)) 'Expired .agy-reminder.json must be pruned during CLI mutation.'
     Assert-True ([IO.File]::Exists($freshLedgerPath)) 'Fresh .ledger.json within TTL must be preserved.'
     Assert-True ([IO.File]::Exists($lockedLedgerPath)) 'Locked expired .ledger.json must be skipped safely during pruning.'
+    Assert-True ([IO.File]::Exists($touchedLedgerPath)) 'Aged ledger refreshed by CLI show must not be pruned.'
+    Assert-True ([IO.File]::Exists($lastSeenLedgerPath)) 'Ledger with fresh lastSeenAtUtc must not be pruned.'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

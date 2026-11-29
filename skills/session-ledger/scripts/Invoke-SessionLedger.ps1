@@ -35,15 +35,14 @@ if ($IncludeParked -and ($Action -ne 'show' -or -not $Compact)) {
     throw '-IncludeParked is valid only with show -Compact.'
 }
 
-function Get-NormalizedDirectoryPrefix {
+function Get-CanonicalFilePath {
     param([string]$Path)
 
     if ([string]::IsNullOrWhiteSpace($Path)) {
         return $null
     }
     try {
-        $full = [IO.Path]::GetFullPath($Path)
-        return $full.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+        return [IO.Path]::GetFullPath($Path)
     } catch {
         return $null
     }
@@ -52,7 +51,7 @@ function Get-NormalizedDirectoryPrefix {
 function Resolve-SessionId {
     param(
         [string]$ExplicitSessionId,
-        [Parameter(Mandatory)][string]$ScriptDirectory
+        [Parameter(Mandatory)][string]$ScriptPath
     )
 
     if (-not [string]::IsNullOrWhiteSpace($ExplicitSessionId)) {
@@ -64,42 +63,43 @@ function Resolve-SessionId {
         $userHome = $HOME
     }
 
+    $codexHome = if (-not [string]::IsNullOrWhiteSpace($env:CODEX_HOME)) { $env:CODEX_HOME } elseif (-not [string]::IsNullOrWhiteSpace($userHome)) { [IO.Path]::Combine($userHome, '.codex') } else { $null }
+    $claudeHome = if (-not [string]::IsNullOrWhiteSpace($env:CLAUDE_CONFIG_DIR)) { $env:CLAUDE_CONFIG_DIR } elseif (-not [string]::IsNullOrWhiteSpace($userHome)) { [IO.Path]::Combine($userHome, '.claude') } else { $null }
+    $antigravityHome = if (-not [string]::IsNullOrWhiteSpace($env:ANTIGRAVITY_CONFIG_DIR)) { $env:ANTIGRAVITY_CONFIG_DIR } elseif (-not [string]::IsNullOrWhiteSpace($userHome)) { [IO.Path]::Combine($userHome, '.gemini', 'config') } else { $null }
+
     $targets = @(
         [pscustomobject]@{
-            Name    = 'Codex'
-            HomeDir = if (-not [string]::IsNullOrWhiteSpace($env:CODEX_HOME)) { $env:CODEX_HOME } elseif (-not [string]::IsNullOrWhiteSpace($userHome)) { [IO.Path]::Combine($userHome, '.codex') } else { $null }
-            EnvVar  = 'CODEX_THREAD_ID'
+            Name                = 'Codex'
+            InstalledScriptPath = if ($null -ne $codexHome) { Get-CanonicalFilePath -Path (Join-Path $codexHome 'skills/session-ledger/scripts/Invoke-SessionLedger.ps1') } else { $null }
+            EnvVar              = 'CODEX_THREAD_ID'
         },
         [pscustomobject]@{
-            Name    = 'Claude Code'
-            HomeDir = if (-not [string]::IsNullOrWhiteSpace($env:CLAUDE_CONFIG_DIR)) { $env:CLAUDE_CONFIG_DIR } elseif (-not [string]::IsNullOrWhiteSpace($userHome)) { [IO.Path]::Combine($userHome, '.claude') } else { $null }
-            EnvVar  = 'CLAUDE_CODE_SESSION_ID'
+            Name                = 'Claude Code'
+            InstalledScriptPath = if ($null -ne $claudeHome) { Get-CanonicalFilePath -Path (Join-Path $claudeHome 'skills/session-ledger/scripts/Invoke-SessionLedger.ps1') } else { $null }
+            EnvVar              = 'CLAUDE_CODE_SESSION_ID'
         },
         [pscustomobject]@{
-            Name    = 'Antigravity'
-            HomeDir = if (-not [string]::IsNullOrWhiteSpace($env:ANTIGRAVITY_CONFIG_DIR)) { $env:ANTIGRAVITY_CONFIG_DIR } elseif (-not [string]::IsNullOrWhiteSpace($userHome)) { [IO.Path]::Combine($userHome, '.gemini', 'config') } else { $null }
-            EnvVar  = 'ANTIGRAVITY_CONVERSATION_ID'
+            Name                = 'Antigravity'
+            InstalledScriptPath = if ($null -ne $antigravityHome) { Get-CanonicalFilePath -Path (Join-Path $antigravityHome 'plugins/agent-customizations/skills/session-ledger/scripts/Invoke-SessionLedger.ps1') } else { $null }
+            EnvVar              = 'ANTIGRAVITY_CONVERSATION_ID'
         }
     )
 
     $pathComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
-    $scriptPrefix = Get-NormalizedDirectoryPrefix -Path $ScriptDirectory
-    $matchedTarget = $null
-    $matchedPrefixLen = -1
+    $resolvedScriptPath = Get-CanonicalFilePath -Path $ScriptPath
+    $matchedTargets = [Collections.Generic.List[object]]::new()
 
-    if ($null -ne $scriptPrefix) {
+    if ($null -ne $resolvedScriptPath) {
         foreach ($target in $targets) {
-            $homePrefix = Get-NormalizedDirectoryPrefix -Path $target.HomeDir
-            if ($null -ne $homePrefix -and
-                $scriptPrefix.StartsWith($homePrefix, $pathComparison) -and
-                $homePrefix.Length -gt $matchedPrefixLen) {
-                $matchedTarget = $target
-                $matchedPrefixLen = $homePrefix.Length
+            if ($null -ne $target.InstalledScriptPath -and
+                $resolvedScriptPath.Equals($target.InstalledScriptPath, $pathComparison)) {
+                $matchedTargets.Add($target)
             }
         }
     }
 
-    if ($null -ne $matchedTarget) {
+    if ($matchedTargets.Count -eq 1) {
+        $matchedTarget = $matchedTargets[0]
         $val = [Environment]::GetEnvironmentVariable($matchedTarget.EnvVar)
         if (-not [string]::IsNullOrWhiteSpace($val)) {
             return $val
@@ -126,7 +126,7 @@ function Resolve-SessionId {
     throw 'Session ID is required. Pass -SessionId <id> or set CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, or ANTIGRAVITY_CONVERSATION_ID.'
 }
 
-$resolvedSessionId = Resolve-SessionId -ExplicitSessionId $SessionId -ScriptDirectory $PSScriptRoot
+$resolvedSessionId = Resolve-SessionId -ExplicitSessionId $SessionId -ScriptPath $PSCommandPath
 
 $root = if (-not [string]::IsNullOrWhiteSpace($env:SESSION_LEDGER_ROOT)) {
     $env:SESSION_LEDGER_ROOT
@@ -205,46 +205,78 @@ function Get-LedgerTtlDays {
     return $defaultDays
 }
 
+function Touch-LedgerActivity {
+    param([Parameter(Mandatory)][string]$Path)
+
+    try {
+        if ([IO.File]::Exists($Path)) {
+            [IO.File]::SetLastWriteTimeUtc($Path, [DateTime]::UtcNow)
+        }
+    } catch {
+        # Best-effort activity touch must never fail reads.
+    }
+}
+
+function ConvertTo-UtcDateTimeOffset {
+    param([AllowNull()]$Value)
+
+    if ($null -eq $Value) {
+        return $null
+    }
+    if ($Value -is [DateTimeOffset]) {
+        return $Value.ToUniversalTime()
+    }
+    if ($Value -is [DateTime]) {
+        $utcDt = if ($Value.Kind -eq [DateTimeKind]::Unspecified) {
+            [DateTime]::SpecifyKind($Value, [DateTimeKind]::Utc)
+        } else {
+            $Value.ToUniversalTime()
+        }
+        return [DateTimeOffset]::new($utcDt)
+    }
+    if ($Value -is [string] -and -not [string]::IsNullOrWhiteSpace($Value)) {
+        [DateTimeOffset]$dto = [DateTimeOffset]::MinValue
+        if ([DateTimeOffset]::TryParse(
+                $Value,
+                [Globalization.CultureInfo]::InvariantCulture,
+                ([Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal),
+                [ref]$dto
+            )) {
+            return $dto
+        }
+    }
+    return $null
+}
+
 function Get-FileTimestampUtc {
     param([Parameter(Mandatory)][IO.FileInfo]$File)
 
+    $maxTs = [DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($File.FullName))
     try {
         $raw = [IO.File]::ReadAllText($File.FullName, $utf8)
         $doc = ConvertFrom-Json -InputObject $raw -NoEnumerate
-        if ($doc -is [Management.Automation.PSCustomObject] -and
-            $null -ne $doc.PSObject.Properties['updatedAtUtc']) {
-            $val = $doc.updatedAtUtc
-            if ($val -is [DateTimeOffset]) {
-                return $val.ToUniversalTime()
-            }
-            if ($val -is [DateTime]) {
-                $utcDt = if ($val.Kind -eq [DateTimeKind]::Unspecified) {
-                    [DateTime]::SpecifyKind($val, [DateTimeKind]::Utc)
-                } else {
-                    $val.ToUniversalTime()
-                }
-                return [DateTimeOffset]::new($utcDt)
-            }
-            if ($val -is [string] -and -not [string]::IsNullOrWhiteSpace($val)) {
-                [DateTimeOffset]$dto = [DateTimeOffset]::MinValue
-                if ([DateTimeOffset]::TryParse(
-                        $val,
-                        [Globalization.CultureInfo]::InvariantCulture,
-                        ([Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal),
-                        [ref]$dto
-                    )) {
-                    return $dto
+        if ($doc -is [Management.Automation.PSCustomObject]) {
+            foreach ($field in @('updatedAtUtc', 'lastSeenAtUtc')) {
+                $prop = $doc.PSObject.Properties[$field]
+                if ($null -ne $prop) {
+                    $parsedTs = ConvertTo-UtcDateTimeOffset -Value $prop.Value
+                    if ($null -ne $parsedTs -and $parsedTs -gt $maxTs) {
+                        $maxTs = $parsedTs
+                    }
                 }
             }
         }
     } catch {
-        # Fall back to filesystem LastWriteTimeUtc.
+        # Keep filesystem LastWriteTimeUtc when JSON is unreadable.
     }
-    return [DateTimeOffset]::new($File.LastWriteTimeUtc)
+    return $maxTs
 }
 
 function Invoke-PruneExpiredLedgers {
-    param([Parameter(Mandatory)][string]$Root)
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [string]$ExcludeHash
+    )
 
     if (-not [IO.Directory]::Exists($Root)) {
         return
@@ -261,11 +293,6 @@ function Invoke-PruneExpiredLedgers {
         }
         foreach ($file in $candidates) {
             try {
-                $ts = Get-FileTimestampUtc -File $file
-                if ($ts -ge $cutoffUtc) {
-                    continue
-                }
-
                 $baseHash = if ($file.Name.EndsWith('.ledger.json', [StringComparison]::OrdinalIgnoreCase)) {
                     $file.Name.Substring(0, $file.Name.Length - '.ledger.json'.Length)
                 } elseif ($file.Name.EndsWith('.agy-reminder.json', [StringComparison]::OrdinalIgnoreCase)) {
@@ -273,6 +300,16 @@ function Invoke-PruneExpiredLedgers {
                 } else {
                     continue
                 }
+                if (-not [string]::IsNullOrWhiteSpace($ExcludeHash) -and
+                    $baseHash.Equals($ExcludeHash, [StringComparison]::OrdinalIgnoreCase)) {
+                    continue
+                }
+
+                $ts = Get-FileTimestampUtc -File $file
+                if ($ts -ge $cutoffUtc) {
+                    continue
+                }
+
                 $candidateLockPath = Join-Path $Root "$baseHash.ledger.lock"
                 $lockStream = $null
                 try {
@@ -382,13 +419,23 @@ switch ($Action) {
                     [IO.File]::Delete($ledgerPath)
                 }
             }
-            Invoke-PruneExpiredLedgers -Root $root
+            Invoke-PruneExpiredLedgers -Root $root -ExcludeHash $sha256Hex
         }
         '{"cleared":true}'
     }
 
     'show' {
-        $existing = Read-SessionLedger -Path $ledgerPath
+        $existing = if ([IO.File]::Exists($ledgerPath)) {
+            Invoke-WithSessionLock -Path $lockPath -Body {
+                $doc = Read-SessionLedger -Path $ledgerPath
+                if ($null -ne $doc) {
+                    Touch-LedgerActivity -Path $ledgerPath
+                }
+                return $doc
+            }
+        } else {
+            $null
+        }
         $items = Get-NormalizedItemList -Existing $existing
 
         if ($Compact) {
@@ -492,7 +539,7 @@ switch ($Action) {
             Write-SessionLedgerAtomic -Path $ledgerPath -Ledger $ledger
         }
 
-        Invoke-PruneExpiredLedgers -Root $root
+        Invoke-PruneExpiredLedgers -Root $root -ExcludeHash $sha256Hex
         $resultJson
     }
 
@@ -537,7 +584,7 @@ switch ($Action) {
             }
         }
 
-        Invoke-PruneExpiredLedgers -Root $root
+        Invoke-PruneExpiredLedgers -Root $root -ExcludeHash $sha256Hex
         $resultJson
     }
 }

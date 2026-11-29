@@ -91,7 +91,7 @@ foreach ($inputText in $silent) {
     Assert-True ((Invoke-Hook $inputText) -eq '') "This input must not block or print anything: $inputText"
 }
 
-# Footer consistency checks (evaluated on the last 1,500 chars).
+# Footer consistency checks (evaluated on the full fence-stripped message).
 $archiveContradiction = @"
 This session is finished and can be archived.
 
@@ -101,9 +101,21 @@ This session is finished and can be archived.
 "@
 
 $archiveContradictionLong = "This session is finished and can be archived.`n`n" +
-    ("**Done:** " + ('Completed step details. ' * 25)) + "`n" +
+    ("**Done:** " + ('Completed step details. ' * 70)) + "`n" +
     "**Not done:** PR #12 CI checks`n" +
     "**Next:** Waiting on: PR #12 CI checks."
+
+$nextContradictionLongDone = ("**Done:** " + ('A' * 1600)) + "`n" +
+    "**Not done:** CI`n" +
+    "**Next:** no further action required"
+
+$archiveContradictionUnanchored = @"
+PR merged, so the session is finished and can be archived.
+
+**Done:** Merged PR #12.
+**Not done:** CI
+**Next:** Waiting on: CI.
+"@
 
 $nextContradiction = @"
 **Done:** Opened PR #12 with the implementation.
@@ -136,6 +148,8 @@ This session is finished and can be archived.
 $footerBlocked = @(
     @($archiveContradiction, 'PR #12 CI checks', 'Reconcile the contradiction'),
     @($archiveContradictionLong, 'PR #12 CI checks', 'Reconcile the contradiction'),
+    @($nextContradictionLongDone, 'CI', 'no further action required'),
+    @($archiveContradictionUnanchored, 'CI', 'Reconcile the contradiction'),
     @($nextContradiction, 'PR #12 CI checks', 'no further action required'),
     @($nextContradictionPunct, 'Verify release notes', 'no further action required'),
     @($multilineNextContradiction, 'PR #12 CI', 'no further action required'),
@@ -226,6 +240,20 @@ This session is finished and can be archived.
 ~~~text
 This session is finished and can be archived.
 ~~~
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+> This session is finished and can be archived.
+
+**Done:** Pushed PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@,
+    @"
+The session is finished and can be archived once CI passes.
 
 **Done:** Pushed PR #12.
 **Not done:** PR #12 CI

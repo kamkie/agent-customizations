@@ -2,12 +2,12 @@ param([string]$ManagedHookId)
 
 # Stop hook for Claude Code and Codex. It blocks the end of a turn once when the
 # last 500 characters of the final message dictate a reply phrase or offer a
-# check instead of running it, or when the last 1,500 characters (after stripping
-# fenced code blocks) end with a contradictory closing footer (**Not done:**
-# non-nothing paired with an affirmative archive claim immediately preceding
-# **Done:** or **Next:** no further action required); the global guidance forbids
-# these. It reads only the hook's JSON input. Every other case, and every error,
-# exits 0 without output, so a broken hook can never hold a session.
+# check instead of running it, or when the fence-stripped message ends with a
+# contradictory closing footer (**Not done:** non-nothing paired with an
+# affirmative archive claim immediately preceding **Done:** or **Next:** no
+# further action required); the global guidance forbids these. It reads only the
+# hook's JSON input. Every other case, and every error, exits 0 without output,
+# so a broken hook can never hold a session.
 $ErrorActionPreference = 'Stop'
 
 $ask = 'dictates a reply phrase. Ask the decision in plain words; a plain yes or go is the answer'
@@ -70,29 +70,49 @@ function Test-AffirmativeArchiveClaim {
         return $false
     }
 
-    $archiveRegex = '(?:^|[.!?]\s+)(?:this|the)\s+session\s+is\s+finished\s+and\s+can\s+be\s+archived[.!]?\s*$'
-    $match = [regex]::Match($trimmed, $archiveRegex, 'IgnoreCase', [timespan]::FromSeconds(1))
-    if (-not $match.Success) {
+    $archiveRegex = '(?i)\b(?:this|the)\s+session\s+is\s+finished\s+and\s+can\s+be\s+archived\b'
+    $matches = [regex]::Matches($trimmed, $archiveRegex, 'IgnoreCase', [timespan]::FromSeconds(1))
+    if ($matches.Count -eq 0) {
         return $false
     }
 
-    # Guard against unmatched opening quotes or inline code spanning into the matched sentence.
-    $prefix = $trimmed.Substring(0, $match.Index)
-    $doubleQuotes = ([regex]::Matches($prefix, '"')).Count
-    if (($doubleQuotes % 2) -ne 0) {
-        return $false
-    }
-    $backticks = ([regex]::Matches($prefix, '`')).Count
-    if (($backticks % 2) -ne 0) {
-        return $false
-    }
-    $openCurly = ([regex]::Matches($prefix, [string][char]0x201C)).Count
-    $closeCurly = ([regex]::Matches($prefix, [string][char]0x201D)).Count
-    if ($openCurly -gt $closeCurly) {
-        return $false
+    foreach ($match in $matches) {
+        # Guard against unmatched opening quotes or inline code spanning into the matched phrase.
+        $prefix = $trimmed.Substring(0, $match.Index)
+        $doubleQuotes = ([regex]::Matches($prefix, '"')).Count
+        if (($doubleQuotes % 2) -ne 0) {
+            continue
+        }
+        $backticks = ([regex]::Matches($prefix, '`')).Count
+        if (($backticks % 2) -ne 0) {
+            continue
+        }
+        $openCurly = ([regex]::Matches($prefix, [string][char]0x201C)).Count
+        $closeCurly = ([regex]::Matches($prefix, [string][char]0x201D)).Count
+        if ($openCurly -gt $closeCurly) {
+            continue
+        }
+
+        # Ignore conditional sentences (e.g., if/when/once/until/unless) containing the phrase.
+        $sentencePrefix = $prefix
+        $priorBreaks = [regex]::Matches($prefix, '[.!?]\s+', 'None', [timespan]::FromSeconds(1))
+        if ($priorBreaks.Count -gt 0) {
+            $lastBreak = $priorBreaks[$priorBreaks.Count - 1]
+            $sentencePrefix = $prefix.Substring($lastBreak.Index + $lastBreak.Length)
+        }
+        $afterMatch = $trimmed.Substring($match.Index + $match.Length)
+        $nextBreak = [regex]::Match($afterMatch, '[.!?]', 'None', [timespan]::FromSeconds(1))
+        $sentenceSuffix = if ($nextBreak.Success) { $afterMatch.Substring(0, $nextBreak.Index) } else { $afterMatch }
+
+        if ([regex]::IsMatch($sentencePrefix, '\b(?:if|when|once|until|unless)\b', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
+            [regex]::IsMatch($sentenceSuffix, '\b(?:if|when|once|until|unless)\b', 'IgnoreCase', [timespan]::FromSeconds(1))) {
+            continue
+        }
+
+        return $true
     }
 
-    return $true
+    return $false
 }
 
 try {
@@ -119,8 +139,7 @@ try {
     }
 
     $stripped = Remove-FencedCodeBlocks -Text $message
-    $footerWindow = $stripped.Substring([Math]::Max(0, $stripped.Length - 1500))
-    $lines = @($footerWindow -split "`n")
+    $lines = @($stripped -split "`n")
 
     $lastNonBlank = $lines.Count - 1
     while ($lastNonBlank -ge 0 -and [string]::IsNullOrWhiteSpace($lines[$lastNonBlank])) {

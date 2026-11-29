@@ -632,6 +632,59 @@ try {
     Assert-True ($LASTEXITCODE -eq 0 -and (($afterSkillRepairOutput -join "`n") | ConvertFrom-Json).drift -eq 0) 'Antigravity status should return InSync (drift = 0) after skill drift repair.'
     Assert-AntigravityPreservedHooks -Phase 'skill drift repair'
 
+    # Case G (Sol-R2-4): Test-AntigravityEventArrayShape validates flat vs grouped Antigravity event arrays;
+    # a mixed flat + grouped PreInvocation array reports drift (Different / exit 1) in status.ps1
+    # and is cleanly rejected by install.ps1 without silently keeping the invalid entry.
+    Assert-True (Test-AntigravityEventArrayShape -EventName 'PreInvocation' -EventValue @([ordered]@{ type = 'command'; command = 'echo ok'; timeout = 5 })) 'Valid flat PreInvocation array should pass shape validation.'
+    Assert-True (-not (Test-AntigravityEventArrayShape -EventName 'PreInvocation' -EventValue @(
+        [ordered]@{ type = 'command'; command = 'echo ok'; timeout = 5 },
+        [ordered]@{ matcher = '^Bash$'; hooks = @([ordered]@{ type = 'command'; command = 'echo bad'; timeout = 5 }) }
+    ))) 'Mixed flat + grouped PreInvocation array must fail shape validation.'
+    Assert-True (Test-AntigravityEventArrayShape -EventName 'PreToolUse' -EventValue @(
+        [ordered]@{ matcher = '^Bash$'; hooks = @([ordered]@{ type = 'command'; command = 'echo ok'; timeout = 5 }) }
+    )) 'Valid grouped PreToolUse array should pass shape validation.'
+    Assert-True (-not (Test-AntigravityEventArrayShape -EventName 'PreToolUse' -EventValue @(
+        [ordered]@{ type = 'command'; command = 'echo flat-in-grouped'; timeout = 5 }
+    ))) 'Flat handler inside grouped PreToolUse array must fail shape validation.'
+
+    $malformedAgyHome = Join-Path $root 'antigravity-malformed-event-shape'
+    & $installer -Target Antigravity -AntigravityHome $malformedAgyHome -ExpectedInstructionHashes @{ antigravity = 'missing' } -AllowDirty -AllowNonMain | Out-Null
+    $malformedAgyHooksPath = Join-Path $malformedAgyHome 'plugins/agent-customizations/hooks.json'
+    $malformedDoc = Get-Content -LiteralPath $malformedAgyHooksPath -Raw | ConvertFrom-Json -AsHashtable
+    $malformedDoc['session-ledger']['PreInvocation'] = @(
+        $malformedDoc['session-ledger']['PreInvocation'][0],
+        [ordered]@{
+            matcher = '^Bash$'
+            hooks   = @(
+                [ordered]@{
+                    type    = 'command'
+                    command = 'malformed-grouped-in-preinvocation'
+                    timeout = 5
+                }
+            )
+        }
+    )
+    $malformedRaw = ($malformedDoc | ConvertTo-Json -Depth 10).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"
+    [IO.File]::WriteAllText($malformedAgyHooksPath, $malformedRaw, [Text.UTF8Encoding]::new($false))
+
+    $malformedStatusOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $malformedAgyHome -SummaryOnly)
+    Assert-True ($LASTEXITCODE -eq 1) 'status.ps1 must report drift (exit 1) for a mixed flat + grouped PreInvocation array.'
+    $malformedStatusReport = ($malformedStatusOutput -join "`n") | ConvertFrom-Json
+    Assert-True ($malformedStatusReport.drift -ge 1) 'status.ps1 drift count must be >= 1 for malformed PreInvocation array.'
+    $malformedDetailed = @(Get-CustomizationStatus -TargetName 'antigravity' -HomePath $malformedAgyHome | Where-Object { $_.Kind -eq 'Hook' -and $_.Name -ceq 'session-ledger-pre-invocation' })
+    Assert-True ($malformedDetailed.Count -eq 1 -and $malformedDetailed[0].State -ceq 'Different' -and $malformedDetailed[0].RegistrationState -ceq 'Different') 'Get-CustomizationStatus must report Different for session-ledger-pre-invocation when PreInvocation has a mixed flat + grouped array.'
+
+    $malformedInstallError = ''
+    try {
+        & $installer -Target Antigravity -AntigravityHome $malformedAgyHome -AllowDirty -AllowNonMain | Out-Null
+    } catch {
+        $malformedInstallError = $_.Exception.Message
+    }
+    Assert-True ($malformedInstallError -match 'session-ledger\.PreInvocation' -and $malformedInstallError -match 'invalid entry') "install.ps1 must reject malformed mixed PreInvocation array with a clear error: $malformedInstallError"
+    Assert-True ([IO.File]::ReadAllText($malformedAgyHooksPath) -ceq $malformedRaw) 'Rejected malformed hooks.json must remain untouched on disk.'
+    $strayMalformedStaging = @(Get-ChildItem -LiteralPath $malformedAgyHome -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
+    Assert-True ($strayMalformedStaging.Count -eq 0) 'Rejected malformed hooks.json install left behind a staging directory.'
+
     Write-Host "Instruction installation precondition tests: OK ($assertions assertions)"
 } finally {
     $full = [IO.Path]::GetFullPath($root)

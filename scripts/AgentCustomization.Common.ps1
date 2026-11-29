@@ -1013,6 +1013,107 @@ function Test-AntigravityGroupedHookEvent {
     return $EventName -cin @('PreToolUse', 'PostToolUse')
 }
 
+function Get-AntigravityObjectProperty {
+    param(
+        [AllowNull()]$Object,
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    if ($null -eq $Object) {
+        return [pscustomobject]@{ Exists = $false; Value = $null }
+    }
+    if ($Object -is [Collections.IDictionary]) {
+        if ($Object.Contains($Name)) {
+            return [pscustomobject]@{ Exists = $true; Value = $Object[$Name] }
+        }
+        return [pscustomobject]@{ Exists = $false; Value = $null }
+    }
+    if ($Object -is [PSCustomObject]) {
+        $prop = $Object.PSObject.Properties[$Name]
+        if ($null -ne $prop) {
+            return [pscustomobject]@{ Exists = $true; Value = $prop.Value }
+        }
+    }
+    return [pscustomobject]@{ Exists = $false; Value = $null }
+}
+
+function Test-AntigravityCommandHandlerObject {
+    param([AllowNull()]$Item)
+
+    if ($null -eq $Item -or ($Item -isnot [PSCustomObject] -and $Item -isnot [Collections.IDictionary])) {
+        return $false
+    }
+    $matcherProp = Get-AntigravityObjectProperty -Object $Item -Name 'matcher'
+    $hooksProp = Get-AntigravityObjectProperty -Object $Item -Name 'hooks'
+    if ($matcherProp.Exists -or $hooksProp.Exists) {
+        return $false
+    }
+    $commandProp = Get-AntigravityObjectProperty -Object $Item -Name 'command'
+    if (-not $commandProp.Exists -or $commandProp.Value -isnot [string] -or [string]::IsNullOrWhiteSpace($commandProp.Value)) {
+        return $false
+    }
+    return $true
+}
+
+function Test-AntigravityEventArrayShape {
+    param(
+        [Parameter(Mandatory)][string]$EventName,
+        [AllowNull()]$EventValue,
+        [ref]$ErrorReason
+    )
+
+    $setReason = {
+        param([string]$Message)
+        if ($null -ne $ErrorReason) {
+            $ErrorReason.Value = $Message
+        }
+    }
+
+    if ($null -eq $EventValue -or $EventValue -isnot [System.Array]) {
+        & $setReason "event '$EventName' value must be an array"
+        return $false
+    }
+
+    $isGrouped = Test-AntigravityGroupedHookEvent -EventName $EventName
+    for ($idx = 0; $idx -lt $EventValue.Length; $idx++) {
+        $item = $EventValue[$idx]
+        if ($isGrouped) {
+            if ($null -eq $item -or ($item -isnot [PSCustomObject] -and $item -isnot [Collections.IDictionary])) {
+                & $setReason "entry [$idx] in grouped event '$EventName' must be a group object with a 'hooks' array"
+                return $false
+            }
+            $commandProp = Get-AntigravityObjectProperty -Object $item -Name 'command'
+            if ($commandProp.Exists) {
+                & $setReason "entry [$idx] in grouped event '$EventName' must be a group object, not a flat command handler"
+                return $false
+            }
+            $matcherProp = Get-AntigravityObjectProperty -Object $item -Name 'matcher'
+            if ($matcherProp.Exists -and $null -ne $matcherProp.Value -and $matcherProp.Value -isnot [string]) {
+                & $setReason "entry [$idx] in grouped event '$EventName' has a non-string 'matcher' property"
+                return $false
+            }
+            $hooksProp = Get-AntigravityObjectProperty -Object $item -Name 'hooks'
+            if (-not $hooksProp.Exists -or $null -eq $hooksProp.Value -or $hooksProp.Value -isnot [System.Array]) {
+                & $setReason "entry [$idx] in grouped event '$EventName' must contain a 'hooks' array of command handler objects"
+                return $false
+            }
+            for ($hIdx = 0; $hIdx -lt $hooksProp.Value.Length; $hIdx++) {
+                if (-not (Test-AntigravityCommandHandlerObject -Item $hooksProp.Value[$hIdx])) {
+                    & $setReason "entry [$idx].hooks[$hIdx] in grouped event '$EventName' must be a command handler object with a 'command' string and no 'matcher' or 'hooks' properties"
+                    return $false
+                }
+            }
+        } else {
+            if (-not (Test-AntigravityCommandHandlerObject -Item $item)) {
+                & $setReason "entry [$idx] in flat event '$EventName' must be a command handler object with a 'command' string and no 'matcher' or 'hooks' properties"
+                return $false
+            }
+        }
+    }
+
+    return $true
+}
+
 function Get-CustomizationHookCommand {
     param(
         [Parameter(Mandatory)][string]$HomePath,
@@ -1179,6 +1280,21 @@ function Get-CustomizationHookState {
         $expectedHookName = if ($Entry.PSObject.Properties['hookName']) { [string]$Entry.hookName } else { '' }
         $expectedEvent = [string]$Entry.event
         $expectedGrouped = Test-AntigravityGroupedHookEvent -EventName $expectedEvent
+
+        if (-not [string]::IsNullOrWhiteSpace($expectedHookName)) {
+            $expectedBlockProp = $config.PSObject.Properties[$expectedHookName]
+            if ($null -ne $expectedBlockProp) {
+                if ($null -eq $expectedBlockProp.Value -or $expectedBlockProp.Value -isnot [PSCustomObject]) {
+                    return 'Different'
+                }
+                $expectedEventProp = $expectedBlockProp.Value.PSObject.Properties[$expectedEvent]
+                if ($null -ne $expectedEventProp) {
+                    if (-not (Test-AntigravityEventArrayShape -EventName $expectedEvent -EventValue $expectedEventProp.Value)) {
+                        return 'Different'
+                    }
+                }
+            }
+        }
 
         foreach ($hookNameProp in $config.PSObject.Properties) {
             if ($null -eq $hookNameProp.Value -or $hookNameProp.Value -isnot [PSCustomObject]) { continue }
@@ -1358,6 +1474,10 @@ function Update-CustomizationHookFile {
 
             $targetEventItems = [Collections.Generic.List[object]]::new()
             if ($config[$hookName].Contains($event)) {
+                $shapeError = ''
+                if (-not (Test-AntigravityEventArrayShape -EventName $event -EventValue $config[$hookName][$event] -ErrorReason ([ref]$shapeError))) {
+                    throw "Refusing to update Antigravity hook file '$HooksPath': invalid entry in manifest-owned event '$hookName.$event' ($shapeError)."
+                }
                 foreach ($existingItem in @($config[$hookName][$event])) { $targetEventItems.Add($existingItem) }
             }
             if ($isGrouped) {

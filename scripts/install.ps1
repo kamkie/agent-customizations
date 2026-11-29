@@ -208,11 +208,15 @@ foreach ($targetName in $selectedTargets) {
                     } catch {
                         $originalError = $_
                         $recoveryErrors = [Collections.Generic.List[string]]::new()
-                        if ($movedExistingToBackup -and -not (Test-Path -LiteralPath $destination) -and (Test-Path -LiteralPath $backup)) {
-                            try {
-                                [IO.Directory]::Move($backup, $destination)
-                            } catch {
-                                $recoveryErrors.Add("Failed to restore '$destination' from '$backup': $($_.Exception.Message)")
+                        if ($movedExistingToBackup -and (Test-Path -LiteralPath $backup)) {
+                            if (-not (Test-Path -LiteralPath $destination)) {
+                                try {
+                                    [IO.Directory]::Move($backup, $destination)
+                                } catch {
+                                    $recoveryErrors.Add("Failed to restore '$destination' from '$backup': $($_.Exception.Message)")
+                                }
+                            } else {
+                                $recoveryErrors.Add("Rollback conflict: preserved existing path at '$destination'; previous $($item.Kind) remains intact at '$backup'")
                             }
                         }
                         if (Test-Path -LiteralPath $staging) {

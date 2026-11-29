@@ -456,6 +456,7 @@ try {
     $collisionBundleDir = Join-Path $collisionHome 'plugins/agent-customizations'
     $collisionBackup = Join-Path $collisionHome 'customization-backups/collision-test'
     $collisionFailed = $false
+    $collisionError = ''
     $script:moveCallCount = 0
     try {
         & {
@@ -472,8 +473,13 @@ try {
         }
     } catch {
         $collisionFailed = $true
+        $collisionError = $_.Exception.Message
     }
     Assert-True $collisionFailed 'Exact-path swap did not fail when destination already existed.'
+    $collisionBackupBundleDir = Join-Path $collisionBackup 'plugins/agent-customizations'
+    Assert-True ($collisionError -like "*Rollback conflict*" -and $collisionError -like "*$collisionBundleDir*" -and $collisionError -like "*$collisionBackupBundleDir*") "Collision error did not report both live and backup paths: $collisionError"
+    Assert-True (Test-Path -LiteralPath (Join-Path $collisionBackupBundleDir 'plugin.json') -PathType Leaf) 'Prior plugin bundle manifest was not preserved at reported backup path.'
+    Assert-True (Test-Path -LiteralPath (Join-Path $collisionBackupBundleDir 'rules/AGENTS.md') -PathType Leaf) 'Prior plugin bundle instructions were not preserved at reported backup path.'
     $nestedStaging = @(Get-ChildItem -LiteralPath $collisionBundleDir -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
     Assert-True ($nestedStaging.Count -eq 0) 'Exact-path swap nested staging inside an existing destination directory.'
     Assert-True ([IO.File]::ReadAllText((Join-Path $collisionBundleDir 'competing.txt')) -ceq 'concurrent bundle') 'Existing destination was modified when exact-path swap failed.'

@@ -24,6 +24,19 @@ function Get-CustomizationTargetNames {
     return @($Target.ToLowerInvariant())
 }
 
+function Get-HtmlAnchorHrefValues {
+    param([AllowEmptyString()][string]$Html = '')
+
+    if ([string]::IsNullOrEmpty($Html)) { return }
+    foreach ($tag in [regex]::Matches($Html, '<a\b([^>]*)>', [Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+        $attrs = $tag.Groups[1].Value
+        $hrefMatch = [regex]::Match($attrs, '(?:^|\s)href\s*=\s*(?:"([^"]*)"|''([^'']*)'')', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if (-not $hrefMatch.Success) { continue }
+        $rawHref = if ($hrefMatch.Groups[1].Success) { $hrefMatch.Groups[1].Value } else { $hrefMatch.Groups[2].Value }
+        [Net.WebUtility]::HtmlDecode($rawHref)
+    }
+}
+
 function Get-MissingMarkdownFileLink {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -33,9 +46,7 @@ function Get-MissingMarkdownFileLink {
     # Rendering keeps fenced and inline code examples out of the anchor list.
     $html = (ConvertFrom-Markdown -LiteralPath $Path).Html
     $baseDir = if ([string]::IsNullOrWhiteSpace($BaseDirectory)) { Split-Path -Parent $Path } else { $BaseDirectory }
-    foreach ($anchor in [regex]::Matches($html, '<a\b[^>]*\bhref=(?:"([^"]*)"|''([^'']*)'')', [Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
-        $rawHref = if ($anchor.Groups[1].Success) { $anchor.Groups[1].Value } else { $anchor.Groups[2].Value }
-        $link = [Net.WebUtility]::HtmlDecode($rawHref)
+    foreach ($link in Get-HtmlAnchorHrefValues -Html $html) {
         if ($link -match '^(?:[a-z][a-z0-9+.-]*:|[/\\]|#)') { continue }
 
         # Split before decoding so an encoded # remains part of the filename.
@@ -97,9 +108,7 @@ function Get-MissingMarkdownAnchorLink {
     $html = (ConvertFrom-Markdown -LiteralPath $Path).Html
     $baseDir = if ([string]::IsNullOrWhiteSpace($BaseDirectory)) { Split-Path -Parent $Path } else { $BaseDirectory }
     $cache = if ($SlugCache) { $SlugCache } else { [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase) }
-    foreach ($anchor in [regex]::Matches($html, '<a\b[^>]*\bhref=(?:"([^"]*)"|''([^'']*)'')', [Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
-        $rawHref = if ($anchor.Groups[1].Success) { $anchor.Groups[1].Value } else { $anchor.Groups[2].Value }
-        $link = [Net.WebUtility]::HtmlDecode($rawHref)
+    foreach ($link in Get-HtmlAnchorHrefValues -Html $html) {
         if ($link -match '^(?:[a-z][a-z0-9+.-]*:|[/\\])') { continue }
 
         $hashIndex = $link.IndexOf('#')
@@ -733,11 +742,15 @@ function Install-CustomizationPluginBundle {
     } catch {
         $originalError = $_
         $recoveryErrors = [Collections.Generic.List[string]]::new()
-        if ($bundleMovedToBackup -and -not (Test-Path -LiteralPath $bundleDestination) -and (Test-Path -LiteralPath $bundleBackup)) {
-            try {
-                [IO.Directory]::Move($bundleBackup, $bundleDestination)
-            } catch {
-                $recoveryErrors.Add("Failed to restore previous plugin bundle from '$bundleBackup' to '$bundleDestination': $($_.Exception.Message)")
+        if ($bundleMovedToBackup -and (Test-Path -LiteralPath $bundleBackup)) {
+            if (-not (Test-Path -LiteralPath $bundleDestination)) {
+                try {
+                    [IO.Directory]::Move($bundleBackup, $bundleDestination)
+                } catch {
+                    $recoveryErrors.Add("Failed to restore previous plugin bundle from '$bundleBackup' to '$bundleDestination': $($_.Exception.Message)")
+                }
+            } else {
+                $recoveryErrors.Add("Rollback conflict: preserved existing path at '$bundleDestination'; previous plugin bundle remains intact at '$bundleBackup'")
             }
         }
         if (Test-Path -LiteralPath $staging) {
@@ -771,7 +784,7 @@ function Test-FilesEqual {
 
     $sourceText = [IO.File]::ReadAllText($Source).Replace("`r`n", "`n")
     $targetText = [IO.File]::ReadAllText($Target).Replace("`r`n", "`n")
-    return $sourceText -ceq $targetText
+    return [String]::Equals($sourceText, $targetText, [StringComparison]::Ordinal)
 }
 
 function Get-CustomizationInstructionContent {
@@ -805,7 +818,7 @@ function Test-TextContentEqual {
 
     if (-not (Test-Path -LiteralPath $Target -PathType Leaf)) { return $false }
     $actual = [IO.File]::ReadAllText($Target).Replace("`r`n", "`n")
-    return $Expected.Replace("`r`n", "`n") -ceq $actual
+    return [String]::Equals($Expected.Replace("`r`n", "`n"), $actual, [StringComparison]::Ordinal)
 }
 
 function Get-CustomizationHookCommand {

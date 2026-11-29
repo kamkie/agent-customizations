@@ -140,7 +140,17 @@ try {
     Assert-True ($LASTEXITCODE -eq 1) 'Verifier accepted a single-quoted HTML link to agents/claude-references/claude-code.md.'
     $reported = ($output -join ' ') -replace '\x1b\[[0-9;]*m', '' -replace '\s*\|\s*', ' ' -replace '\s+', ' '
     Assert-True ($reported -like '*Disallowed link to target-specific skill reference: skills/orchestrate-work-campaigns/SKILL.md -> agents/claude-references/claude-code.md*') "Verifier did not report the single-quoted HTML disallowed skill reference link: $reported"
+    [IO.File]::WriteAllText($campaignSkillPath, $originalCampaignSkill + "`n<a href=`"agents/claude-references/claude-code.md`" data-href='README.md'>shadowed</a>`n")
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 1) 'Verifier let a later single-quoted data-href hide a disallowed double-quoted href.'
+    $reported = ($output -join ' ') -replace '\x1b\[[0-9;]*m', '' -replace '\s*\|\s*', ' ' -replace '\s+', ' '
+    Assert-True ($reported -like '*Disallowed link to target-specific skill reference: skills/orchestrate-work-campaigns/SKILL.md -> agents/claude-references/claude-code.md*') "Verifier missed href shadowed by data-href: $reported"
     [IO.File]::WriteAllText($campaignSkillPath, $originalCampaignSkill)
+
+    $dataHrefDoc = Join-Path $sandbox 'data-href-test.md'
+    [IO.File]::WriteAllText($dataHrefDoc, "<a href=`"missing-target.md`" data-href='present.md'>broken</a>`n")
+    $dataHrefMissing = @(Get-MissingMarkdownFileLink -Path $dataHrefDoc)
+    Assert-True ($dataHrefMissing.Count -eq 1 -and $dataHrefMissing[0].Target -eq 'missing-target.md') 'Get-MissingMarkdownFileLink allowed data-href to shadow href.'
 
     Write-Host "Markdown link and anchor tests: $assertions assertions passed"
 } finally {

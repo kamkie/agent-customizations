@@ -304,6 +304,18 @@ try {
     Assert-True ($LASTEXITCODE -eq 0) ('Verifier rejected target overlay ending with trailing spaces/tabs: ' + ($output -join ' '))
     [IO.File]::WriteAllText($codexOverlayPath, $originalCodexOverlay)
 
+    Write-Host 'Skill structure: rejecting soft-hyphen ordinal divergence in compiled shared text'
+    $commonPath = Join-Path $fixture 'scripts/AgentCustomization.Common.ps1'
+    $originalCommon = [IO.File]::ReadAllText($commonPath)
+    $mutatedCommon = $originalCommon.Replace('return ($parts -join "`n`n") + "`n"', 'return ([char]0x00AD + ($parts -join "`n`n") + "`n")')
+    Assert-True (-not [String]::Equals($originalCommon, $mutatedCommon, [StringComparison]::Ordinal)) 'Soft-hyphen test did not mutate AgentCustomization.Common.ps1.'
+    [IO.File]::WriteAllText($commonPath, $mutatedCommon)
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 1) 'Verifier accepted U+00AD divergence in compiled instruction text.'
+    $reported = ($output -join ' ') -replace '\x1b\[[0-9;]*m', '' -replace '\s*\|\s*', ' ' -replace '\s+', ' '
+    Assert-True ($reported -like '*do not match exact ordered composition of declared sources*') "Verifier did not report exact composition mismatch on U+00AD insertion: $reported"
+    [IO.File]::WriteAllText($commonPath, $originalCommon)
+
     Write-Host "Skill structure tests: $assertions assertions passed"
 } finally {
     if (Test-Path -LiteralPath $sandbox) {

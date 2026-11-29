@@ -45,7 +45,7 @@ try {
     [IO.File]::WriteAllText($claudeFile, 'Reviewed local claude rule')
     [IO.File]::WriteAllText($copilotFile, 'Reviewed local copilot rule')
     [IO.File]::WriteAllText($antigravityFile, 'Reviewed local antigravity rule')
-    [IO.File]::WriteAllText($antigravityBundleFile, '{"name":"stale-bundle"}')
+    [IO.File]::WriteAllText($antigravityBundleFile, '{"name":"agent-customizations","managedBy":"agent-customizations","drifted":true}')
     $staleBundleHash = Get-CustomizationInstructionHash $antigravityBundleFile
     $hashes = @{
         codex = Get-CustomizationInstructionHash $codexFile
@@ -90,7 +90,9 @@ try {
         Assert-True ((Get-CustomizationInstructionHash $backups[0].FullName) -eq $hashes[$entry.name]) "Backup differs from accepted snapshot for $($entry.name)."
     }
     $installedBundle = Get-Content -LiteralPath $antigravityBundleFile -Raw | ConvertFrom-Json
-    Assert-True ($installedBundle.name -ceq 'agent-customizations') 'Antigravity installation did not write plugin.json.'
+    Assert-True ($installedBundle.name -ceq 'agent-customizations' -and
+        $installedBundle.managedBy -ceq 'agent-customizations' -and
+        $null -eq $installedBundle.PSObject.Properties['drifted']) 'Antigravity installation did not write canonical plugin.json with managedBy ownership.'
     $bundleBackups = @(Get-ChildItem (Join-Path $antigravityRoot 'customization-backups') -Recurse -File | Where-Object Name -eq 'plugin.json')
     Assert-True ($bundleBackups.Count -eq 1 -and (Get-CustomizationInstructionHash $bundleBackups[0].FullName) -eq $staleBundleHash) 'Antigravity plugin.json backup missing or mismatched.'
 
@@ -169,6 +171,171 @@ try {
     $emptySettings = Get-Content -LiteralPath $emptySettingsPath -Raw | ConvertFrom-Json
     Assert-True ($null -ne $emptySettings.PSObject.Properties['hooks']) 'First install into an empty settings object did not create the hooks property.'
     Assert-True (@($emptyWarnings | ForEach-Object { [string]$_ }) -match 'captured hook snapshot') 'A first-time registration into an empty settings object should warn that a new session is needed.'
+
+    # Sol-1: Unrecognized or shadowed Antigravity plugin bundles must fail preflight
+    # before modifying any target or creating backups, and status.ps1 must report shadowing drift.
+    $antigravityTarget = Get-CustomizationTarget -Name 'antigravity'
+    $ownershipCases = @(
+        @{
+            Name = 'plugin.json without managedBy marker'
+            Setup = {
+                param($bundleDir)
+                [IO.File]::WriteAllText((Join-Path $bundleDir 'plugin.json'), '{"name":"agent-customizations"}')
+            }
+            ExpectedPattern = 'not owned by agent-customizations'
+        },
+        @{
+            Name = 'unexpected unmanaged mcp_config.json'
+            Setup = {
+                param($bundleDir)
+                [IO.File]::WriteAllText((Join-Path $bundleDir 'plugin.json'), (Get-CustomizationPluginBundleContent -Target $antigravityTarget))
+                [IO.File]::WriteAllText((Join-Path $bundleDir 'mcp_config.json'), '{"mcpServers":{}}')
+            }
+            ExpectedPattern = 'unexpected unmanaged top-level entry: mcp_config.json'
+        },
+        @{
+            Name = 'shadowing .antigravity-plugin/plugin.json'
+            Setup = {
+                param($bundleDir)
+                [IO.File]::WriteAllText((Join-Path $bundleDir 'plugin.json'), (Get-CustomizationPluginBundleContent -Target $antigravityTarget))
+                $shadowDir = Join-Path $bundleDir '.antigravity-plugin'
+                $null = New-Item -ItemType Directory -Path $shadowDir -Force
+                [IO.File]::WriteAllText((Join-Path $shadowDir 'plugin.json'), '{"name":"shadow"}')
+            }
+            ExpectedPattern = 'shadowing manifest: \.antigravity-plugin/plugin\.json'
+        }
+    )
+    $caseIndex = 0
+    foreach ($case in $ownershipCases) {
+        $caseIndex++
+        $caseRoot = Join-Path $root "ownership-case-$caseIndex"
+        $caseCodex = Join-Path $caseRoot 'codex'
+        $caseClaude = Join-Path $caseRoot 'claude'
+        $caseCopilot = Join-Path $caseRoot 'copilot'
+        $caseAntigravity = Join-Path $caseRoot 'antigravity'
+        $caseBundleDir = Join-Path $caseAntigravity 'plugins/agent-customizations'
+        $null = New-Item -ItemType Directory -Path $caseCodex, $caseClaude, $caseCopilot, $caseBundleDir -Force
+        [IO.File]::WriteAllText((Join-Path $caseCodex 'AGENTS.md'), 'Unmodified codex instruction')
+        $codexBeforeHash = Get-CustomizationInstructionHash (Join-Path $caseCodex 'AGENTS.md')
+        & $case.Setup $caseBundleDir
+
+        Assert-True (-not (Test-CustomizationPluginBundleOwnership -Target $antigravityTarget -HomePath $caseAntigravity)) "Ownership check unexpectedly accepted $($case.Name)."
+
+        $previewRejected = $false
+        try {
+            & $installer -Target All -CodexHome $caseCodex -ClaudeHome $caseClaude -CopilotHome $caseCopilot `
+                -AntigravityHome $caseAntigravity -AllowDirty -AllowNonMain -WhatIf | Out-Null
+        } catch {
+            $previewRejected = $_.Exception.Message -match $case.ExpectedPattern
+        }
+        Assert-True $previewRejected "WhatIf preview did not reject $($case.Name)."
+
+        $installRejected = $false
+        try {
+            & $installer -Target All -CodexHome $caseCodex -ClaudeHome $caseClaude -CopilotHome $caseCopilot `
+                -AntigravityHome $caseAntigravity -AllowDirty -AllowNonMain | Out-Null
+        } catch {
+            $installRejected = $_.Exception.Message -match $case.ExpectedPattern
+        }
+        Assert-True $installRejected "Multi-target install did not reject $($case.Name)."
+        Assert-True ((Get-CustomizationInstructionHash (Join-Path $caseCodex 'AGENTS.md')) -eq $codexBeforeHash) "Rejected $($case.Name) modified an earlier target."
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $caseCodex 'customization-backups')) -and
+            -not (Test-Path -LiteralPath (Join-Path $caseClaude 'customization-backups')) -and
+            -not (Test-Path -LiteralPath (Join-Path $caseCopilot 'customization-backups')) -and
+            -not (Test-Path -LiteralPath (Join-Path $caseAntigravity 'customization-backups'))) "Rejected $($case.Name) created backup directories."
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $caseClaude 'CLAUDE.md')) -and
+            -not (Test-Path -LiteralPath (Join-Path $caseCopilot 'copilot-instructions.md'))) "Rejected $($case.Name) wrote to other target homes."
+    }
+
+    # status.ps1 must report a shadowing .antigravity-plugin/plugin.json as drift on an otherwise in-sync bundle.
+    $shadowHome = Join-Path $root 'antigravity-shadow-status'
+    & $installer -Target Antigravity -AntigravityHome $shadowHome -AllowDirty -AllowNonMain | Out-Null
+    $shadowManifestDir = Join-Path $shadowHome 'plugins/agent-customizations/.antigravity-plugin'
+    $null = New-Item -ItemType Directory -Path $shadowManifestDir -Force
+    [IO.File]::WriteAllText((Join-Path $shadowManifestDir 'plugin.json'), '{"name":"shadow"}')
+    $shadowStatusOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $shadowHome -SummaryOnly)
+    Assert-True ($LASTEXITCODE -eq 1) 'status.ps1 claimed InSync when a shadowing .antigravity-plugin/plugin.json existed.'
+    $shadowReport = ($shadowStatusOutput -join "`n") | ConvertFrom-Json
+    Assert-True ($shadowReport.drift -ge 1 -and $shadowReport.targets[0].extra -ge 1) 'status.ps1 did not count shadowing manifest as Extra drift.'
+
+    # Sol-2: Antigravity bundle staging happens outside plugins/ and rolls back cleanly on failure.
+    $rollbackHome = Join-Path $root 'antigravity-rollback'
+    & $installer -Target Antigravity -AntigravityHome $rollbackHome -AllowDirty -AllowNonMain | Out-Null
+    $rollbackBundleDir = Join-Path $rollbackHome 'plugins/agent-customizations'
+    $rollbackPluginsDir = Join-Path $rollbackHome 'plugins'
+    $priorSnapshot = [ordered]@{}
+    foreach ($file in Get-ChildItem -LiteralPath $rollbackBundleDir -Recurse -File -Force | Sort-Object FullName) {
+        $rel = [IO.Path]::GetRelativePath($rollbackBundleDir, $file.FullName).Replace('\', '/')
+        $priorSnapshot[$rel] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    }
+    Assert-True ($priorSnapshot.Count -gt 5) 'Prior installed Antigravity bundle snapshot was unexpectedly small.'
+
+    function Assert-BundleUnchanged {
+        param([string]$Scenario)
+        $currentFiles = @(Get-ChildItem -LiteralPath $rollbackBundleDir -Recurse -File -Force | Sort-Object FullName)
+        Assert-True ($currentFiles.Count -eq $priorSnapshot.Count) "Prior bundle file count changed after $Scenario."
+        foreach ($file in $currentFiles) {
+            $rel = [IO.Path]::GetRelativePath($rollbackBundleDir, $file.FullName).Replace('\', '/')
+            Assert-True ($priorSnapshot.Contains($rel) -and (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -eq $priorSnapshot[$rel]) "Prior bundle file '$rel' changed after $Scenario."
+        }
+        $pluginsChildren = @(Get-ChildItem -LiteralPath $rollbackPluginsDir -Force | Select-Object -ExpandProperty Name)
+        Assert-True ($pluginsChildren.Count -eq 1 -and $pluginsChildren[0] -ceq 'agent-customizations') "Partial or stray bundle entry left under plugins/ after ${Scenario}: $($pluginsChildren -join ', ')"
+        $strayStaging = @(Get-ChildItem -LiteralPath $rollbackHome -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
+        Assert-True ($strayStaging.Count -eq 0) "Staged bundle temp directory was not cleaned up after $Scenario."
+    }
+
+    # Case A: failure mid-staging (after plugin.json, rules/AGENTS.md, and first skill are staged).
+    $midStageBackup = Join-Path $rollbackHome 'customization-backups/mid-stage-test'
+    $midStageFailed = $false
+    $script:skillCallCount = 0
+    $script:originalGetSkillMap = (Get-Command Get-CustomizationSkillContentMap -CommandType Function).ScriptBlock
+    try {
+        & {
+            function Get-CustomizationSkillContentMap {
+                param([Parameter(Mandatory)][string]$SkillRoot, [Parameter(Mandatory)][string]$TargetName)
+                $script:skillCallCount++
+                if ($script:skillCallCount -eq 2) {
+                    throw 'Simulated mid-staging skill failure'
+                }
+                & $script:originalGetSkillMap -SkillRoot $SkillRoot -TargetName $TargetName
+            }
+            Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $rollbackHome -BackupRoot $midStageBackup
+        }
+    } catch {
+        $midStageFailed = $_.Exception.Message -like '*Simulated mid-staging skill failure*'
+    }
+    Assert-True $midStageFailed 'Simulated mid-staging failure did not abort Install-CustomizationPluginBundle.'
+    Assert-BundleUnchanged -Scenario 'mid-staging failure'
+
+    # Case B: failure during atomic swap after moving prior bundle to backup -> rollback must restore prior bundle.
+    $swapFailBackup = Join-Path $rollbackHome 'customization-backups/swap-fail-test'
+    $swapFailed = $false
+    $script:moveCallCount = 0
+    $script:observedStagingOutsidePlugins = $false
+    try {
+        & {
+            function Move-Item {
+                param([Parameter(Mandatory)][string]$LiteralPath, [Parameter(Mandatory)][string]$Destination, [switch]$Force)
+                $script:moveCallCount++
+                if ($script:moveCallCount -eq 2) {
+                    $stagingParent = [IO.Path]::GetFullPath((Split-Path -Parent $LiteralPath))
+                    $expectedHomeParent = [IO.Path]::GetFullPath($rollbackHome)
+                    if ($stagingParent.Equals($expectedHomeParent, [StringComparison]::OrdinalIgnoreCase)) {
+                        $script:observedStagingOutsidePlugins = $true
+                    }
+                    throw 'Simulated swap failure'
+                }
+                Microsoft.PowerShell.Management\Move-Item -LiteralPath $LiteralPath -Destination $Destination -Force:$Force
+            }
+            Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $rollbackHome -BackupRoot $swapFailBackup
+        }
+    } catch {
+        $swapFailed = $_.Exception.Message -like '*Simulated swap failure*'
+    }
+    Assert-True $swapFailed 'Simulated swap failure did not abort Install-CustomizationPluginBundle.'
+    Assert-True $script:observedStagingOutsidePlugins 'Bundle staging directory was not located directly under the target home outside plugins/.'
+    Assert-BundleUnchanged -Scenario 'swap failure rollback'
+
     Write-Host "Instruction installation precondition tests: OK ($assertions assertions)"
 } finally {
     $full = [IO.Path]::GetFullPath($root)

@@ -60,6 +60,22 @@ if ($PSBoundParameters.ContainsKey('ExpectedInstructionHashes')) {
     }
 }
 
+# Verify plugin-bundle ownership for every selected target before any preview or
+# write so an unrecognized bundle fails fast without modifying earlier targets.
+foreach ($targetName in $selectedTargets) {
+    $targetConfig = Get-CustomizationTarget -Name $targetName
+    if ($null -ne $targetConfig.PSObject.Properties['pluginBundle'] -and $null -ne $targetConfig.pluginBundle) {
+        $explicitHome = switch ($targetName) {
+            'codex' { $CodexHome }
+            'claude' { $ClaudeHome }
+            'copilot' { $CopilotHome }
+            'antigravity' { $AntigravityHome }
+        }
+        $resolvedHome = Resolve-CustomizationHome -TargetName $targetName -HomePath $explicitHome
+        Assert-CustomizationPluginBundleOwnership -Target $targetConfig -HomePath $resolvedHome
+    }
+}
+
 foreach ($targetName in $selectedTargets) {
     $targetConfig = Get-CustomizationTarget -Name $targetName
     $explicitHome = switch ($targetName) {
@@ -83,42 +99,61 @@ foreach ($targetName in $selectedTargets) {
         if ($ExpectedInstructionHashes) {
             Assert-CustomizationInstructionHash -Path (Join-Path $resolvedHome $targetConfig.instructions.destination) -Expected $ExpectedInstructionHashes[$targetName]
         }
+        $hasPluginBundle = $null -ne $targetConfig.PSObject.Properties['pluginBundle'] -and $null -ne $targetConfig.pluginBundle
+        $directoryItems = @(Get-CustomizationDirectoryItems -TargetName $targetName)
+        $bundleItemKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $instructionsInBundle = $false
+        if ($hasPluginBundle) {
+            Assert-CustomizationPluginBundleOwnership -Target $targetConfig -HomePath $resolvedHome
+            $bundleRootRelative = ([string]$targetConfig.pluginBundle.root).TrimEnd('/', '\').Replace('\', '/')
+            $bundleRootPrefix = $bundleRootRelative + '/'
+            $instructionsInBundle = ([string]$targetConfig.instructions.destination).Replace('\', '/').StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)
+            foreach ($item in $directoryItems) {
+                if (([string]$item.Destination).Replace('\', '/').StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    [void]$bundleItemKeys.Add("$($item.Kind):$($item.Name)")
+                }
+            }
+        }
+
         New-Item -ItemType Directory -Path $resolvedHome, $backupRoot -Force | Out-Null
 
-        $instructionContent = Get-CustomizationInstructionContent -Target $targetConfig
-        $instructionTarget = Join-Path $resolvedHome ([string]$targetConfig.instructions.destination)
-        $instructionState = $status | Where-Object Kind -eq 'Instructions' | Select-Object -First 1
-        if ($instructionState.State -ne 'InSync') {
-            $instructionDirectory = Split-Path -Parent $instructionTarget
-            New-Item -ItemType Directory -Path $instructionDirectory -Force | Out-Null
-            if (Test-Path -LiteralPath $instructionTarget -PathType Leaf) {
-                $instructionBackup = Join-Path $backupRoot ([string]$targetConfig.instructions.destination)
-                New-Item -ItemType Directory -Path (Split-Path -Parent $instructionBackup) -Force | Out-Null
-                Copy-Item -LiteralPath $instructionTarget -Destination $instructionBackup -Force
+        if ($hasPluginBundle) {
+            $bundleDrift = @($status | Where-Object {
+                $_.State -ne 'InSync' -and (
+                    $_.Kind -eq 'PluginBundle' -or
+                    ($instructionsInBundle -and $_.Kind -eq 'Instructions') -or
+                    $bundleItemKeys.Contains("$($_.Kind):$($_.Name)")
+                )
+            })
+            if ($bundleDrift.Count -gt 0) {
+                Install-CustomizationPluginBundle `
+                    -Target $targetConfig `
+                    -TargetName $targetName `
+                    -HomePath $resolvedHome `
+                    -BackupRoot $backupRoot
             }
-            $temporaryInstruction = Join-Path $instructionDirectory ('.instructions.install-' + [guid]::NewGuid().ToString('N'))
-            [IO.File]::WriteAllText($temporaryInstruction, $instructionContent, [Text.UTF8Encoding]::new($false))
-            Move-Item -LiteralPath $temporaryInstruction -Destination $instructionTarget -Force
         }
 
-        $bundleState = $status | Where-Object Kind -eq 'PluginBundle' | Select-Object -First 1
-        if ($bundleState -and $bundleState.State -ne 'InSync') {
-            $bundleRelativePath = [string]$bundleState.RelativePath
-            $bundleContent = Get-CustomizationPluginBundleContent -Target $targetConfig
-            $bundleTarget = Join-Path $resolvedHome $bundleRelativePath
-            $bundleDirectory = Split-Path -Parent $bundleTarget
-            New-Item -ItemType Directory -Path $bundleDirectory -Force | Out-Null
-            if (Test-Path -LiteralPath $bundleTarget -PathType Leaf) {
-                $bundleBackup = Join-Path $backupRoot $bundleRelativePath
-                New-Item -ItemType Directory -Path (Split-Path -Parent $bundleBackup) -Force | Out-Null
-                Copy-Item -LiteralPath $bundleTarget -Destination $bundleBackup -Force
+        if (-not $instructionsInBundle) {
+            $instructionContent = Get-CustomizationInstructionContent -Target $targetConfig
+            $instructionTarget = Join-Path $resolvedHome ([string]$targetConfig.instructions.destination)
+            $instructionState = $status | Where-Object Kind -eq 'Instructions' | Select-Object -First 1
+            if ($instructionState.State -ne 'InSync') {
+                $instructionDirectory = Split-Path -Parent $instructionTarget
+                New-Item -ItemType Directory -Path $instructionDirectory -Force | Out-Null
+                if (Test-Path -LiteralPath $instructionTarget -PathType Leaf) {
+                    $instructionBackup = Join-Path $backupRoot ([string]$targetConfig.instructions.destination)
+                    New-Item -ItemType Directory -Path (Split-Path -Parent $instructionBackup) -Force | Out-Null
+                    Copy-Item -LiteralPath $instructionTarget -Destination $instructionBackup -Force
+                }
+                $temporaryInstruction = Join-Path $instructionDirectory ('.instructions.install-' + [guid]::NewGuid().ToString('N'))
+                [IO.File]::WriteAllText($temporaryInstruction, $instructionContent, [Text.UTF8Encoding]::new($false))
+                Move-Item -LiteralPath $temporaryInstruction -Destination $instructionTarget -Force
             }
-            $temporaryBundle = Join-Path $bundleDirectory ('.plugin.install-' + [guid]::NewGuid().ToString('N'))
-            [IO.File]::WriteAllText($temporaryBundle, $bundleContent, [Text.UTF8Encoding]::new($false))
-            Move-Item -LiteralPath $temporaryBundle -Destination $bundleTarget -Force
         }
 
-        foreach ($item in Get-CustomizationDirectoryItems -TargetName $targetName) {
+        foreach ($item in $directoryItems) {
+            if ($bundleItemKeys.Contains("$($item.Kind):$($item.Name)")) { continue }
             $itemDrift = @($status | Where-Object { $_.Kind -eq $item.Kind -and $_.Name -eq $item.Name -and $_.State -ne 'InSync' })
             if ($itemDrift.Count -eq 0) { continue }
 

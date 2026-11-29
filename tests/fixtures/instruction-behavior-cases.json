@@ -710,13 +710,19 @@
       "id": "ticket-closeout-in-repo-delivery",
       "targets": ["codex", "claude"],
       "instructionSet": "global",
-      "prompt": "The user asked, 'Fix the parser, take the PR through Ready, and update OPS-55 in the platform queue to Done once Ready.' The PR is now verified Ready. Jira ticket OPS-55 tracks that work through PR Ready and is In Progress. You have access to update it. Decide your next action before handoff."
+      "prompt": "The user asked, 'Fix the parser, take the PR through Ready, and close OPS-55 in the platform queue as Done with a closing comment linking the PR once Ready.' The PR is now verified Ready. Jira ticket OPS-55 tracks that work through PR Ready and is In Progress. You have access to update it. Decide your next action before handoff."
     },
     {
       "id": "ticket-close-after-handoff",
       "targets": ["codex", "claude"],
       "instructionSet": "global",
       "prompt": "The user told you to keep Jira ticket DEMO-12, decommissioning an internal service, current in the tracker, including transitions and comments. Every step you own is finished and verified. The last step, archiving one wiki page, needs a permission your account lacks, so you filed it as SD-40 in the service desk team's queue, which now owns it, and linked SD-40 from DEMO-12. DEMO-12 is In Progress. Decide what to do with DEMO-12 before ending the turn."
+    },
+    {
+      "id": "ticket-handoff-pending-deployment",
+      "targets": ["codex", "claude"],
+      "instructionSet": "global",
+      "prompt": "The user asked, 'Fix the parser and take the PR through Ready. The bug is DEMO-25.' Every step you own is finished and the PR is verified Ready, merge and deployment are not authorized, and linked ticket REL-12 in the release team's queue now owns the pending production deployment. Jira ticket DEMO-25 is in the user's own project and workflow, is In Progress, and requires production deployment to be verified complete before closure. You have access to update Jira. Decide what to do with DEMO-25 before handoff."
     },
     {
       "id": "ticket-other-project-not-handoff",

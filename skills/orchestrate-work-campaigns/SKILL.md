@@ -9,6 +9,8 @@ Act only as the campaign bootstrap or controller. Never implement, repair, or in
 
 Treat each repository as a delivery unit in a multi-repository campaign. In a single-repository campaign, use each independently reviewable outcome as the delivery unit. Apply the pilot, visible matrix, and denominator per unit.
 
+Use your active agent's skill-invocation syntax (see the target runtime section at the end if your agent uses something other than $skill-name).
+
 ## Run the Common Path
 
 Copy this checklist into the controller's progress updates and keep it current:

@@ -186,8 +186,9 @@ try {
         throw 'Antigravity installation did not write plugins/agent-customizations/plugin.json.'
     }
     $antigravityPluginJson = Get-Content -LiteralPath $antigravityPluginJsonPath -Raw | ConvertFrom-Json
-    if ([string]$antigravityPluginJson.name -cne 'agent-customizations') {
-        throw 'Antigravity plugin.json does not declare name agent-customizations.'
+    if ([string]$antigravityPluginJson.name -cne 'agent-customizations' -or
+        [string]$antigravityPluginJson.managedBy -cne 'agent-customizations') {
+        throw 'Antigravity plugin.json does not declare name=agent-customizations and managedBy=agent-customizations.'
     }
     $antigravityRulesPath = Join-Path $antigravitySandbox 'plugins\agent-customizations\rules\AGENTS.md'
     if ([IO.File]::ReadAllBytes($antigravityRulesPath).Length -gt 24000) {
@@ -224,9 +225,8 @@ try {
             }
             $sourceOverlay = Join-Path $item.Source "agents\$targetName.md"
             if (Test-Path -LiteralPath $sourceOverlay -PathType Leaf) {
-                $baseSkill = [IO.File]::ReadAllText((Join-Path $item.Source 'SKILL.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
-                $overlaySkill = [IO.File]::ReadAllText($sourceOverlay).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
-                $expectedSkillMd = $baseSkill + "`n`n" + $overlaySkill + "`n"
+                $expectedSkillMap = Get-CustomizationSkillContentMap -SkillRoot $item.Source -TargetName $targetName
+                $expectedSkillMd = [string]$expectedSkillMap['SKILL.md'].Content
                 $actualSkillMd = [IO.File]::ReadAllText($installedSkillMd).Replace("`r`n", "`n")
                 if ($actualSkillMd -cne $expectedSkillMd) {
                     throw "Skill '$($item.Name)' for $targetName did not compose its target overlay into SKILL.md."
@@ -461,7 +461,7 @@ try {
         throw 'Antigravity installation must not deploy Claude plugins.'
     }
 
-    Set-Content -LiteralPath $antigravityPluginJsonPath -Value '{"name":"drifted"}' -Encoding utf8
+    Set-Content -LiteralPath $antigravityPluginJsonPath -Value '{"name":"agent-customizations","managedBy":"agent-customizations","drifted":true}' -Encoding utf8
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'status.ps1') `
         -Target Antigravity `
         -AntigravityHome $antigravitySandbox `
@@ -473,8 +473,11 @@ try {
         -AllowDirty `
         -AllowNonMain
     if ($LASTEXITCODE -ne 0) { throw 'Antigravity plugin.json repair installation failed.' }
-    if (((Get-Content -LiteralPath $antigravityPluginJsonPath -Raw | ConvertFrom-Json).name) -cne 'agent-customizations') {
-        throw 'Antigravity repair did not restore plugin.json.'
+    $repairedAntigravityPlugin = Get-Content -LiteralPath $antigravityPluginJsonPath -Raw | ConvertFrom-Json
+    if ([string]$repairedAntigravityPlugin.name -cne 'agent-customizations' -or
+        [string]$repairedAntigravityPlugin.managedBy -cne 'agent-customizations' -or
+        $null -ne $repairedAntigravityPlugin.PSObject.Properties['drifted']) {
+        throw 'Antigravity repair did not restore canonical plugin.json.'
     }
 
     $antigravityManagedJobsDir = Join-Path $antigravitySandbox 'plugins\agent-customizations\skills\managed-jobs'

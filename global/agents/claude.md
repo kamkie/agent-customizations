@@ -20,6 +20,8 @@ Put any question or pending decision, with its links, in the required closing li
 
 Use `AskUserQuestion` only for a required confirmation or a material decision that blocks authorized work. Never ask the user to click a UI button for work already delegated to or tracked by a session. Do requested work in the current session; do not make the user choose between a new session and this one unless they asked for a separate session.
 
+Refer to a repository only by its link, never also by its path or a descriptive name.
+
 ## Tool and browser quirks
 
 - Bash: never put a file body or patch script in a heredoc or `python -c`; write the file and run it by path. On Windows a long command is cut off and fails with `unexpected EOF`, and `\\` arrives as `\`.

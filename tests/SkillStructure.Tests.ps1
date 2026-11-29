@@ -51,20 +51,6 @@ try {
             Expected = 'Compiled Codex AGENTS.md exceeds 32768 UTF-8 bytes'
         },
         @{
-            Name = 'combined Codex AGENTS budget exceeded'
-            Path = Join-Path $fixture 'AGENTS.md'
-            Mutate = {
-                param($text)
-                $shared = [IO.File]::ReadAllText((Join-Path $fixture 'global/shared.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
-                $overlay = [IO.File]::ReadAllText((Join-Path $fixture 'global/agents/codex.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
-                $compiledBytes = [Text.Encoding]::UTF8.GetByteCount($shared + "`n`n" + $overlay + "`n")
-                $repoBytes = [Text.Encoding]::UTF8.GetByteCount($text)
-                $padding = [Math]::Max(1, 32769 - $compiledBytes - $repoBytes)
-                $text + ('a' * $padding)
-            }
-            Expected = 'Combined Codex AGENTS.md budget (AGENTS.md + compiled global AGENTS.md) exceeds 32768 UTF-8 bytes'
-        },
-        @{
             Name = 'oversized Antigravity instructions'
             Path = Join-Path $fixture 'global/agents/antigravity.md'
             Mutate = {
@@ -87,6 +73,23 @@ try {
                 $manifest | ConvertTo-Json -Depth 20
             }
             Expected = "Target 'codex' instruction source does not exist: global/absent.md"
+        },
+        @{
+            Name = 'missing target overlay in instruction sources'
+            Path = $manifestPath
+            Mutate = {
+                param($text)
+                $manifest = $text | ConvertFrom-Json
+                $manifest.targets.codex.instructions.sources = @('global/shared.md')
+                $manifest | ConvertTo-Json -Depth 20
+            }
+            Expected = "Target 'codex' instructions must compose at least 'global/shared.md' and 'global/agents/codex.md'"
+        },
+        @{
+            Name = 'truncated final section in target instruction overlay'
+            Path = Join-Path $fixture 'global/agents/codex.md'
+            Mutate = { param($text) $text.TrimEnd() + "`n`n## Truncated heading`n" }
+            Expected = "Target 'codex' instruction overlay 'global/agents/codex.md' appears truncated: final '## ' section has no body text"
         },
         @{
             Name = 'empty instruction source'
@@ -218,6 +221,12 @@ try {
             Expected = "Reference over 100 lines needs '## Contents' as its first section: skills/dyslexia-friendly-formatter/agents/claude-references/long.md"
         },
         @{
+            Name = 'SKILL.md linking into target-specific agents references'
+            Path = Join-Path $fixture 'skills/orchestrate-work-campaigns/SKILL.md'
+            Mutate = { param($text) $text.TrimEnd() + "`n`nSee [bad](agents/claude-references/claude-code.md).`n" }
+            Expected = 'Disallowed link to target-specific skill reference: skills/orchestrate-work-campaigns/SKILL.md -> agents/claude-references/claude-code.md'
+        },
+        @{
             Name = 'publication hazard in scripts'
             Path = Join-Path $fixture 'scripts/hazard-fixture.ps1'
             Mutate = { param($text) '# ' + 'ghp' + '_' + ('a' * 24) + "`n" }
@@ -264,6 +273,22 @@ try {
     [IO.File]::WriteAllText($referencePath, "# Long`n`nIntro.`n`n## Contents`n`n- First`n`n## First`n" + (@(1..101 | ForEach-Object { "line $_" }) -join "`n"))
     $output = @(& pwsh -NoProfile -File $verifier 2>&1)
     Assert-True ($LASTEXITCODE -eq 0) ('Verifier rejected a long reference with contents: ' + ($output -join ' '))
+
+    Write-Host 'Skill structure: accepting separate Codex AGENTS.md files whose sum exceeds 32768 bytes when each is within 32768'
+    $repoAgentsPath = Join-Path $fixture 'AGENTS.md'
+    $originalRepoAgents = [IO.File]::ReadAllText($repoAgentsPath)
+    $sharedText = [IO.File]::ReadAllText((Join-Path $fixture 'global/shared.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+    $codexOverlayText = [IO.File]::ReadAllText((Join-Path $fixture 'global/agents/codex.md')).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+    $compiledCodexBytes = [Text.Encoding]::UTF8.GetByteCount($sharedText + "`n`n" + $codexOverlayText + "`n")
+    $repoAgentsBytes = [Text.Encoding]::UTF8.GetByteCount($originalRepoAgents)
+    $padBytes = [Math]::Max(1, 32769 - $compiledCodexBytes - $repoAgentsBytes)
+    Assert-True (($repoAgentsBytes + $padBytes + 1) -le 32768) 'Test fixture padding exceeded individual 32768-byte AGENTS.md limit.'
+    [IO.File]::WriteAllText($repoAgentsPath, $originalRepoAgents + "`n" + ('a' * $padBytes))
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 0) ('Verifier rejected separate Codex AGENTS.md files whose sum exceeds 32768 bytes: ' + ($output -join ' '))
+    $verifyJson = ($output -join "`n") | ConvertFrom-Json
+    Assert-True ([int]$verifyJson.combinedCodexInstructionBytes -gt 32768) 'Verifier did not report informational combinedCodexInstructionBytes > 32768.'
+    [IO.File]::WriteAllText($repoAgentsPath, $originalRepoAgents)
 
     Write-Host "Skill structure tests: $assertions assertions passed"
 } finally {

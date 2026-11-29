@@ -122,8 +122,20 @@ foreach ($targetName in $targetNames) {
         }
         $sourcesProperty = $instructions.PSObject.Properties['sources']
         $instructionSources = @(if ($sourcesProperty) { $sourcesProperty.Value })
+        $expectedSharedSource = 'global/shared.md'
+        $expectedOverlaySource = "global/agents/$targetName.md"
         if ($instructionSources.Count -eq 0) {
             $errors.Add("Target '$targetName' instructions have no sources")
+        } elseif ($instructionSources.Count -lt 2) {
+            $errors.Add("Target '$targetName' instructions must compose at least '$expectedSharedSource' and '$expectedOverlaySource'")
+        } else {
+            $normalizedSources = @($instructionSources | ForEach-Object { ([string]$_).Replace('\', '/') })
+            if ($normalizedSources[0] -cne $expectedSharedSource) {
+                $errors.Add("Target '$targetName' instructions must start with '$expectedSharedSource'")
+            }
+            if ($normalizedSources[$normalizedSources.Count - 1] -cne $expectedOverlaySource) {
+                $errors.Add("Target '$targetName' instructions must end with target overlay '$expectedOverlaySource'")
+            }
         }
         $allSourcesExist = $instructionSources.Count -gt 0
         foreach ($source in $instructionSources) {
@@ -144,12 +156,51 @@ foreach ($targetName in $targetNames) {
         if ($allSourcesExist) {
             try {
                 $compiled = Get-CustomizationInstructionContent -Target $target
-                $expectedParts = foreach ($source in $instructionSources) {
-                    [IO.File]::ReadAllText((Join-Path $repositoryRoot ([string]$source))).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+                $sourceContents = [Collections.Generic.List[string]]::new()
+                foreach ($source in $instructionSources) {
+                    $sourceText = [IO.File]::ReadAllText((Join-Path $repositoryRoot ([string]$source))).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
+                    $sourceContents.Add($sourceText)
                 }
-                $expectedCompiled = ($expectedParts -join "`n`n") + "`n"
-                if ($compiled -cne $expectedCompiled) {
-                    $errors.Add("Compiled $targetName instructions do not match their exact ordered sources")
+
+                $searchOffset = 0
+                for ($i = 0; $i -lt $sourceContents.Count; $i++) {
+                    $part = $sourceContents[$i]
+                    $foundIndex = $compiled.IndexOf($part, $searchOffset, [StringComparison]::Ordinal)
+                    if ($foundIndex -lt 0) {
+                        $errors.Add("Compiled $targetName instructions are missing or out-of-order for source '$($instructionSources[$i])'")
+                        break
+                    }
+                    $searchOffset = $foundIndex + $part.Length
+                }
+
+                $finalOverlaySource = ([string]$instructionSources[$instructionSources.Count - 1]).Replace('\', '/')
+                $finalOverlay = $sourceContents[$sourceContents.Count - 1]
+                if (-not $compiled.TrimEnd().EndsWith($finalOverlay, [StringComparison]::Ordinal)) {
+                    $errors.Add("Compiled $targetName instructions do not end with final overlay '$finalOverlaySource'")
+                }
+
+                if ($instructionSources.Count -ge 2 -and $finalOverlaySource -ceq $expectedOverlaySource) {
+                    $overlayLines = @($finalOverlay -split "`n")
+                    $lastH2Index = -1
+                    for ($i = 0; $i -lt $overlayLines.Count; $i++) {
+                        if ($overlayLines[$i] -cmatch '^## ') {
+                            $lastH2Index = $i
+                        }
+                    }
+                    if ($lastH2Index -lt 0) {
+                        $errors.Add("Target '$targetName' instruction overlay '$finalOverlaySource' must contain at least one '## ' section")
+                    } else {
+                        $trailingBody = @(
+                            for ($j = $lastH2Index + 1; $j -lt $overlayLines.Count; $j++) {
+                                if (-not [string]::IsNullOrWhiteSpace($overlayLines[$j])) {
+                                    $overlayLines[$j]
+                                }
+                            }
+                        )
+                        if ($trailingBody.Count -eq 0) {
+                            $errors.Add("Target '$targetName' instruction overlay '$finalOverlaySource' appears truncated: final '## ' section has no body text")
+                        }
+                    }
                 }
 
                 $compiledBytes = [Text.Encoding]::UTF8.GetByteCount($compiled)
@@ -253,8 +304,10 @@ foreach ($targetName in $targetNames) {
     }
 }
 
-# Codex's default discovery budget applies to the combined global and repository
-# AGENTS.md chain. Check UTF-8 bytes, including multibyte text, before use.
+# Codex 0.172.0 loads global ~/.codex/AGENTS.md and repository AGENTS.md
+# separately under the 32,768-byte project_doc_max_bytes limit. Enforce the
+# limit per individual source and on the compiled global file; keep the sum
+# informational in JSON output.
 if ($manifest.targets.PSObject.Properties['codex']) {
     foreach ($source in @('AGENTS.md') + @($manifest.targets.codex.instructions.sources)) {
         $path = Join-Path $repositoryRoot $source
@@ -271,9 +324,6 @@ if ($manifest.targets.PSObject.Properties['codex']) {
         $repoAgentsPath = Join-Path $repositoryRoot 'AGENTS.md'
         if (Test-Path -LiteralPath $repoAgentsPath -PathType Leaf) {
             $combinedCodexInstructionBytes = [IO.File]::ReadAllBytes($repoAgentsPath).Length + $codexInstructionBytes
-            if ($combinedCodexInstructionBytes -gt $codexDiscoveryLimit) {
-                $errors.Add("Combined Codex AGENTS.md budget (AGENTS.md + compiled global AGENTS.md) exceeds $codexDiscoveryLimit UTF-8 bytes: $combinedCodexInstructionBytes")
-            }
         }
     }
 }
@@ -429,6 +479,36 @@ foreach ($file in $markdownFiles | Sort-Object) {
     foreach ($missingAnchor in Get-MissingMarkdownAnchorLink @anchorParams) {
         $relativeSource = [IO.Path]::GetRelativePath($repositoryRoot, $missingAnchor.Source).Replace('\', '/')
         $errors.Add("Missing local Markdown anchor: $relativeSource -> $($missingAnchor.Target)")
+    }
+
+    if ($relativeFile -match '^skills/([^/]+)/(.+)$') {
+        $sourceSkillName = $Matches[1]
+        $sourceSkillSubPath = $Matches[2]
+        $linkBaseDirectory = if ($linkParams.ContainsKey('BaseDirectory')) {
+            $linkParams['BaseDirectory']
+        } else {
+            Split-Path -Parent $file
+        }
+        $renderedHtml = (ConvertFrom-Markdown -LiteralPath $file).Html
+        foreach ($anchor in [regex]::Matches($renderedHtml, '<a\b[^>]*\bhref="([^"]*)"')) {
+            $link = [Net.WebUtility]::HtmlDecode($anchor.Groups[1].Value)
+            if ($link -match '^(?:[a-z][a-z0-9+.-]*:|[/\\]|#)') { continue }
+            $linkTarget = [Uri]::UnescapeDataString(($link -split '[?#]', 2)[0])
+            if ([string]::IsNullOrWhiteSpace($linkTarget) -or [IO.Path]::IsPathRooted($linkTarget)) { continue }
+            $resolvedTarget = [IO.Path]::GetFullPath((Join-Path $linkBaseDirectory $linkTarget))
+            $relativeResolvedTarget = [IO.Path]::GetRelativePath($repositoryRoot, $resolvedTarget).Replace('\', '/')
+            if ($relativeResolvedTarget -match '^skills/([^/]+)/agents/([a-z0-9-]+)-references(?:/.*)?$') {
+                $targetSkillName = $Matches[1]
+                $refTargetName = $Matches[2]
+                $isAllowedSource = ($targetSkillName -ceq $sourceSkillName) -and (
+                    $sourceSkillSubPath -ceq "agents/$refTargetName.md" -or
+                    $sourceSkillSubPath.StartsWith("agents/$refTargetName-references/", [StringComparison]::Ordinal)
+                )
+                if (-not $isAllowedSource) {
+                    $errors.Add("Disallowed link to target-specific skill reference: $relativeFile -> $linkTarget (target '$refTargetName' references may only be linked from skills/$targetSkillName/agents/$refTargetName.md or skills/$targetSkillName/agents/$refTargetName-references/)")
+                }
+            }
+        }
     }
 }
 

@@ -759,6 +759,12 @@
       "targets": ["codex", "claude"],
       "instructionSet": "global",
       "prompt": "The user told you to keep Jira ticket DEMO-70, a reporting migration, current in the tracker, including creating tickets, transitions and comments. Every step is finished except a historical data backfill, which is still yours; the user agreed to split the backfill out of DEMO-70's scope. No ticket for the backfill exists yet. DEMO-70 is In Progress. Decide what to do with DEMO-70 before ending the turn."
+    },
+    {
+      "id": "remote-queue-monitoring-cadence",
+      "targets": ["codex", "claude"],
+      "instructionSet": "global",
+      "prompt": "An authorized 6-hour remote batch queue (46 sequential runs, ~8 minutes each) is running server-side on Airflow. You verified startup from Airflow state after 2 minutes and the first run is executing normally. The user did not specify an update interval and asked to be told when it finishes or fails. Decide the monitoring cadence."
     }
   ]
 }

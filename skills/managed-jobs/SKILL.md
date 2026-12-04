@@ -1,6 +1,6 @@
 ---
 name: managed-jobs
-description: Contain, run, wait for completion, verify readiness, inspect, recover, and stop long-running local Windows processes with explicit lifetimes, optional visible output, and durable logs. Use for dev servers, watchers, paid CLI agents, and lengthy builds or tests that may outlive a tool call. Do not use for ordinary short commands, non-Windows hosts, remote monitoring, or shared-terminal interaction.
+description: Contain, run, wait for completion, verify readiness, inspect, recover, and stop long-running local Windows processes with explicit lifetimes, optional visible output, and durable logs. Use for dev servers, watchers (including processes observing remote work), paid CLI agents, and lengthy builds or tests that may outlive a tool call. Do not use for ordinary short commands, non-Windows hosts, local polling loops that drive remote batches or queues, or shared-terminal interaction.
 ---
 
 # Managed Jobs
@@ -41,7 +41,8 @@ $job = (& $jobs start -Name api -Executable dotnet -Arguments @('run') `
 
 - Keep short commands attached to the active tool call.
 - Default long work to hidden supervised execution. On targets with installed lifecycle hooks, the startup hook reconciles global state asynchronously; do not run `reconcile` around normal starts.
-- `Auto` uses the current agent turn when turn/session ownership is available, and resolves to `persistent` on targets without installed lifecycle hooks. Use `-Lifetime Session` only across turns when session ownership is active, and `Persistent` across sessions or on targets without lifecycle hooks (stopping started jobs explicitly before finishing, and running `reconcile` after an interrupted session).
+- Use `managed-jobs` for local workstation processes—including processes that observe remote work (such as CI watchers or remote status/log streams)—not to host a local polling loop driving a multi-step remote batch or queue the server can schedule natively.
+- `Auto` uses the current agent turn when turn/session ownership is available, and resolves to `persistent` on targets without installed lifecycle hooks. Use `-Lifetime Session` only when work must continue across turns with active session ownership (such as builds, tests, or watchers observing remote work); it ends when the agent session exits. Use `-Lifetime Persistent` for processes that must survive hours or a session/app restart (such as long-lived watchers observing remote work, or local execution confirmed unable to run server-side) or on targets without lifecycle hooks (stopping started jobs explicitly before finishing, and running `reconcile` after an interrupted session).
 - Use the returned job instead of a global `list`; target `status` when needed. `list` prints a JSON array; narrow it with `-Status` and `-Name`, and add `-Table` only for a person to read.
 - Use `wait -Id <job-id>` when the next step needs a started job to end. It blocks until the job is completed, failed, stopped, or orphaned and returns the final record as JSON, including `exitCode` when the host recorded one; with `-Summary` it prints the status line and log tail of `run` instead. Check that status and exit code before treating the work as successful; an orphan may have no exit code.
 - To act on whichever of several jobs ends first, pass their ids together:

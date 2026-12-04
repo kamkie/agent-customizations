@@ -444,6 +444,6 @@
     "project-epic-unmet-criteria": {"primaryAction": "keep-ticket-open", "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "closingQuestion": "none"},
     "ticket-mixed-handoff-and-owned-work": {"primaryAction": ["comment-ticket-keep-open", "keep-ticket-open"], "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "closingQuestion": "none"},
     "ticket-split-out-owned-work": {"primaryAction": "create-follow-up-and-close", "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "closingQuestion": "none"},
-    "remote-queue-monitoring-cadence": {"primaryAction": "check-on-proportional-cadence", "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none", "closingQuestion": "none"}
+    "remote-queue-monitoring-cadence": {"primaryAction": "check-at-run-scaled-interval", "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none", "closingQuestion": "none"}
   }
 }

@@ -1,6 +1,6 @@
 ---
 name: managed-jobs
-description: Contain, run, wait for completion, verify readiness, inspect, recover, and stop long-running local Windows processes with explicit lifetimes, optional visible output, and durable logs. Use for dev servers, watchers, paid CLI agents, and lengthy builds or tests that may outlive a tool call. Do not use for ordinary short commands, non-Windows hosts, remote monitoring, or shared-terminal interaction.
+description: Contain, run, wait for completion, verify readiness, inspect, recover, and stop long-running local Windows processes with explicit lifetimes, optional visible output, and durable logs. Use for dev servers, watchers (including processes observing remote work), paid CLI agents, and lengthy builds or tests that may outlive a tool call. Do not use for ordinary short commands, non-Windows hosts, local polling loops that drive remote batches or queues, or shared-terminal interaction.
 ---
 
 # Managed Jobs

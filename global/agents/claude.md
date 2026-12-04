@@ -16,7 +16,7 @@ Keep a shell command you expect to finish within two minutes in the foreground. 
 
 To monitor pull-request CI, use any mechanism that surfaces both the first failure and the final pass. One that works: run `gh pr checks <number> --repo <owner>/<repo> --watch --fail-fast` (or the host CLI's equivalent) with the `managed-jobs` `run` action and `-Lifetime Session -TimeoutSeconds 540`, continue with `wait -Id <job-id> -Summary -TimeoutSeconds 540` while it reports `timedOut=True`, and judge the checks the repository requires from its exit code and log. Do not filter with `--required`: repository policy can require checks that branch protection does not mark. If it reports no checks, use the repository's CI configuration to decide whether a pipeline should run for the head: restart the watch once it registers, or continue when none applies. A failure exit ends the watch while other checks still run; diagnose it then.
 
-Do not use `Monitor` (capped at 30 minutes) to watch multi-hour remote queues or emit unchanged replies when it expires; use `CronCreate` on a cadence matched to the job's runtime and state explicitly that a session-only cron stops if Claude exits.
+Do not use `Monitor` (capped at 30 minutes) to watch multi-hour remote queues or narrate unchanged monitor expiries; use `CronCreate` on a cadence matched to the job's runtime (replying with only the minimal closing lines if a scheduled check wakes with no change) and state explicitly that a session-only cron stops if Claude exits.
 
 ## User interaction and UI tools
 

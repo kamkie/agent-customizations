@@ -543,6 +543,194 @@ function Move-CustomizationDirectoryExact {
     [IO.Directory]::Move($SourcePath, $DestinationPath)
 }
 
+function Test-IsDirectoryRenameLockError {
+    param(
+        [Parameter(Mandatory)]$ErrorRecord,
+        [Parameter(Mandatory)][string]$SourcePath,
+        [Parameter(Mandatory)][string]$DestinationPath
+    )
+
+    if (-not (Test-Path -LiteralPath $SourcePath -PathType Container)) { return $false }
+    if (Test-Path -LiteralPath $DestinationPath) { return $false }
+
+    $ex = $ErrorRecord.Exception
+    while ($null -ne $ex) {
+        if ($ex -is [UnauthorizedAccessException]) {
+            return $true
+        }
+        if ($ex -is [IO.IOException]) {
+            $hr = $ex.HResult
+            if ($hr -lt 0 -and (($hr -band 0x7FFF0000) -eq 0x00070000) -and (($hr -band 0xFFFF) -in @(5, 32, 33))) {
+                # Win32 ERROR_ACCESS_DENIED (5), ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33)
+                return $true
+            }
+        }
+        $ex = $ex.InnerException
+    }
+    return $false
+}
+
+function Assert-CustomizationNoReparsePoints {
+    param([Parameter(Mandatory)][string]$RootPath)
+
+    if (-not (Test-Path -LiteralPath $RootPath)) { return }
+    $rootItem = Get-Item -LiteralPath $RootPath -Force
+    if (($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "Refusing to traverse reparse point: $RootPath"
+    }
+    if (-not $rootItem.PSIsContainer) { return }
+
+    $queue = [Collections.Generic.Queue[string]]::new()
+    $queue.Enqueue($rootItem.FullName)
+    while ($queue.Count -gt 0) {
+        $current = $queue.Dequeue()
+        foreach ($child in @(Get-ChildItem -LiteralPath $current -Force)) {
+            if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw "Refusing to traverse reparse point: $($child.FullName)"
+            }
+            if ($child.PSIsContainer) {
+                $queue.Enqueue($child.FullName)
+            }
+        }
+    }
+}
+
+function Copy-CustomizationDirectoryExact {
+    param(
+        [Parameter(Mandatory)][string]$SourcePath,
+        [Parameter(Mandatory)][string]$DestinationPath
+    )
+
+    if (-not (Test-Path -LiteralPath $SourcePath -PathType Container)) {
+        throw "Source directory does not exist: $SourcePath"
+    }
+    if (Test-Path -LiteralPath $DestinationPath) {
+        throw "Destination path already exists: $DestinationPath"
+    }
+    Assert-CustomizationNoReparsePoints -RootPath $SourcePath
+
+    $null = New-Item -ItemType Directory -Path $DestinationPath -Force
+    $sourceFull = [IO.Path]::GetFullPath($SourcePath)
+    $queue = [Collections.Generic.Queue[string]]::new()
+    $queue.Enqueue($sourceFull)
+    while ($queue.Count -gt 0) {
+        $current = $queue.Dequeue()
+        foreach ($child in @(Get-ChildItem -LiteralPath $current -Force)) {
+            $rel = [IO.Path]::GetRelativePath($sourceFull, $child.FullName)
+            $target = Join-Path $DestinationPath $rel
+            if ($child.PSIsContainer) {
+                $null = New-Item -ItemType Directory -Path $target -Force
+                $queue.Enqueue($child.FullName)
+            } else {
+                $null = New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force
+                [IO.File]::Copy($child.FullName, $target, $false)
+            }
+        }
+    }
+}
+
+function Sync-CustomizationDirectoryFromStaging {
+    param(
+        [Parameter(Mandatory)][string]$SourcePath,
+        [Parameter(Mandatory)][string]$DestinationPath
+    )
+
+    if (-not (Test-Path -LiteralPath $SourcePath -PathType Container)) {
+        throw "Source directory does not exist: $SourcePath"
+    }
+    if (-not (Test-Path -LiteralPath $DestinationPath -PathType Container)) {
+        throw "Destination directory does not exist: $DestinationPath"
+    }
+    Assert-CustomizationNoReparsePoints -RootPath $SourcePath
+    Assert-CustomizationNoReparsePoints -RootPath $DestinationPath
+
+    $sourceFull = [IO.Path]::GetFullPath($SourcePath)
+    $destFull = [IO.Path]::GetFullPath($DestinationPath)
+
+    $sourceFiles = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $sourceDirs = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $queue = [Collections.Generic.Queue[string]]::new()
+    $queue.Enqueue($sourceFull)
+    while ($queue.Count -gt 0) {
+        $current = $queue.Dequeue()
+        foreach ($child in @(Get-ChildItem -LiteralPath $current -Force)) {
+            $rel = [IO.Path]::GetRelativePath($sourceFull, $child.FullName).Replace('\', '/')
+            if ($child.PSIsContainer) {
+                [void]$sourceDirs.Add($rel)
+                $queue.Enqueue($child.FullName)
+            } else {
+                $sourceFiles[$rel] = $child.FullName
+                $parentRel = (Split-Path -Parent $rel).Replace('\', '/')
+                while (-not [string]::IsNullOrWhiteSpace($parentRel) -and $parentRel -ne '.') {
+                    [void]$sourceDirs.Add($parentRel)
+                    $parentRel = (Split-Path -Parent $parentRel).Replace('\', '/')
+                }
+            }
+        }
+    }
+
+    # Ensure required directories exist (replacing any conflicting file at a directory path).
+    foreach ($dirRel in @($sourceDirs | Sort-Object Length, { $_ })) {
+        $targetDir = Join-Path $destFull $dirRel
+        if (Test-Path -LiteralPath $targetDir -PathType Leaf) {
+            Remove-Item -LiteralPath $targetDir -Force
+        }
+        if (-not (Test-Path -LiteralPath $targetDir -PathType Container)) {
+            $null = New-Item -ItemType Directory -Path $targetDir -Force
+        }
+    }
+
+    # Copy only missing or changed files so untouched files stay undisturbed.
+    foreach ($pair in $sourceFiles.GetEnumerator()) {
+        $targetFile = Join-Path $destFull $pair.Key
+        if (Test-Path -LiteralPath $targetFile -PathType Container) {
+            Remove-Item -LiteralPath $targetFile -Recurse -Force
+        }
+        if (-not (Test-Path -LiteralPath $targetFile -PathType Leaf) -or
+            -not (Test-FilesEqual -Source $pair.Value -Target $targetFile)) {
+            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $targetFile) -Force
+            [IO.File]::Copy($pair.Value, $targetFile, $true)
+        }
+    }
+
+    # Remove stale files and stale empty subdirectories without deleting $DestinationPath itself.
+    $destDirs = [Collections.Generic.List[string]]::new()
+    $queue.Clear()
+    $queue.Enqueue($destFull)
+    while ($queue.Count -gt 0) {
+        $current = $queue.Dequeue()
+        foreach ($child in @(Get-ChildItem -LiteralPath $current -Force)) {
+            $rel = [IO.Path]::GetRelativePath($destFull, $child.FullName).Replace('\', '/')
+            if ($child.PSIsContainer) {
+                $destDirs.Add($rel)
+                $queue.Enqueue($child.FullName)
+            } elseif (-not $sourceFiles.ContainsKey($rel)) {
+                Remove-Item -LiteralPath $child.FullName -Force
+            }
+        }
+    }
+    foreach ($dirRel in @($destDirs | Sort-Object Length -Descending)) {
+        if (-not $sourceDirs.Contains($dirRel)) {
+            $staleDir = Join-Path $destFull $dirRel
+            if (Test-Path -LiteralPath $staleDir -PathType Container) {
+                [IO.Directory]::Delete($staleDir, $false)
+            }
+        }
+    }
+
+    # Verify the mirrored destination matches the validated staged source.
+    $actualFiles = Get-RelativeFileMap -Root $destFull
+    if ($actualFiles.Count -ne $sourceFiles.Count) {
+        throw "In-place sync file count mismatch at '$DestinationPath' (expected $($sourceFiles.Count), found $($actualFiles.Count))."
+    }
+    foreach ($pair in $sourceFiles.GetEnumerator()) {
+        if (-not $actualFiles.ContainsKey($pair.Key) -or
+            -not (Test-FilesEqual -Source $pair.Value -Target $actualFiles[$pair.Key])) {
+            throw "In-place sync verification failed for '$($pair.Key)' at '$DestinationPath'."
+        }
+    }
+}
+
 function Get-CustomizationPluginBundleOwnershipIssues {
     param(
         [Parameter(Mandatory)]$Target,
@@ -776,6 +964,9 @@ function Install-CustomizationPluginBundle {
     $hooksInBundle = [bool]$subSpec.HooksInBundle
 
     $bundleMovedToBackup = $false
+    $bundleCopiedToBackup = $false
+    $inPlaceSyncStarted = $false
+    $syncedInPlace = $false
     try {
         New-Item -ItemType Directory -Path $staging -Force | Out-Null
 
@@ -921,10 +1112,25 @@ function Install-CustomizationPluginBundle {
         New-Item -ItemType Directory -Path (Split-Path -Parent $bundleDestination) -Force | Out-Null
         if (Test-Path -LiteralPath $bundleDestination -PathType Container) {
             New-Item -ItemType Directory -Path (Split-Path -Parent $bundleBackup) -Force | Out-Null
-            Move-CustomizationDirectoryExact -SourcePath $bundleDestination -DestinationPath $bundleBackup
-            $bundleMovedToBackup = $true
+            try {
+                Move-CustomizationDirectoryExact -SourcePath $bundleDestination -DestinationPath $bundleBackup
+                $bundleMovedToBackup = $true
+            } catch {
+                if (-not (Test-IsDirectoryRenameLockError -ErrorRecord $_ -SourcePath $bundleDestination -DestinationPath $bundleBackup)) {
+                    throw
+                }
+                # Windows denies renaming a directory watched by a running host (such as Antigravity).
+                # Back up by copy and mirror the validated staged bundle into place without renaming the root.
+                Copy-CustomizationDirectoryExact -SourcePath $bundleDestination -DestinationPath $bundleBackup
+                $bundleCopiedToBackup = $true
+                $inPlaceSyncStarted = $true
+                Sync-CustomizationDirectoryFromStaging -SourcePath $staging -DestinationPath $bundleDestination
+                $syncedInPlace = $true
+            }
         }
-        Move-CustomizationDirectoryExact -SourcePath $staging -DestinationPath $bundleDestination
+        if (-not $syncedInPlace) {
+            Move-CustomizationDirectoryExact -SourcePath $staging -DestinationPath $bundleDestination
+        }
     } catch {
         $originalError = $_
         $recoveryErrors = [Collections.Generic.List[string]]::new()
@@ -937,6 +1143,18 @@ function Install-CustomizationPluginBundle {
                 }
             } else {
                 $recoveryErrors.Add("Rollback conflict: preserved existing path at '$bundleDestination'; previous plugin bundle remains intact at '$bundleBackup'")
+            }
+        } elseif ($inPlaceSyncStarted -and $bundleCopiedToBackup -and (Test-Path -LiteralPath $bundleBackup -PathType Container)) {
+            try {
+                Sync-CustomizationDirectoryFromStaging -SourcePath $bundleBackup -DestinationPath $bundleDestination
+            } catch {
+                $recoveryErrors.Add("Failed to restore previous plugin bundle in place from '$bundleBackup' to '$bundleDestination': $($_.Exception.Message)")
+            }
+        } elseif ((-not $bundleMovedToBackup) -and (-not $bundleCopiedToBackup) -and (Test-Path -LiteralPath $bundleBackup)) {
+            try {
+                Remove-Item -LiteralPath $bundleBackup -Recurse -Force
+            } catch {
+                $recoveryErrors.Add("Failed to remove partial plugin bundle backup '$bundleBackup': $($_.Exception.Message)")
             }
         }
         if (Test-Path -LiteralPath $staging) {
@@ -951,6 +1169,14 @@ function Install-CustomizationPluginBundle {
             $errorMessage += ' Recovery errors: ' + ($recoveryErrors -join '; ')
         }
         throw $errorMessage
+    }
+
+    if ($syncedInPlace -and (Test-Path -LiteralPath $staging)) {
+        try {
+            Remove-Item -LiteralPath $staging -Recurse -Force
+        } catch {
+            Write-Warning "Failed to remove staged plugin bundle '$staging' after in-place sync: $($_.Exception.Message)"
+        }
     }
 }
 

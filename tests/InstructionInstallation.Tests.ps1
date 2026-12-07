@@ -709,6 +709,111 @@ try {
     }
     Assert-True ($caseVariantInstallErr -match 'session-ledger\.PreInvocation' -and $caseVariantInstallErr -match 'invalid entry') "install.ps1 must reject case-variant Command key consistently with status.ps1: $caseVariantInstallErr"
 
+    # Case G: Windows directory-rename lock on an existing Antigravity plugin bundle falls back
+    # to backup-by-copy + in-place mirroring (including stale file/dir pruning and rollback on failure).
+    $lockFallbackHome = Join-Path $root 'antigravity-rename-lock-fallback'
+    & $installer -Target Antigravity -AntigravityHome $lockFallbackHome -AllowDirty -AllowNonMain | Out-Null
+    $lockFallbackBundle = Join-Path $lockFallbackHome 'plugins/agent-customizations'
+    $lockFallbackSkillFile = Join-Path $lockFallbackBundle 'skills/cross-agent-review/SKILL.md'
+    $lockFallbackRuleFile = Join-Path $lockFallbackBundle 'rules/AGENTS.md'
+    $lockFallbackStaleDir = Join-Path $lockFallbackBundle 'skills/cross-agent-review/stale-dir'
+    $lockFallbackStaleFile = Join-Path $lockFallbackStaleDir 'obsolete.txt'
+    $expectedRuleHash = (Get-FileHash -LiteralPath $lockFallbackRuleFile -Algorithm SHA256).Hash
+    $expectedSkillHash = (Get-FileHash -LiteralPath $lockFallbackSkillFile -Algorithm SHA256).Hash
+
+    [IO.File]::WriteAllText($lockFallbackSkillFile, 'drifted skill content', [Text.UTF8Encoding]::new($false))
+    $null = New-Item -ItemType Directory -Path $lockFallbackStaleDir -Force
+    [IO.File]::WriteAllText($lockFallbackStaleFile, 'stale file', [Text.UTF8Encoding]::new($false))
+
+    # G1: UnauthorizedAccessException on root directory rename triggers backup-by-copy + in-place sync.
+    $g1Backup = Join-Path $lockFallbackHome 'customization-backups/g1-access-denied'
+    $script:g1MoveCalls = 0
+    & {
+        function Move-CustomizationDirectoryExact {
+            param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+            $script:g1MoveCalls++
+            throw [UnauthorizedAccessException]::new("Access to the path '$SourcePath' is denied.")
+        }
+        Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $lockFallbackHome -BackupRoot $g1Backup
+    }
+    Assert-True ($script:g1MoveCalls -eq 1) "Expected 1 directory move attempt before in-place fallback, saw $($script:g1MoveCalls)."
+    Assert-True ((Get-FileHash -LiteralPath $lockFallbackSkillFile -Algorithm SHA256).Hash -eq $expectedSkillHash) 'In-place fallback did not repair drifted skill file.'
+    Assert-True ((Get-FileHash -LiteralPath $lockFallbackRuleFile -Algorithm SHA256).Hash -eq $expectedRuleHash) 'In-place fallback altered untouched rule file.'
+    Assert-True (-not (Test-Path -LiteralPath $lockFallbackStaleFile) -and -not (Test-Path -LiteralPath $lockFallbackStaleDir)) 'In-place fallback did not prune stale skill file and empty directory.'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $g1Backup 'plugins/agent-customizations/skills/cross-agent-review/SKILL.md')) -ceq 'drifted skill content') 'Backup-by-copy did not preserve drifted prior skill file.'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $g1Backup 'plugins/agent-customizations/skills/cross-agent-review/stale-dir/obsolete.txt')) -ceq 'stale file') 'Backup-by-copy did not preserve stale prior file.'
+    $g1StrayStaging = @(Get-ChildItem -LiteralPath $lockFallbackHome -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
+    Assert-True ($g1StrayStaging.Count -eq 0) 'In-place fallback left behind a staging directory.'
+    $g1Drift = @(Get-CustomizationStatus -TargetName 'antigravity' -HomePath $lockFallbackHome | Where-Object State -ne 'InSync')
+    Assert-True ($g1Drift.Count -eq 0) "Antigravity status still reported drift after G1 in-place fallback: $($g1Drift.Count)"
+
+    # G2: Win32 ERROR_SHARING_VIOLATION (0x80070020) IOException also triggers the in-place fallback.
+    [IO.File]::WriteAllText($lockFallbackSkillFile, 'drifted for sharing violation', [Text.UTF8Encoding]::new($false))
+    $g2Backup = Join-Path $lockFallbackHome 'customization-backups/g2-sharing-violation'
+    & {
+        function Move-CustomizationDirectoryExact {
+            param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+            throw [IO.IOException]::new("The process cannot access the file '$SourcePath' because it is being used by another process.", [int]0x80070020)
+        }
+        Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $lockFallbackHome -BackupRoot $g2Backup
+    }
+    Assert-True ((Get-FileHash -LiteralPath $lockFallbackSkillFile -Algorithm SHA256).Hash -eq $expectedSkillHash) 'Sharing-violation fallback did not repair drifted skill file.'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $g2Backup 'plugins/agent-customizations/skills/cross-agent-review/SKILL.md')) -ceq 'drifted for sharing violation') 'Sharing-violation backup did not preserve prior skill file.'
+    $g2StrayStaging = @(Get-ChildItem -LiteralPath $lockFallbackHome -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
+    Assert-True ($g2StrayStaging.Count -eq 0) 'Sharing-violation fallback left behind a staging directory.'
+
+    # G3: Failure mid-way through in-place sync restores live bundle from backup and cleans up staging.
+    [IO.File]::WriteAllText($lockFallbackSkillFile, 'prior skill before failed sync', [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($lockFallbackRuleFile, 'prior rule before failed sync', [Text.UTF8Encoding]::new($false))
+    $g3Backup = Join-Path $lockFallbackHome 'customization-backups/g3-sync-failure'
+    $g3Error = ''
+    $script:g3SyncCalls = 0
+    try {
+        & {
+            function Move-CustomizationDirectoryExact {
+                param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+                throw [UnauthorizedAccessException]::new("Access to the path '$SourcePath' is denied.")
+            }
+            $realSync = (Get-Command Sync-CustomizationDirectoryFromStaging -CommandType Function).ScriptBlock
+            function Sync-CustomizationDirectoryFromStaging {
+                param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+                $script:g3SyncCalls++
+                if ($script:g3SyncCalls -eq 1) {
+                    [IO.File]::WriteAllText((Join-Path $DestinationPath 'rules/AGENTS.md'), 'partially overwritten rule', [Text.UTF8Encoding]::new($false))
+                    throw 'Simulated mid-sync failure'
+                }
+                & $realSync -SourcePath $SourcePath -DestinationPath $DestinationPath
+            }
+            Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $lockFallbackHome -BackupRoot $g3Backup
+        }
+    } catch {
+        $g3Error = $_.Exception.Message
+    }
+    Assert-True ($g3Error -like '*Simulated mid-sync failure*') "In-place mid-sync failure did not preserve original error: $g3Error"
+    Assert-True ($script:g3SyncCalls -eq 2) "Expected rollback to invoke Sync-CustomizationDirectoryFromStaging a second time, saw $($script:g3SyncCalls)."
+    Assert-True ([IO.File]::ReadAllText($lockFallbackRuleFile) -ceq 'prior rule before failed sync') 'In-place rollback did not restore partially overwritten rule file.'
+    Assert-True ([IO.File]::ReadAllText($lockFallbackSkillFile) -ceq 'prior skill before failed sync') 'In-place rollback did not preserve prior skill file.'
+    $g3StrayStaging = @(Get-ChildItem -LiteralPath $lockFallbackHome -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
+    Assert-True ($g3StrayStaging.Count -eq 0) 'In-place mid-sync rollback left behind a staging directory.'
+
+    # G4: Non-lock IOException (e.g. cross-volume ERROR_NOT_SAME_DEVICE 0x80070011) must NOT trigger fallback.
+    $g4Backup = Join-Path $lockFallbackHome 'customization-backups/g4-cross-volume'
+    $g4Error = ''
+    try {
+        & {
+            function Move-CustomizationDirectoryExact {
+                param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+                throw [IO.IOException]::new('The system cannot move the file to a different disk drive.', [int]0x80070011)
+            }
+            Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $lockFallbackHome -BackupRoot $g4Backup
+        }
+    } catch {
+        $g4Error = $_.Exception.Message
+    }
+    Assert-True ($g4Error -like '*different disk drive*') "Cross-volume move error did not abort Install-CustomizationPluginBundle: $g4Error"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $g4Backup 'plugins/agent-customizations'))) 'Cross-volume move error must not fall back to backup-by-copy.'
+    Assert-True ([IO.File]::ReadAllText($lockFallbackSkillFile) -ceq 'prior skill before failed sync') 'Cross-volume move error must leave live bundle untouched.'
+
     Write-Host "Instruction installation precondition tests: OK ($assertions assertions)"
 } finally {
     $full = [IO.Path]::GetFullPath($root)

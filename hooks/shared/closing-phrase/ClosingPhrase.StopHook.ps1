@@ -105,7 +105,10 @@ function Test-AffirmativeArchiveClaim {
         $sentenceSuffix = if ($nextBreak.Success) { $afterMatch.Substring(0, $nextBreak.Index) } else { $afterMatch }
 
         if ([regex]::IsMatch($sentencePrefix, '\b(?:if|when|once|until|unless)\b', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
-            [regex]::IsMatch($sentenceSuffix, '\b(?:if|when|once|until|unless)\b', 'IgnoreCase', [timespan]::FromSeconds(1))) {
+            [regex]::IsMatch($sentenceSuffix, '\b(?:if|when|once|until|unless)\b', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
+            [regex]::IsMatch($sentencePrefix, '^\s*(?:assuming|supposing|provided\s+that)\b', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
+            [regex]::IsMatch($sentencePrefix, '^\s*without\s+[^,]{1,80},', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
+            [regex]::IsMatch($sentencePrefix, '^\s*with\s+[^,]{1,80}\b(?:dropped|removed|skipped|parked|deferred|cancell?ed|omitted|excluded|out\s+of\s+scope)\b[^,]{0,20},', 'IgnoreCase', [timespan]::FromSeconds(1))) {
             continue
         }
         # Ignore negated statements preceding the archive phrase in the same sentence.
@@ -137,7 +140,7 @@ try {
         $found = $match.Value -replace '\s+', ' '
         [ordered]@{
             decision = 'block'
-            reason = "Your ending contains '$found', which $($patterns[$pattern]). Rewrite the ending. If the text only quotes someone else's words, end the turn again unchanged."
+            reason = "Your ending contains '$found', which $($patterns[$pattern]). The user already saw your previous message; reply briefly with only the corrected ending instead of repeating the full message. If the text only quotes someone else's words, confirm briefly without repeating it."
         } | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii
         exit 0
     }
@@ -231,7 +234,7 @@ try {
         if ($prevIdx -ge 0 -and (Test-AffirmativeArchiveClaim -Line $lines[$prevIdx])) {
             [ordered]@{
                 decision = 'block'
-                reason = "Your ending lists open work under **Not done:** ('$notDoneSummary') while also claiming the session is finished and can be archived. Reconcile the contradiction: finish the remaining work and set **Not done:** to 'nothing', or remove the archive claim until the work is done."
+                reason = "Your ending lists open work under **Not done:** ('$notDoneSummary') while also claiming the session is finished and can be archived. Reconcile the contradiction: finish the remaining work and set **Not done:** to 'nothing', or clarify that the session is not ready to archive yet. The user already saw your previous message; reply briefly with only the correction and updated closing lines instead of repeating the full message."
             } | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii
             exit 0
         }
@@ -250,7 +253,7 @@ try {
         if ($nextValue -match '^(?i)no further action required\.?$') {
             [ordered]@{
                 decision = 'block'
-                reason = "Your ending lists open work under **Not done:** ('$notDoneSummary') while **Next:** says 'no further action required'. Either finish the open work now or name what is needed or waited on in **Next:**."
+                reason = "Your ending lists open work under **Not done:** ('$notDoneSummary') while **Next:** says 'no further action required'. Either finish the open work now or name what is needed or waited on in **Next:**. The user already saw your previous message; reply briefly with only the corrected closing lines instead of repeating the full message."
             } | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii
             exit 0
         }

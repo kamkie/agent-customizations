@@ -48,6 +48,7 @@ foreach ($case in $blocked) {
     Assert-True ($result.decision -eq 'block') "This ending should be blocked: $($case[0])"
     Assert-True ($result.reason.Contains($case[1])) "The reason should quote the matched text '$($case[1])': $($result.reason)"
     Assert-True ($result.reason.Contains($case[2])) "The reason should say what to do ('$($case[2])'): $($result.reason)"
+    Assert-True ($result.reason.Contains('instead of repeating the full message')) "The reason should tell the agent not to repeat the full message: $($result.reason)"
     Assert-True (@($result.PSObject.Properties.Name).Count -eq 2) 'A block carries only decision and reason.'
 }
 
@@ -145,6 +146,30 @@ This session is finished and can be archived.
 **Next:** Waiting on: PR #12 CI
 "@
 
+$archiveContradictionWithMerged = @"
+With PR #12 merged, this session is finished and can be archived.
+
+**Done:** Merged PR #12.
+**Not done:** Verify production deployment
+**Next:** Waiting on: production deployment
+"@
+
+$archiveContradictionWithoutMidSentence = @"
+Merged without waiting for CI, so this session is finished and can be archived.
+
+**Done:** Merged PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@
+
+$archiveContradictionProvidedVerb = @"
+I provided the report, so this session is finished and can be archived.
+
+**Done:** Shared report.
+**Not done:** Follow-up cleanup
+**Next:** Need from you: confirm cleanup
+"@
+
 $footerBlocked = @(
     @($archiveContradiction, 'PR #12 CI checks', 'Reconcile the contradiction'),
     @($archiveContradictionLong, 'PR #12 CI checks', 'Reconcile the contradiction'),
@@ -153,7 +178,10 @@ $footerBlocked = @(
     @($nextContradiction, 'PR #12 CI checks', 'no further action required'),
     @($nextContradictionPunct, 'Verify release notes', 'no further action required'),
     @($multilineNextContradiction, 'PR #12 CI', 'no further action required'),
-    @($multilineArchiveContradiction, 'PR #12 CI', 'Reconcile the contradiction')
+    @($multilineArchiveContradiction, 'PR #12 CI', 'Reconcile the contradiction'),
+    @($archiveContradictionWithMerged, 'Verify production deployment', 'Reconcile the contradiction'),
+    @($archiveContradictionWithoutMidSentence, 'PR #12 CI', 'Reconcile the contradiction'),
+    @($archiveContradictionProvidedVerb, 'Follow-up cleanup', 'Reconcile the contradiction')
 )
 foreach ($case in $footerBlocked) {
     $raw = Invoke-Hook (New-StopPayload $case[0])
@@ -162,6 +190,7 @@ foreach ($case in $footerBlocked) {
     Assert-True ($result.decision -eq 'block') "Footer contradiction should be blocked: $($case[0])"
     Assert-True ($result.reason.Contains($case[1])) "Footer contradiction reason should mention '$($case[1])': $($result.reason)"
     Assert-True ($result.reason.Contains($case[2])) "Footer contradiction reason should mention '$($case[2])': $($result.reason)"
+    Assert-True ($result.reason.Contains('instead of repeating the full message')) "Footer contradiction reason should tell the agent not to repeat the full message: $($result.reason)"
     Assert-True (@($result.PSObject.Properties.Name).Count -eq 2) 'A footer contradiction block carries only decision and reason.'
 }
 
@@ -281,6 +310,41 @@ I can't say the session is finished and can be archived yet.
 **Done:** Pushed PR #12.
 **Not done:** PR #12 CI
 **Next:** Waiting on: PR #12 CI
+"@,
+    @"
+I recommend dropping that check from this session. With it dropped, this session is finished and can be archived.
+
+**Done:** Answered from today's checks.
+**Not done:** Remaining scheduled run checks
+**Next:** Need from you: whether to drop the remaining checks or keep this session open.
+"@,
+    @"
+With those follow-ups parked for later, the session is finished and can be archived.
+
+**Done:** Delivered the PR.
+**Not done:** Follow-up checks
+**Next:** Need from you: confirm parking follow-up checks.
+"@,
+    @"
+Without that check, this session is finished and can be archived.
+
+**Done:** Verified merge.
+**Not done:** Scheduled run check
+**Next:** Need from you: whether to drop the scheduled run check.
+"@,
+    @"
+Assuming you drop that check, this session is finished and can be archived.
+
+**Done:** Verified merge.
+**Not done:** Scheduled run check
+**Next:** Need from you: whether to drop the scheduled run check.
+"@,
+    @"
+Provided that you drop it, the session is finished and can be archived.
+
+**Done:** Verified merge.
+**Not done:** Scheduled run check
+**Next:** Need from you: whether to drop the scheduled run check.
 "@
 )
 foreach ($ending in $footerAllowed) {

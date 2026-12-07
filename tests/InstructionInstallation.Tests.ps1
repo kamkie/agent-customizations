@@ -834,6 +834,45 @@ try {
     Assert-True ((Get-FileHash -LiteralPath $lockFallbackSkillFile -Algorithm SHA256).Hash -eq $expectedSkillHash) 'In-place fallback did not overwrite ReadOnly drifted skill file.'
     Assert-True ((Get-FileHash -LiteralPath $lockFallbackRuleFile -Algorithm SHA256).Hash -eq $expectedRuleHash) 'In-place fallback did not overwrite ReadOnly drifted rule file.'
 
+    # G6: Pre-existing backup directory must NOT be deleted by rollback when Move fails before backup copy starts.
+    $g6Backup = Join-Path $lockFallbackHome 'customization-backups/g6-preexisting-backup'
+    $g6ExistingBackupBundle = Join-Path $g6Backup 'plugins/agent-customizations'
+    $null = New-Item -ItemType Directory -Path $g6ExistingBackupBundle -Force
+    $g6SentinelFile = Join-Path $g6ExistingBackupBundle 'keep-me.txt'
+    [IO.File]::WriteAllText($g6SentinelFile, 'prior backup must survive', [Text.UTF8Encoding]::new($false))
+    $g6Failed = $false
+    try {
+        Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $lockFallbackHome -BackupRoot $g6Backup
+    } catch {
+        $g6Failed = $true
+    }
+    Assert-True $g6Failed 'Install-CustomizationPluginBundle must fail when BackupRoot already contains a bundle backup.'
+    Assert-True (Test-Path -LiteralPath $g6SentinelFile -PathType Leaf) 'Rollback deleted a pre-existing backup directory that this call did not create.'
+    Assert-True ([IO.File]::ReadAllText($g6SentinelFile) -ceq 'prior backup must survive') 'Pre-existing backup content was modified.'
+
+    # G7: If backup-by-copy fallback fails (e.g. ACL denial on backup parent), preserve both rename and copy errors and clean up partial backup.
+    $g7Backup = Join-Path $lockFallbackHome 'customization-backups/g7-copy-failure'
+    $g7Error = ''
+    try {
+        & {
+            function Move-CustomizationDirectoryExact {
+                param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+                throw [UnauthorizedAccessException]::new("Access to the path '$SourcePath' is denied.")
+            }
+            function Copy-CustomizationDirectoryExact {
+                param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+                $null = New-Item -ItemType Directory -Path $DestinationPath -Force
+                [IO.File]::WriteAllText((Join-Path $DestinationPath 'partial.txt'), 'partial')
+                throw [UnauthorizedAccessException]::new('Simulated backup ACL denial')
+            }
+            Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $lockFallbackHome -BackupRoot $g7Backup
+        }
+    } catch {
+        $g7Error = $_.Exception.Message
+    }
+    Assert-True ($g7Error -like '*is denied*' -and $g7Error -like '*Simulated backup ACL denial*') "Fallback copy failure must report both the original rename error and the copy error: $g7Error"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $g7Backup 'plugins/agent-customizations'))) 'Partial backup created by failed fallback copy was not cleaned up.'
+
     Write-Host "Instruction installation precondition tests: OK ($assertions assertions)"
 } finally {
     $full = [IO.Path]::GetFullPath($root)

@@ -556,6 +556,8 @@ function Test-IsDirectoryRenameLockError {
     $ex = $ErrorRecord.Exception
     while ($null -ne $ex) {
         if ($ex -is [UnauthorizedAccessException]) {
+            # Windows reports directory-handle locks during MoveFileEx as UnauthorizedAccessException (E_ACCESSDENIED),
+            # indistinguishable from ACL denials until the backup-by-copy fallback attempts to write.
             return $true
         }
         if ($ex -is [IO.IOException]) {
@@ -1023,6 +1025,7 @@ function Install-CustomizationPluginBundle {
     $hooksInBundle = [bool]$subSpec.HooksInBundle
 
     $bundleMovedToBackup = $false
+    $backupCopyStarted = $false
     $bundleCopiedToBackup = $false
     $inPlaceSyncStarted = $false
     $syncedInPlace = $false
@@ -1175,12 +1178,18 @@ function Install-CustomizationPluginBundle {
                 Move-CustomizationDirectoryExact -SourcePath $bundleDestination -DestinationPath $bundleBackup
                 $bundleMovedToBackup = $true
             } catch {
-                if (-not (Test-IsDirectoryRenameLockError -ErrorRecord $_ -SourcePath $bundleDestination -DestinationPath $bundleBackup)) {
+                $renameError = $_
+                if (-not (Test-IsDirectoryRenameLockError -ErrorRecord $renameError -SourcePath $bundleDestination -DestinationPath $bundleBackup)) {
                     throw
                 }
                 # Windows denies renaming a directory watched by a running host (such as Antigravity).
                 # Back up by copy and mirror the validated staged bundle into place without renaming the root.
-                Copy-CustomizationDirectoryExact -SourcePath $bundleDestination -DestinationPath $bundleBackup
+                $backupCopyStarted = $true
+                try {
+                    Copy-CustomizationDirectoryExact -SourcePath $bundleDestination -DestinationPath $bundleBackup
+                } catch {
+                    throw "Directory rename failed ($($renameError.Exception.Message)), and backup-by-copy fallback also failed: $($_.Exception.Message)"
+                }
                 $bundleCopiedToBackup = $true
                 $inPlaceSyncStarted = $true
                 Sync-CustomizationDirectoryFromStaging -SourcePath $staging -DestinationPath $bundleDestination
@@ -1209,7 +1218,7 @@ function Install-CustomizationPluginBundle {
             } catch {
                 $recoveryErrors.Add("Failed to restore previous plugin bundle in place from '$bundleBackup' to '$bundleDestination': $($_.Exception.Message)")
             }
-        } elseif ((-not $bundleMovedToBackup) -and (-not $bundleCopiedToBackup) -and (Test-Path -LiteralPath $bundleBackup)) {
+        } elseif ($backupCopyStarted -and (-not $bundleCopiedToBackup) -and (Test-Path -LiteralPath $bundleBackup)) {
             try {
                 Remove-Item -LiteralPath $bundleBackup -Recurse -Force
             } catch {

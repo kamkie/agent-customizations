@@ -145,6 +145,78 @@ This session is finished and can be archived.
 **Next:** Waiting on: PR #12 CI
 "@
 
+$archiveContradictionWithMerged = @"
+With PR #12 merged, this session is finished and can be archived.
+
+**Done:** Merged PR #12.
+**Not done:** Verify production deployment
+**Next:** Waiting on: production deployment
+"@
+
+$archiveContradictionWithoutMidSentence = @"
+Merged without waiting for CI, so this session is finished and can be archived.
+
+**Done:** Merged PR #12.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@
+
+$archiveContradictionProvidedVerb = @"
+I provided the report, so this session is finished and can be archived.
+
+**Done:** Shared report.
+**Not done:** Follow-up cleanup
+**Next:** Need from you: confirm cleanup
+"@
+
+$archiveContradictionWithDeadCodeRemoved = @"
+With the dead code removed, this session is finished and can be archived.
+
+**Done:** Removed dead code.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@
+
+$archiveContradictionWithFlakySkipped = @"
+With the flaky test skipped, this session is finished and can be archived.
+
+**Done:** Skipped flaky test.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@
+
+$archiveContradictionWithNothingExcluded = @"
+With nothing excluded, this session is finished and can be archived.
+
+**Done:** Checked scope.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@
+
+$archiveContradictionWithoutFurtherChanges = @"
+Without further changes needed, this session is finished and can be archived.
+
+**Done:** Reviewed diff.
+**Not done:** Verify production deployment
+**Next:** Waiting on: production deployment
+"@
+
+$archiveContradictionWithoutBlockersLeft = @"
+Without any blockers left, this session is finished and can be archived.
+
+**Done:** Cleared blockers.
+**Not done:** PR #12 CI
+**Next:** Waiting on: PR #12 CI
+"@
+
+$archiveContradictionProvidedFragment = @"
+Provided the report, so this session is finished and can be archived.
+
+**Done:** Shared report.
+**Not done:** Follow-up cleanup
+**Next:** Need from you: confirm cleanup
+"@
+
 $footerBlocked = @(
     @($archiveContradiction, 'PR #12 CI checks', 'Reconcile the contradiction'),
     @($archiveContradictionLong, 'PR #12 CI checks', 'Reconcile the contradiction'),
@@ -153,7 +225,16 @@ $footerBlocked = @(
     @($nextContradiction, 'PR #12 CI checks', 'no further action required'),
     @($nextContradictionPunct, 'Verify release notes', 'no further action required'),
     @($multilineNextContradiction, 'PR #12 CI', 'no further action required'),
-    @($multilineArchiveContradiction, 'PR #12 CI', 'Reconcile the contradiction')
+    @($multilineArchiveContradiction, 'PR #12 CI', 'Reconcile the contradiction'),
+    @($archiveContradictionWithMerged, 'Verify production deployment', 'Reconcile the contradiction'),
+    @($archiveContradictionWithoutMidSentence, 'PR #12 CI', 'Reconcile the contradiction'),
+    @($archiveContradictionProvidedVerb, 'Follow-up cleanup', 'Reconcile the contradiction'),
+    @($archiveContradictionWithDeadCodeRemoved, 'PR #12 CI', 'Reconcile the contradiction'),
+    @($archiveContradictionWithFlakySkipped, 'PR #12 CI', 'Reconcile the contradiction'),
+    @($archiveContradictionWithNothingExcluded, 'PR #12 CI', 'Reconcile the contradiction'),
+    @($archiveContradictionWithoutFurtherChanges, 'Verify production deployment', 'Reconcile the contradiction'),
+    @($archiveContradictionWithoutBlockersLeft, 'PR #12 CI', 'Reconcile the contradiction'),
+    @($archiveContradictionProvidedFragment, 'Follow-up cleanup', 'Reconcile the contradiction')
 )
 foreach ($case in $footerBlocked) {
     $raw = Invoke-Hook (New-StopPayload $case[0])
@@ -281,6 +362,62 @@ I can't say the session is finished and can be archived yet.
 **Done:** Pushed PR #12.
 **Not done:** PR #12 CI
 **Next:** Waiting on: PR #12 CI
+"@,
+    @"
+I recommend dropping that check from this session. With it dropped, this session is finished and can be archived.
+
+**Done:** Answered from today's checks.
+**Not done:** Remaining scheduled run checks
+**Next:** Need from you: whether to drop the remaining checks or keep this session open.
+"@,
+    @"
+With those follow-ups parked for later, the session is finished and can be archived.
+
+**Done:** Delivered the PR.
+**Not done:** Follow-up checks
+**Next:** Need from you: confirm parking follow-up checks.
+"@,
+    @"
+Without that check, this session is finished and can be archived.
+
+**Done:** Verified merge.
+**Not done:** Scheduled run check
+**Next:** Need from you: whether to drop the scheduled run check.
+"@,
+    @"
+Assuming you drop that check, this session is finished and can be archived.
+
+**Done:** Verified merge.
+**Not done:** Scheduled run check
+**Next:** Need from you: whether to drop the scheduled run check.
+"@,
+    @"
+Provided that you drop it, the session is finished and can be archived.
+
+**Done:** Verified merge.
+**Not done:** Scheduled run check
+**Next:** Need from you: whether to drop the scheduled run check.
+"@,
+    @"
+Provided you drop that check, this session is finished and can be archived.
+
+**Done:** Verified merge.
+**Not done:** Scheduled run check
+**Next:** Need from you: whether to drop the scheduled run check.
+"@,
+    @"
+- Assuming you drop that check, this session is finished and can be archived.
+
+**Done:** Verified merge.
+**Not done:** Scheduled run check
+**Next:** Need from you: whether to drop the scheduled run check.
+"@,
+    @"
+**With it dropped**, this session is finished and can be archived.
+
+**Done:** Verified merge.
+**Not done:** Scheduled run check
+**Next:** Need from you: whether to drop the scheduled run check.
 "@
 )
 foreach ($ending in $footerAllowed) {

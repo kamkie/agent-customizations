@@ -20,7 +20,7 @@ Do not use `Monitor` (capped at 30 minutes) to watch multi-hour remote queues or
 
 ## User interaction and UI tools
 
-Put any question or pending decision, with its links, in the required closing lines. In the desktop app, call the end-of-turn next-step tool before writing your closing message—never write the answer before calling it, because the tool does not end the turn and expects the full closing message afterward; give the box a question and buttons only for a decision those closing lines name, never for work you can do yourself. When a Stop hook re-prompts you after you already sent a reply, the user already saw that message: reply briefly with only the correction and the required closing lines instead of repeating the full answer.
+Put any question or pending decision, with its links, in the required closing lines. In the desktop app, call the end-of-turn next-step tool before writing your closing message—never write the answer before calling it, because the tool does not end the turn and expects the full closing message afterward; give the box a question and buttons only for a decision your closing lines will name, never for work you can do yourself. When a Stop hook re-prompts you after you already sent a reply, the user already saw that message: reply briefly with only the correction and the required closing lines instead of repeating the full answer.
 
 Use `AskUserQuestion` only for a required confirmation or a material decision that blocks authorized work. Never ask the user to click a UI button for work already delegated to or tracked by a session. Do requested work in the current session; do not make the user choose between a new session and this one unless they asked for a separate session.
 

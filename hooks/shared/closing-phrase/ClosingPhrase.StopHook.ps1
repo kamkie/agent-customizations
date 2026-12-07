@@ -106,9 +106,9 @@ function Test-AffirmativeArchiveClaim {
 
         if ([regex]::IsMatch($sentencePrefix, '\b(?:if|when|once|until|unless)\b', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
             [regex]::IsMatch($sentenceSuffix, '\b(?:if|when|once|until|unless)\b', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
-            [regex]::IsMatch($sentencePrefix, '^\s*(?:assuming|supposing|provided\s+that)\b', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
-            [regex]::IsMatch($sentencePrefix, '^\s*without\s+[^,]{1,80},', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
-            [regex]::IsMatch($sentencePrefix, '^\s*with\s+[^,]{1,80}\b(?:dropped|removed|skipped|parked|deferred|cancell?ed|omitted|excluded|out\s+of\s+scope)\b[^,]{0,20},', 'IgnoreCase', [timespan]::FromSeconds(1))) {
+            [regex]::IsMatch($sentencePrefix, '^[\s\-*(_]*(?:assuming|supposing|provided\s+(?:that|you|we|they))\b', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
+            [regex]::IsMatch($sentencePrefix, '^[\s\-*(_]*without\s+(?:it|that|this|those|them)\b[^,]{0,40},', 'IgnoreCase', [timespan]::FromSeconds(1)) -or
+            [regex]::IsMatch($sentencePrefix, '^[\s\-*(_]*with\s+(?:it|that|this|those|them)\b[^,]{0,40}\b(?:dropped|skipped|parked|deferred|cancell?ed|omitted|excluded|out\s+of\s+scope)\b[^,]{0,20},', 'IgnoreCase', [timespan]::FromSeconds(1))) {
             continue
         }
         # Ignore negated statements preceding the archive phrase in the same sentence.

@@ -720,7 +720,8 @@ function Sync-CustomizationDirectoryFromStaging {
         if (Test-Path -LiteralPath $targetFile -PathType Container) {
             Remove-Item -LiteralPath $targetFile -Recurse -Force
         }
-        $caseMismatch = $destActualRelByKey.ContainsKey($rel) -and ($destActualRelByKey[$rel] -cne $rel)
+        $caseMismatch = $destActualRelByKey.ContainsKey($rel) -and
+            ([IO.Path]::GetFileName($destActualRelByKey[$rel]) -cne [IO.Path]::GetFileName($rel))
         $needsWrite = $caseMismatch -or
             (-not (Test-Path -LiteralPath $targetFile -PathType Leaf)) -or
             (-not (Test-FilesEqual -Source $srcFile -Target $targetFile))
@@ -784,7 +785,7 @@ function Sync-CustomizationDirectoryFromStaging {
             throw "In-place sync verification failed: missing '$($pair.Key)' at '$DestinationPath'."
         }
         $actualRel = [IO.Path]::GetRelativePath($destFull, $actualFiles[$pair.Key]).Replace('\', '/')
-        if ($actualRel -cne $pair.Key -or -not (Test-FilesEqual -Source $pair.Value -Target $actualFiles[$pair.Key])) {
+        if ([IO.Path]::GetFileName($actualRel) -cne [IO.Path]::GetFileName($pair.Key) -or -not (Test-FilesEqual -Source $pair.Value -Target $actualFiles[$pair.Key])) {
             throw "In-place sync verification failed for '$($pair.Key)' at '$DestinationPath'."
         }
     }

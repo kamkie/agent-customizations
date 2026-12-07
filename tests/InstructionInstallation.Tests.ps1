@@ -873,6 +873,25 @@ try {
     Assert-True ($g7Error -like '*is denied*' -and $g7Error -like '*Simulated backup ACL denial*') "Fallback copy failure must report both the original rename error and the copy error: $g7Error"
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $g7Backup 'plugins/agent-customizations'))) 'Partial backup created by failed fallback copy was not cleaned up.'
 
+    # G8: A subfolder whose only difference is letter casing (e.g. skills/cross-agent-review/References) must not fail the in-place fallback.
+    $g8RefsLower = Join-Path $lockFallbackBundle 'skills/cross-agent-review/references'
+    $g8RefsTemp = Join-Path $lockFallbackBundle 'skills/cross-agent-review/references.tmpcase'
+    $g8RefsUpper = Join-Path $lockFallbackBundle 'skills/cross-agent-review/References'
+    [IO.Directory]::Move($g8RefsLower, $g8RefsTemp)
+    [IO.Directory]::Move($g8RefsTemp, $g8RefsUpper)
+    [IO.File]::WriteAllText($lockFallbackSkillFile, 'drifted skill with upper-case subfolder', [Text.UTF8Encoding]::new($false))
+    $g8Backup = Join-Path $lockFallbackHome 'customization-backups/g8-folder-casing'
+    & {
+        function Move-CustomizationDirectoryExact {
+            param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+            throw [UnauthorizedAccessException]::new("Access to the path '$SourcePath' is denied.")
+        }
+        Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $lockFallbackHome -BackupRoot $g8Backup
+    }
+    Assert-True ((Get-FileHash -LiteralPath $lockFallbackSkillFile -Algorithm SHA256).Hash -eq $expectedSkillHash) 'In-place fallback failed to repair skill when a subfolder differed only in letter casing.'
+    $g8Drift = @(Get-CustomizationStatus -TargetName 'antigravity' -HomePath $lockFallbackHome | Where-Object State -ne 'InSync')
+    Assert-True ($g8Drift.Count -eq 0) "Antigravity status reported drift after G8 folder-casing fallback: $($g8Drift.Count)"
+
     Write-Host "Instruction installation precondition tests: OK ($assertions assertions)"
 } finally {
     $full = [IO.Path]::GetFullPath($root)

@@ -814,6 +814,26 @@ try {
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $g4Backup 'plugins/agent-customizations'))) 'Cross-volume move error must not fall back to backup-by-copy.'
     Assert-True ([IO.File]::ReadAllText($lockFallbackSkillFile) -ceq 'prior skill before failed sync') 'Cross-volume move error must leave live bundle untouched.'
 
+    # G5: In-place fallback repairs filename-only casing differences (skill.md -> SKILL.md) and ReadOnly live files.
+    $g5WrongCaseSkill = Join-Path $lockFallbackBundle 'skills/cross-agent-review/skill.md'
+    $g5TempCaseSkill = Join-Path $lockFallbackBundle 'skills/cross-agent-review/skill.md.tmpcase'
+    [IO.File]::Move($lockFallbackSkillFile, $g5TempCaseSkill)
+    [IO.File]::Move($g5TempCaseSkill, $g5WrongCaseSkill)
+    [IO.File]::SetAttributes($g5WrongCaseSkill, ([IO.File]::GetAttributes($g5WrongCaseSkill) -bor [IO.FileAttributes]::ReadOnly))
+    [IO.File]::SetAttributes($lockFallbackRuleFile, ([IO.File]::GetAttributes($lockFallbackRuleFile) -bor [IO.FileAttributes]::ReadOnly))
+    $g5Backup = Join-Path $lockFallbackHome 'customization-backups/g5-case-and-readonly'
+    & {
+        function Move-CustomizationDirectoryExact {
+            param([Parameter(Mandatory)][string]$SourcePath, [Parameter(Mandatory)][string]$DestinationPath)
+            throw [UnauthorizedAccessException]::new("Access to the path '$SourcePath' is denied.")
+        }
+        Install-CustomizationPluginBundle -Target $antigravityTarget -TargetName 'antigravity' -HomePath $lockFallbackHome -BackupRoot $g5Backup
+    }
+    $g5SkillEntry = Get-ChildItem -LiteralPath (Join-Path $lockFallbackBundle 'skills/cross-agent-review') -File -Force | Where-Object { $_.Name -ieq 'SKILL.md' } | Select-Object -First 1
+    Assert-True ($null -ne $g5SkillEntry -and $g5SkillEntry.Name -ceq 'SKILL.md') "In-place fallback did not restore exact filename casing 'SKILL.md' (found '$($g5SkillEntry.Name)')."
+    Assert-True ((Get-FileHash -LiteralPath $lockFallbackSkillFile -Algorithm SHA256).Hash -eq $expectedSkillHash) 'In-place fallback did not overwrite ReadOnly drifted skill file.'
+    Assert-True ((Get-FileHash -LiteralPath $lockFallbackRuleFile -Algorithm SHA256).Hash -eq $expectedRuleHash) 'In-place fallback did not overwrite ReadOnly drifted rule file.'
+
     Write-Host "Instruction installation precondition tests: OK ($assertions assertions)"
 } finally {
     $full = [IO.Path]::GetFullPath($root)

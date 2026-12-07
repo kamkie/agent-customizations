@@ -680,16 +680,66 @@ function Sync-CustomizationDirectoryFromStaging {
         }
     }
 
-    # Copy only missing or changed files so untouched files stay undisturbed.
-    foreach ($pair in $sourceFiles.GetEnumerator()) {
-        $targetFile = Join-Path $destFull $pair.Key
+    # Copy leaf files (hooks/ scripts, skills, rules) first and root metadata/registrations
+    # (hooks.json, plugin.json) last so a running host never sees a new manifest pointing to
+    # scripts that have not been written yet. Preserve exact staged filename casing and clear
+    # ReadOnly on owned live files before overwriting or replacing them.
+    $destActualRelByKey = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $queue.Clear()
+    $queue.Enqueue($destFull)
+    while ($queue.Count -gt 0) {
+        $current = $queue.Dequeue()
+        foreach ($child in @(Get-ChildItem -LiteralPath $current -Force)) {
+            $rel = [IO.Path]::GetRelativePath($destFull, $child.FullName).Replace('\', '/')
+            if ($child.PSIsContainer) {
+                $queue.Enqueue($child.FullName)
+            } else {
+                $destActualRelByKey[$rel] = $rel
+            }
+        }
+    }
+
+    $orderedSourceKeys = @(
+        $sourceFiles.Keys | Sort-Object -Property @(
+            {
+                if ($_.Contains('/')) { 0 }
+                elseif ($_ -ieq 'hooks.json') { 2 }
+                elseif ($_ -ieq 'plugin.json') { 3 }
+                else { 1 }
+            },
+            { -($_.Split('/').Count) },
+            { $_ }
+        )
+    )
+
+    foreach ($rel in $orderedSourceKeys) {
+        $srcFile = $sourceFiles[$rel]
+        $targetFile = Join-Path $destFull $rel
         if (Test-Path -LiteralPath $targetFile -PathType Container) {
             Remove-Item -LiteralPath $targetFile -Recurse -Force
         }
-        if (-not (Test-Path -LiteralPath $targetFile -PathType Leaf) -or
-            -not (Test-FilesEqual -Source $pair.Value -Target $targetFile)) {
+        $caseMismatch = $destActualRelByKey.ContainsKey($rel) -and ($destActualRelByKey[$rel] -cne $rel)
+        $needsWrite = $caseMismatch -or
+            (-not (Test-Path -LiteralPath $targetFile -PathType Leaf)) -or
+            (-not (Test-FilesEqual -Source $srcFile -Target $targetFile))
+        if ($needsWrite) {
+            if ($caseMismatch) {
+                $existingCasePath = Join-Path $destFull $destActualRelByKey[$rel]
+                if (Test-Path -LiteralPath $existingCasePath -PathType Leaf) {
+                    $existingAttrs = [IO.File]::GetAttributes($existingCasePath)
+                    if (($existingAttrs -band [IO.FileAttributes]::ReadOnly) -ne 0) {
+                        [IO.File]::SetAttributes($existingCasePath, ($existingAttrs -band (-bnot [IO.FileAttributes]::ReadOnly)))
+                    }
+                    [IO.File]::Delete($existingCasePath)
+                }
+            } elseif (Test-Path -LiteralPath $targetFile -PathType Leaf) {
+                $existingAttrs = [IO.File]::GetAttributes($targetFile)
+                if (($existingAttrs -band [IO.FileAttributes]::ReadOnly) -ne 0) {
+                    [IO.File]::SetAttributes($targetFile, ($existingAttrs -band (-bnot [IO.FileAttributes]::ReadOnly)))
+                }
+            }
             $null = New-Item -ItemType Directory -Path (Split-Path -Parent $targetFile) -Force
-            [IO.File]::Copy($pair.Value, $targetFile, $true)
+            [IO.File]::Copy($srcFile, $targetFile, $true)
         }
     }
 
@@ -705,6 +755,10 @@ function Sync-CustomizationDirectoryFromStaging {
                 $destDirs.Add($rel)
                 $queue.Enqueue($child.FullName)
             } elseif (-not $sourceFiles.ContainsKey($rel)) {
+                $staleAttrs = [IO.File]::GetAttributes($child.FullName)
+                if (($staleAttrs -band [IO.FileAttributes]::ReadOnly) -ne 0) {
+                    [IO.File]::SetAttributes($child.FullName, ($staleAttrs -band (-bnot [IO.FileAttributes]::ReadOnly)))
+                }
                 Remove-Item -LiteralPath $child.FullName -Force
             }
         }
@@ -718,14 +772,17 @@ function Sync-CustomizationDirectoryFromStaging {
         }
     }
 
-    # Verify the mirrored destination matches the validated staged source.
+    # Verify the mirrored destination matches the validated staged source (content and exact filename casing).
     $actualFiles = Get-RelativeFileMap -Root $destFull
     if ($actualFiles.Count -ne $sourceFiles.Count) {
         throw "In-place sync file count mismatch at '$DestinationPath' (expected $($sourceFiles.Count), found $($actualFiles.Count))."
     }
     foreach ($pair in $sourceFiles.GetEnumerator()) {
-        if (-not $actualFiles.ContainsKey($pair.Key) -or
-            -not (Test-FilesEqual -Source $pair.Value -Target $actualFiles[$pair.Key])) {
+        if (-not $actualFiles.ContainsKey($pair.Key)) {
+            throw "In-place sync verification failed: missing '$($pair.Key)' at '$DestinationPath'."
+        }
+        $actualRel = [IO.Path]::GetRelativePath($destFull, $actualFiles[$pair.Key]).Replace('\', '/')
+        if ($actualRel -cne $pair.Key -or -not (Test-FilesEqual -Source $pair.Value -Target $actualFiles[$pair.Key])) {
             throw "In-place sync verification failed for '$($pair.Key)' at '$DestinationPath'."
         }
     }
@@ -945,7 +1002,9 @@ function Install-CustomizationPluginBundle {
     $bundleBackup = Join-Path $BackupRoot $bundleRootRelative
 
     # Stage the complete bundle directly under $HomePath (never inside plugins/
-    # where Antigravity discovers plugins) so no partial bundle is ever visible.
+    # where Antigravity discovers plugins) so the primary directory swap is atomic;
+    # the Windows locked-directory fallback mirrors validated staged files in place
+    # (leaf files before root manifests/hooks) and is non-atomic.
     New-Item -ItemType Directory -Path $HomePath -Force | Out-Null
     $staging = Join-Path $HomePath ('.plugin-bundle.install-' + [guid]::NewGuid().ToString('N'))
 

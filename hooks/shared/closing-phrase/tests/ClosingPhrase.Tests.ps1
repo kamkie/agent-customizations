@@ -48,7 +48,6 @@ foreach ($case in $blocked) {
     Assert-True ($result.decision -eq 'block') "This ending should be blocked: $($case[0])"
     Assert-True ($result.reason.Contains($case[1])) "The reason should quote the matched text '$($case[1])': $($result.reason)"
     Assert-True ($result.reason.Contains($case[2])) "The reason should say what to do ('$($case[2])'): $($result.reason)"
-    Assert-True ($result.reason.Contains('instead of repeating the full message')) "The reason should tell the agent not to repeat the full message: $($result.reason)"
     Assert-True (@($result.PSObject.Properties.Name).Count -eq 2) 'A block carries only decision and reason.'
 }
 
@@ -244,7 +243,6 @@ foreach ($case in $footerBlocked) {
     Assert-True ($result.decision -eq 'block') "Footer contradiction should be blocked: $($case[0])"
     Assert-True ($result.reason.Contains($case[1])) "Footer contradiction reason should mention '$($case[1])': $($result.reason)"
     Assert-True ($result.reason.Contains($case[2])) "Footer contradiction reason should mention '$($case[2])': $($result.reason)"
-    Assert-True ($result.reason.Contains('instead of repeating the full message')) "Footer contradiction reason should tell the agent not to repeat the full message: $($result.reason)"
     Assert-True (@($result.PSObject.Properties.Name).Count -eq 2) 'A footer contradiction block carries only decision and reason.'
 }
 

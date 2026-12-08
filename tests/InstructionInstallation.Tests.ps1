@@ -680,21 +680,49 @@ try {
         -not (Test-Path -LiteralPath (Join-Path $retireAgyBundle 'hooks')) -and
         -not (Test-Path -LiteralPath (Join-Path $retireAgyBundle 'skills/session-ledger'))) 'Antigravity upgrade did not remove retired session-ledger bundle artifacts.'
 
-    # Safety guard: Antigravity bundle with an unrelated user hook group in hooks.json must NOT be wiped silently.
+    # Antigravity bundle with retired handlers AND an unrelated user hook group preserves the user hook
+    # while stripping only retired handlers, and reports drift = 0 afterward; malformed hooks.json is rejected.
     $retireAgyCustom = Join-Path $root 'retire-antigravity-custom-hooks'
     & $installer -Target Antigravity -AntigravityHome $retireAgyCustom -AllowDirty -AllowNonMain | Out-Null
-    [IO.File]::WriteAllText((Join-Path $retireAgyCustom 'plugins/agent-customizations/hooks.json'), ([ordered]@{
+    $retireAgyCustomBundle = Join-Path $retireAgyCustom 'plugins/agent-customizations'
+    $retireAgyCustomHooksPath = Join-Path $retireAgyCustomBundle 'hooks.json'
+    [IO.File]::WriteAllText($retireAgyCustomHooksPath, ([ordered]@{
         'custom-lint' = [ordered]@{
             Stop = @([ordered]@{ type = 'command'; command = 'keep-user-hook'; timeout = 5 })
         }
+        'session-ledger' = [ordered]@{
+            PreInvocation = @(
+                [ordered]@{ type = 'command'; command = 'keep-shared-event-hook'; timeout = 4 },
+                [ordered]@{ type = 'command'; command = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-pre-invocation"'; timeout = 5 }
+            )
+            Stop = @([ordered]@{ type = 'command'; command = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-stop"'; timeout = 5 })
+        }
     } | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
-    $customHookBlocked = $false
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $retireAgyCustom -SummaryOnly | Out-Null
+    Assert-True ($LASTEXITCODE -eq 1) 'status.ps1 must report Extra drift when Antigravity hooks.json still contains retired handlers alongside user hooks.'
+    & $installer -Target Antigravity -AntigravityHome $retireAgyCustom -AllowDirty -AllowNonMain | Out-Null
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $retireAgyCustom -SummaryOnly | Out-Null
+    Assert-True ($LASTEXITCODE -eq 0) 'status.ps1 must report InSync (drift = 0) after stripping retired Antigravity handlers while preserving user hooks.'
+    $preservedAgyHooks = Get-Content -LiteralPath $retireAgyCustomHooksPath -Raw | ConvertFrom-Json
+    Assert-True ($null -ne $preservedAgyHooks.PSObject.Properties['custom-lint'] -and
+        [string]$preservedAgyHooks.'custom-lint'.Stop[0].command -ceq 'keep-user-hook' -and
+        @($preservedAgyHooks.'session-ledger'.PreInvocation).Count -eq 1 -and
+        [string]$preservedAgyHooks.'session-ledger'.PreInvocation[0].command -ceq 'keep-shared-event-hook' -and
+        $null -eq $preservedAgyHooks.'session-ledger'.PSObject.Properties['Stop']) 'Antigravity retired-hook cleanup did not preserve unrelated user hooks while removing retired handlers.'
+
+    # Malformed Antigravity hooks.json (mixed flat + grouped array) must be rejected before writing.
+    [IO.File]::WriteAllText($retireAgyCustomHooksPath, ([ordered]@{
+        'custom-lint' = [ordered]@{
+            PreInvocation = @([ordered]@{ matcher = '^Bash$'; hooks = @([ordered]@{ type = 'command'; command = 'bad-grouped'; timeout = 5 }) })
+        }
+    } | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+    $malformedHookBlocked = $false
     try {
         & $installer -Target Antigravity -AntigravityHome $retireAgyCustom -AllowDirty -AllowNonMain | Out-Null
     } catch {
-        $customHookBlocked = $_.Exception.Message -match 'unexpected unmanaged top-level entry: hooks\.json'
+        $malformedHookBlocked = $_.Exception.Message -match 'malformed or invalid hook file: hooks\.json'
     }
-    Assert-True $customHookBlocked 'install.ps1 must refuse to wipe an Antigravity hooks.json containing unrelated user hooks.'
+    Assert-True $malformedHookBlocked 'install.ps1 must reject a malformed Antigravity hooks.json before writing.'
 
     # Case G: Windows directory-rename lock on an existing Antigravity plugin bundle falls back
     # to backup-by-copy + in-place mirroring (including stale file/dir pruning and rollback on failure).

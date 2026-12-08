@@ -817,14 +817,8 @@ function Get-CustomizationRetiredHooksSpec {
     }
 }
 
-function Test-CustomizationHookFileContainsOnlyRetiredEntries {
-    param(
-        [Parameter(Mandatory)][string]$HooksPath,
-        [Parameter(Mandatory)][object[]]$RetiredEntries,
-        [Parameter(Mandatory)][string]$HomePath,
-        [ValidateSet('codex', 'claude', 'antigravity')][string]$Format = 'antigravity',
-        [string]$BundleRootRelative
-    )
+function Test-CustomizationAntigravityHooksFileValid {
+    param([Parameter(Mandatory)][string]$HooksPath)
 
     if (-not (Test-Path -LiteralPath $HooksPath -PathType Leaf)) { return $false }
     try {
@@ -833,34 +827,15 @@ function Test-CustomizationHookFileContainsOnlyRetiredEntries {
         return $false
     }
     if ($null -eq $config -or $config -isnot [PSCustomObject]) { return $false }
-
-    if ($Format -eq 'antigravity') {
-        foreach ($hookNameProp in $config.PSObject.Properties) {
-            if ($null -eq $hookNameProp.Value -or $hookNameProp.Value -isnot [PSCustomObject]) { return $false }
-            foreach ($eventProp in $hookNameProp.Value.PSObject.Properties) {
-                if (-not (Test-AntigravityEventArrayShape -EventName $eventProp.Name -EventValue $eventProp.Value)) {
-                    return $false
-                }
-                $isGrouped = Test-AntigravityGroupedHookEvent -EventName $eventProp.Name
-                foreach ($item in @($eventProp.Value)) {
-                    $handlers = if ($isGrouped) { @($item.hooks) } else { @($item) }
-                    foreach ($handler in $handlers) {
-                        $matchedRetired = $false
-                        foreach ($entry in $RetiredEntries) {
-                            if (Test-CustomizationHookHandlerIdentity -Handler $handler -Entry $entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative) {
-                                $matchedRetired = $true
-                                break
-                            }
-                        }
-                        if (-not $matchedRetired) { return $false }
-                    }
-                }
+    foreach ($hookNameProp in $config.PSObject.Properties) {
+        if ($null -eq $hookNameProp.Value -or $hookNameProp.Value -isnot [PSCustomObject]) { return $false }
+        foreach ($eventProp in $hookNameProp.Value.PSObject.Properties) {
+            if (-not (Test-AntigravityEventArrayShape -EventName $eventProp.Name -EventValue $eventProp.Value)) {
+                return $false
             }
         }
-        return $true
     }
-
-    return $false
+    return $true
 }
 
 function Get-CustomizationPluginBundleOwnershipIssues {
@@ -970,8 +945,11 @@ function Get-CustomizationPluginBundleOwnershipIssues {
             if ($null -ne $retiredHooksSpec -and
                 -not [string]::IsNullOrWhiteSpace($retiredHooksDestInsideBundle) -and
                 $entry.Name -ceq $retiredHooksDestInsideBundle -and
-                -not $entry.PSIsContainer -and
-                (Test-CustomizationHookFileContainsOnlyRetiredEntries -HooksPath $entry.FullName -RetiredEntries $retiredHooksSpec.Entries -HomePath $HomePath -Format $retiredHooksSpec.Format -BundleRootRelative $bundleRootRelative)) {
+                -not $entry.PSIsContainer) {
+                if ($retiredHooksSpec.Format -eq 'antigravity' -and (Test-CustomizationAntigravityHooksFileValid -HooksPath $entry.FullName)) {
+                    continue
+                }
+                $issues.Add("Plugin bundle '$bundleRoot' contains malformed or invalid hook file: $($entry.Name)")
                 continue
             }
             if ($retiredHookTopDirSet.Contains($entry.Name) -and $entry.PSIsContainer) {
@@ -1234,6 +1212,34 @@ function Install-CustomizationPluginBundle {
                 -HomePath $HomePath `
                 -Format $hookFormat `
                 -BundleRootRelative $bundleRootRelative
+        }
+
+        $retiredHooksSpec = Get-CustomizationRetiredHooksSpec -Target $Target
+        if ($null -ne $retiredHooksSpec) {
+            $retiredDestNorm = $retiredHooksSpec.Destination.Replace('\', '/')
+            if ($retiredDestNorm.StartsWith($bundleRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                $retiredDestInsideBundle = $retiredDestNorm.Substring($bundleRootPrefix.Length)
+                $stagedRetiredHooksPath = Join-Path $staging $retiredDestInsideBundle
+                $liveRetiredHooksPath = Join-Path $HomePath $retiredHooksSpec.Destination
+                if ($hooksInBundle -and (Test-Path -LiteralPath $stagedRetiredHooksPath -PathType Leaf)) {
+                    $null = Remove-CustomizationRetiredHooksFromFile `
+                        -HooksPath $stagedRetiredHooksPath `
+                        -Entries $retiredHooksSpec.Entries `
+                        -HomePath $HomePath `
+                        -Format $retiredHooksSpec.Format `
+                        -BundleRootRelative $bundleRootRelative
+                } elseif (-not $hooksInBundle -and (Test-Path -LiteralPath $liveRetiredHooksPath -PathType Leaf)) {
+                    New-Item -ItemType Directory -Path (Split-Path -Parent $stagedRetiredHooksPath) -Force | Out-Null
+                    Copy-Item -LiteralPath $liveRetiredHooksPath -Destination $stagedRetiredHooksPath -Force
+                    $null = Remove-CustomizationRetiredHooksFromFile `
+                        -HooksPath $stagedRetiredHooksPath `
+                        -Entries $retiredHooksSpec.Entries `
+                        -HomePath $HomePath `
+                        -Format $retiredHooksSpec.Format `
+                        -BundleRootRelative $bundleRootRelative `
+                        -DeleteIfEmpty
+                }
+            }
         }
 
         # Validate the staged bundle is complete before touching the live destination.
@@ -2006,7 +2012,30 @@ function Test-CustomizationRetiredHookPresent {
     } catch {
         return $false
     }
-    if (-not $config -or $null -eq $config.PSObject.Properties['hooks'] -or -not $config.hooks) { return $false }
+    if (-not $config -or $config -isnot [PSCustomObject]) { return $false }
+    if ($Format -eq 'antigravity') {
+        foreach ($hookNameProp in $config.PSObject.Properties) {
+            if ($null -eq $hookNameProp.Value -or $hookNameProp.Value -isnot [PSCustomObject]) { continue }
+            foreach ($eventProp in $hookNameProp.Value.PSObject.Properties) {
+                foreach ($item in @($eventProp.Value)) {
+                    if ($null -eq $item -or $item -isnot [PSCustomObject]) { continue }
+                    $hooksProp = $item.PSObject.Properties['hooks']
+                    if ($null -ne $hooksProp) {
+                        foreach ($handler in @($hooksProp.Value)) {
+                            if ($null -eq $handler -or $handler -isnot [PSCustomObject]) { continue }
+                            if (Test-CustomizationHookHandlerIdentity -Handler $handler -Entry $Entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative) {
+                                return $true
+                            }
+                        }
+                    } elseif (Test-CustomizationHookHandlerIdentity -Handler $item -Entry $Entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative) {
+                        return $true
+                    }
+                }
+            }
+        }
+        return $false
+    }
+    if ($null -eq $config.PSObject.Properties['hooks'] -or -not $config.hooks) { return $false }
     foreach ($eventProperty in $config.hooks.PSObject.Properties) {
         foreach ($group in @($eventProperty.Value)) {
             if ($null -eq $group -or $null -eq $group.PSObject.Properties['hooks']) { continue }
@@ -2027,16 +2056,92 @@ function Remove-CustomizationRetiredHooksFromFile {
         [Parameter(Mandatory)][object[]]$Entries,
         [Parameter(Mandatory)][string]$HomePath,
         [ValidateSet('codex', 'claude', 'antigravity')][string]$Format = 'codex',
-        [string]$BundleRootRelative
+        [string]$BundleRootRelative,
+        [switch]$DeleteIfEmpty
     )
 
-    if (-not (Test-Path -LiteralPath $HooksPath -PathType Leaf)) { return }
+    if (-not (Test-Path -LiteralPath $HooksPath -PathType Leaf)) { return 0 }
     $config = Get-Content -LiteralPath $HooksPath -Raw | ConvertFrom-Json -AsHashtable
     if ($config -isnot [Collections.IDictionary]) {
         throw "Refusing to update a hook file whose root is not an object: $HooksPath"
     }
+
+    if ($Format -eq 'antigravity') {
+        $changed = $false
+        foreach ($entry in $Entries) {
+            foreach ($configuredHookName in @($config.Keys)) {
+                if ($config[$configuredHookName] -isnot [Collections.IDictionary]) { continue }
+                $hookBlock = $config[$configuredHookName]
+                $removedFromBlock = $false
+                foreach ($configuredEvent in @($hookBlock.Keys)) {
+                    $removedFromEvent = $false
+                    $updatedEventItems = [Collections.Generic.List[object]]::new()
+                    foreach ($item in @($hookBlock[$configuredEvent])) {
+                        if ($item -isnot [Collections.IDictionary]) {
+                            $updatedEventItems.Add($item)
+                            continue
+                        }
+                        if ($item.Contains('hooks')) {
+                            $removedFromItem = $false
+                            $remainingHandlers = [Collections.Generic.List[object]]::new()
+                            foreach ($handler in @($item['hooks'])) {
+                                if ($handler -is [Collections.IDictionary] -and
+                                    (Test-CustomizationHookHandlerMapIdentity -Handler $handler -Entry $entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative)) {
+                                    $removedFromItem = $true
+                                    $removedFromEvent = $true
+                                    $removedFromBlock = $true
+                                    $changed = $true
+                                } else {
+                                    $remainingHandlers.Add($handler)
+                                }
+                            }
+                            if ($removedFromItem) {
+                                if ($remainingHandlers.Count -gt 0) {
+                                    $item['hooks'] = $remainingHandlers.ToArray()
+                                    $updatedEventItems.Add($item)
+                                }
+                            } else {
+                                $updatedEventItems.Add($item)
+                            }
+                        } else {
+                            if (Test-CustomizationHookHandlerMapIdentity -Handler $item -Entry $entry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $BundleRootRelative) {
+                                $removedFromEvent = $true
+                                $removedFromBlock = $true
+                                $changed = $true
+                            } else {
+                                $updatedEventItems.Add($item)
+                            }
+                        }
+                    }
+                    if ($removedFromEvent) {
+                        if ($updatedEventItems.Count -eq 0) {
+                            $hookBlock.Remove($configuredEvent)
+                        } else {
+                            $hookBlock[$configuredEvent] = $updatedEventItems.ToArray()
+                        }
+                    }
+                }
+                if ($removedFromBlock -and $hookBlock.Count -eq 0) {
+                    $config.Remove($configuredHookName)
+                }
+            }
+        }
+        if ($DeleteIfEmpty -and $config.Count -eq 0) {
+            Remove-Item -LiteralPath $HooksPath -Force
+            return 0
+        }
+        if ($changed) {
+            $directory = Split-Path -Parent $HooksPath
+            $temporary = Join-Path $directory ('.hooks.install-' + [guid]::NewGuid().ToString('N') + '.json')
+            $jsonText = ($config | ConvertTo-Json -Depth 20).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"
+            [IO.File]::WriteAllText($temporary, $jsonText, [Text.UTF8Encoding]::new($false))
+            Move-Item -LiteralPath $temporary -Destination $HooksPath -Force
+        }
+        return $config.Count
+    }
+
     if (-not $config.Contains('hooks') -or $config['hooks'] -isnot [Collections.IDictionary]) {
-        return
+        return 0
     }
 
     $changed = $false
@@ -2070,12 +2175,13 @@ function Remove-CustomizationRetiredHooksFromFile {
         }
     }
 
-    if (-not $changed) { return }
+    if (-not $changed) { return $config['hooks'].Count }
     $directory = Split-Path -Parent $HooksPath
     $temporary = Join-Path $directory ('.hooks.install-' + [guid]::NewGuid().ToString('N') + '.json')
     $jsonText = ($config | ConvertTo-Json -Depth 20).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"
     [IO.File]::WriteAllText($temporary, $jsonText, [Text.UTF8Encoding]::new($false))
     Move-Item -LiteralPath $temporary -Destination $HooksPath -Force
+    return $config['hooks'].Count
 }
 
 function Get-CustomizationStatus {
@@ -2199,6 +2305,16 @@ function Get-CustomizationStatus {
                 }
             }
 
+            $retiredHooksSpecForStatus = Get-CustomizationRetiredHooksSpec -Target $target
+            $retiredHooksDestInsideBundleForStatus = $null
+            if ($null -ne $retiredHooksSpecForStatus) {
+                $rhNorm = $retiredHooksSpecForStatus.Destination.Replace('\', '/')
+                $bPrefix = $bundleRootRelative + '/'
+                if ($rhNorm.StartsWith($bPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    $retiredHooksDestInsideBundleForStatus = $rhNorm.Substring($bPrefix.Length)
+                }
+            }
+
             $allowedTopLevel = Get-CustomizationPluginBundleAllowedTopLevel -Target $target
             foreach ($entry in Get-ChildItem -LiteralPath $bundleRootPath -Force) {
                 $matchedKey = $null
@@ -2225,6 +2341,26 @@ function Get-CustomizationStatus {
                         }
                     }
                     continue
+                }
+
+                if ($null -ne $retiredHooksSpecForStatus -and
+                    -not [string]::IsNullOrWhiteSpace($retiredHooksDestInsideBundleForStatus) -and
+                    $entry.Name -ceq $retiredHooksDestInsideBundleForStatus -and
+                    -not $entry.PSIsContainer -and
+                    $retiredHooksSpecForStatus.Format -eq 'antigravity' -and
+                    (Test-CustomizationAntigravityHooksFileValid -HooksPath $entry.FullName)) {
+                    $hasRetiredInFile = $false
+                    foreach ($rhEntry in @($retiredHooksSpecForStatus.Entries)) {
+                        if (Test-CustomizationRetiredHookPresent -HooksPath $entry.FullName -Entry $rhEntry -HomePath $HomePath -Format 'antigravity' -BundleRootRelative $bundleRootRelative) {
+                            $hasRetiredInFile = $true
+                            break
+                        }
+                    }
+                    $parsedUserHooks = Get-Content -LiteralPath $entry.FullName -Raw | ConvertFrom-Json
+                    $hasAnyGroup = @($parsedUserHooks.PSObject.Properties).Count -gt 0
+                    if (-not $hasRetiredInFile -and $hasAnyGroup) {
+                        continue
+                    }
                 }
 
                 & $addExtraEntry $entry

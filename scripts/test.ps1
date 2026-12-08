@@ -146,13 +146,33 @@ try {
         name = 'agent-customizations'
         managedBy = 'agent-customizations'
     } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $antigravityBundleSandbox 'plugin.json') -Encoding utf8
-    # Seed retired session-ledger artifacts in Antigravity bundle so install.ps1 proves clean upgrade removal.
+    # Seed retired session-ledger artifacts plus unrelated user hooks in Antigravity bundle
+    # so install.ps1 proves retired entries are removed while unrelated hook groups/handlers survive.
     $null = New-Item -ItemType Directory -Path (Join-Path $antigravityBundleSandbox 'skills\session-ledger'), (Join-Path $antigravityBundleSandbox 'hooks\session-ledger') -Force
     Set-Content -LiteralPath (Join-Path $antigravityBundleSandbox 'skills\session-ledger\SKILL.md') -Value '# retired' -Encoding utf8
     Set-Content -LiteralPath (Join-Path $antigravityBundleSandbox 'hooks\session-ledger\SessionLedger.Hook.ps1') -Value '# retired hook' -Encoding utf8
     [ordered]@{
+        'custom-lint' = [ordered]@{
+            PostToolUse = @(
+                [ordered]@{
+                    matcher = '^Bash$'
+                    hooks = @(
+                        [ordered]@{
+                            type = 'command'
+                            command = 'antigravity-custom-lint'
+                            timeout = 5
+                        }
+                    )
+                }
+            )
+        }
         'session-ledger' = [ordered]@{
             PreInvocation = @(
+                [ordered]@{
+                    type = 'command'
+                    command = 'antigravity-unrelated-pre-invocation'
+                    timeout = 3
+                },
                 [ordered]@{
                     type = 'command'
                     command = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-pre-invocation"'
@@ -223,10 +243,25 @@ try {
     if ([IO.File]::ReadAllBytes($antigravityRulesPath).Length -gt 24000) {
         throw 'Installed Antigravity rules/AGENTS.md exceeds 24000 UTF-8 bytes.'
     }
-    if ((Test-Path -LiteralPath (Join-Path $antigravitySandbox 'plugins\agent-customizations\hooks.json')) -or
-        (Test-Path -LiteralPath (Join-Path $antigravitySandbox 'plugins\agent-customizations\hooks')) -or
+    if ((Test-Path -LiteralPath (Join-Path $antigravitySandbox 'plugins\agent-customizations\hooks')) -or
         (Test-Path -LiteralPath (Join-Path $antigravitySandbox 'plugins\agent-customizations\skills\session-ledger'))) {
-        throw 'Antigravity installation did not remove retired session-ledger skill, hooks directory, and hooks.json.'
+        throw 'Antigravity installation did not remove retired session-ledger skill and hooks directory.'
+    }
+    $antigravityHooksPath = Join-Path $antigravitySandbox 'plugins\agent-customizations\hooks.json'
+    if (-not (Test-Path -LiteralPath $antigravityHooksPath -PathType Leaf)) {
+        throw 'Antigravity installation must preserve plugins/agent-customizations/hooks.json when unrelated user hooks remain.'
+    }
+    $antigravityHooks = Get-Content -LiteralPath $antigravityHooksPath -Raw | ConvertFrom-Json
+    if ($null -eq $antigravityHooks.PSObject.Properties['custom-lint'] -or
+        [string]$antigravityHooks.'custom-lint'.PostToolUse[0].matcher -cne '^Bash$' -or
+        [string]$antigravityHooks.'custom-lint'.PostToolUse[0].hooks[0].command -cne 'antigravity-custom-lint') {
+        throw 'Antigravity retired-hook cleanup must preserve unrelated top-level hook groups in hooks.json.'
+    }
+    if ($null -eq $antigravityHooks.PSObject.Properties['session-ledger'] -or
+        @($antigravityHooks.'session-ledger'.PreInvocation).Count -ne 1 -or
+        [string]$antigravityHooks.'session-ledger'.PreInvocation[0].command -cne 'antigravity-unrelated-pre-invocation' -or
+        $null -ne $antigravityHooks.'session-ledger'.PSObject.Properties['Stop']) {
+        throw 'Antigravity retired-hook cleanup must remove only retired handlers while preserving unrelated handlers in shared events.'
     }
 
     $verifiedComposedSkillOverlays = 0
@@ -533,6 +568,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Antigravity stray-file repair installation failed.' }
     if ((Test-Path -LiteralPath $strayOpenAiYaml) -or (Test-Path -LiteralPath $strayTestFile)) {
         throw 'Antigravity repair did not remove stray tests/ or foreign agents/ files.'
+    }
+    $afterSkillRepairAgyHooks = Get-Content -LiteralPath $antigravityHooksPath -Raw | ConvertFrom-Json
+    if ($null -eq $afterSkillRepairAgyHooks.PSObject.Properties['custom-lint'] -or
+        [string]$afterSkillRepairAgyHooks.'custom-lint'.PostToolUse[0].hooks[0].command -cne 'antigravity-custom-lint' -or
+        @($afterSkillRepairAgyHooks.'session-ledger'.PreInvocation | Where-Object { [string]$_.command -ceq 'antigravity-unrelated-pre-invocation' }).Count -ne 1) {
+        throw 'Antigravity skill drift repair must preserve unrelated hook groups and shared-event handlers in hooks.json.'
     }
     $generatedTypes = Join-Path $installedPlugin '.claude-plugin\types\claude-code'
     $null = New-Item -ItemType Directory -Path $generatedTypes -Force

@@ -4,8 +4,6 @@
 
 Use a `codex/<short-task-slug>` branch when creating a new task-owned branch unless repository rules specify another naming convention.
 
-Pair `session-ledger` with `update_plan`; managed `session-ledger` hooks (`UserPromptSubmit`, `Stop`, `SessionEnd`) re-anchor open work and guard against premature stops.
-
 ## Subagents and delegation
 
 Start every `spawn_agent` subagent with fresh context: set `fork_turns` to `"none"`, because omitting it forks the whole conversation. Put everything the subagent needs in its task message or in a prompt file it is told to read. Fork only when the user or the calling instructions explicitly ask the subagent to inherit the conversation.

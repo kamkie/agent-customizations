@@ -262,70 +262,141 @@ foreach ($targetName in $targetNames) {
         }
     }
 
-    if ($target.PSObject.Properties.Name -contains 'hooks') {
-        $hooksDestination = [string]$target.hooks.destination
-        if ([string]::IsNullOrWhiteSpace($hooksDestination)) {
-            $errors.Add("Target '$targetName' hooks have no destination")
-        } elseif ([IO.Path]::IsPathRooted($hooksDestination) -or $hooksDestination -match '(^|[\\/])\.\.([\\/]|$)') {
-            $errors.Add("Target '$targetName' hooks destination must be a safe relative path: $hooksDestination")
-        }
-        $handlerFormat = if ($target.hooks.PSObject.Properties.Name -contains 'handlerFormat') {
-            [string]$target.hooks.handlerFormat
-        } else {
-            'codex'
-        }
-        if ($handlerFormat -notin @('codex', 'claude', 'antigravity')) {
-            $errors.Add("Target '$targetName' hooks have unsupported handlerFormat '$handlerFormat'")
-        }
-        $bundlePrefixForHooks = if ($pluginBundleProperty -and $pluginBundleProperty.Value -and -not [string]::IsNullOrWhiteSpace([string]$pluginBundleProperty.Value.root)) {
-            ([string]$pluginBundleProperty.Value.root).TrimEnd('/', '\').Replace('\', '/') + '/'
-        } else {
-            $null
-        }
-        $hooksDestInBundle = (-not [string]::IsNullOrWhiteSpace($bundlePrefixForHooks)) -and
-            $hooksDestination.Replace('\', '/').StartsWith($bundlePrefixForHooks, [StringComparison]::OrdinalIgnoreCase)
-        $hookIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($entry in @($target.hooks.entries)) {
-            foreach ($field in @('id', 'event', 'source', 'script', 'timeout')) {
-                if ([string]::IsNullOrWhiteSpace([string]$entry.$field)) {
-                    $errors.Add("Target '$targetName' hook entry has no $field")
+        $activeHookIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        if ($target.PSObject.Properties.Name -contains 'hooks') {
+            $hooksDestination = [string]$target.hooks.destination
+            if ([string]::IsNullOrWhiteSpace($hooksDestination)) {
+                $errors.Add("Target '$targetName' hooks have no destination")
+            } elseif ([IO.Path]::IsPathRooted($hooksDestination) -or $hooksDestination -match '(^|[\\/])\.\.([\\/]|$)') {
+                $errors.Add("Target '$targetName' hooks destination must be a safe relative path: $hooksDestination")
+            }
+            $handlerFormat = if ($target.hooks.PSObject.Properties.Name -contains 'handlerFormat') {
+                [string]$target.hooks.handlerFormat
+            } else {
+                'codex'
+            }
+            if ($handlerFormat -notin @('codex', 'claude', 'antigravity')) {
+                $errors.Add("Target '$targetName' hooks have unsupported handlerFormat '$handlerFormat'")
+            }
+            $bundlePrefixForHooks = if ($pluginBundleProperty -and $pluginBundleProperty.Value -and -not [string]::IsNullOrWhiteSpace([string]$pluginBundleProperty.Value.root)) {
+                ([string]$pluginBundleProperty.Value.root).TrimEnd('/', '\').Replace('\', '/') + '/'
+            } else {
+                $null
+            }
+            $hooksDestInBundle = (-not [string]::IsNullOrWhiteSpace($bundlePrefixForHooks)) -and
+                $hooksDestination.Replace('\', '/').StartsWith($bundlePrefixForHooks, [StringComparison]::OrdinalIgnoreCase)
+            foreach ($entry in @($target.hooks.entries)) {
+                foreach ($field in @('id', 'event', 'source', 'script', 'timeout')) {
+                    if ([string]::IsNullOrWhiteSpace([string]$entry.$field)) {
+                        $errors.Add("Target '$targetName' hook entry has no $field")
+                    }
+                }
+                if ($handlerFormat -eq 'antigravity') {
+                    $hookNameProp = $entry.PSObject.Properties['hookName']
+                    $hookNameValue = if ($hookNameProp) { [string]$hookNameProp.Value } else { '' }
+                    if ([string]::IsNullOrWhiteSpace($hookNameValue)) {
+                        $errors.Add("Target '$targetName' antigravity hook '$($entry.id)' has no hookName")
+                    }
+                }
+                if (-not [string]::IsNullOrWhiteSpace([string]$entry.id) -and -not $activeHookIds.Add([string]$entry.id)) {
+                    $errors.Add("Target '$targetName' has duplicate hook id '$($entry.id)'")
+                }
+                if ([int]$entry.timeout -le 0) {
+                    $errors.Add("Target '$targetName' hook '$($entry.id)' must have a positive timeout")
+                }
+                if ($entry.PSObject.Properties.Name -contains 'async' -and $entry.async -isnot [bool]) {
+                    $errors.Add("Target '$targetName' hook '$($entry.id)' async value must be boolean")
+                }
+                if ([string]$entry.event -notin $supportedHookEvents) {
+                    $errors.Add("Target '$targetName' hook '$($entry.id)' has unsupported event '$($entry.event)'")
+                }
+                if ([string]$entry.event -eq 'SessionEnd' -and [int]$entry.timeout -gt 3) {
+                    $errors.Add("Target '$targetName' SessionEnd hook '$($entry.id)' exceeds Codex's three-second limit")
+                }
+                $scriptPathValue = [string]$entry.script
+                if (-not [string]::IsNullOrWhiteSpace($scriptPathValue) -and
+                    ([IO.Path]::IsPathRooted($scriptPathValue) -or $scriptPathValue -match '(^|[\\/])\.\.([\\/]|$)')) {
+                    $errors.Add("Target '$targetName' hook '$($entry.id)' script must be a safe relative path: $scriptPathValue")
+                } elseif ($hooksDestInBundle -and -not $scriptPathValue.Replace('\', '/').StartsWith($bundlePrefixForHooks, [StringComparison]::OrdinalIgnoreCase)) {
+                    $errors.Add("Target '$targetName' bundle hook '$($entry.id)' script must reside inside pluginBundle root '$bundlePrefixForHooks': $scriptPathValue")
+                }
+                $hookScript = Join-Path $repositoryRoot ([string]$entry.source)
+                if (-not (Test-Path -LiteralPath $hookScript -PathType Leaf)) {
+                    $errors.Add("Target '$targetName' hook script does not exist: $($entry.source)")
                 }
             }
-            if ($handlerFormat -eq 'antigravity') {
-                $hookNameProp = $entry.PSObject.Properties['hookName']
-                $hookNameValue = if ($hookNameProp) { [string]$hookNameProp.Value } else { '' }
-                if ([string]::IsNullOrWhiteSpace($hookNameValue)) {
-                    $errors.Add("Target '$targetName' antigravity hook '$($entry.id)' has no hookName")
+        }
+
+        $retiredSkillsProp = $target.PSObject.Properties['retiredSkills']
+        if ($retiredSkillsProp) {
+            $retiredSkillSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($retiredSkill in @($retiredSkillsProp.Value)) {
+                $retiredName = [string]$retiredSkill
+                if ([string]::IsNullOrWhiteSpace($retiredName) -or $retiredName -match '[\\/]' -or $retiredName -eq '.' -or $retiredName -eq '..') {
+                    $errors.Add("Target '$targetName' retiredSkills entry must be a safe single-segment skill name: '$retiredName'")
+                } elseif (-not $retiredSkillSet.Add($retiredName)) {
+                    $errors.Add("Target '$targetName' has duplicate retiredSkills entry '$retiredName'")
+                } elseif ($retiredName -in @($target.skills)) {
+                    $errors.Add("Target '$targetName' retiredSkills entry '$retiredName' is also declared in active skills")
                 }
             }
-            if (-not [string]::IsNullOrWhiteSpace([string]$entry.id) -and -not $hookIds.Add([string]$entry.id)) {
-                $errors.Add("Target '$targetName' has duplicate hook id '$($entry.id)'")
+        }
+
+        $retiredHooksProp = $target.PSObject.Properties['retiredHooks']
+        if ($retiredHooksProp -and $null -ne $retiredHooksProp.Value) {
+            $retiredHooks = $retiredHooksProp.Value
+            $retiredDest = [string]$retiredHooks.destination
+            if ([string]::IsNullOrWhiteSpace($retiredDest)) {
+                $errors.Add("Target '$targetName' retiredHooks has no destination")
+            } elseif ([IO.Path]::IsPathRooted($retiredDest) -or $retiredDest -match '(^|[\\/])\.\.([\\/]|$)') {
+                $errors.Add("Target '$targetName' retiredHooks destination must be a safe relative path: $retiredDest")
             }
-            if ([int]$entry.timeout -le 0) {
-                $errors.Add("Target '$targetName' hook '$($entry.id)' must have a positive timeout")
+            $retiredFormat = if ($retiredHooks.PSObject.Properties.Name -contains 'handlerFormat') {
+                [string]$retiredHooks.handlerFormat
+            } else {
+                'codex'
             }
-            if ($entry.PSObject.Properties.Name -contains 'async' -and $entry.async -isnot [bool]) {
-                $errors.Add("Target '$targetName' hook '$($entry.id)' async value must be boolean")
+            if ($retiredFormat -notin @('codex', 'claude', 'antigravity')) {
+                $errors.Add("Target '$targetName' retiredHooks has unsupported handlerFormat '$retiredFormat'")
             }
-            if ([string]$entry.event -notin $supportedHookEvents) {
-                $errors.Add("Target '$targetName' hook '$($entry.id)' has unsupported event '$($entry.event)'")
+            $bundlePrefixForRetired = if ($pluginBundleProperty -and $pluginBundleProperty.Value -and -not [string]::IsNullOrWhiteSpace([string]$pluginBundleProperty.Value.root)) {
+                ([string]$pluginBundleProperty.Value.root).TrimEnd('/', '\').Replace('\', '/') + '/'
+            } else {
+                $null
             }
-            if ([string]$entry.event -eq 'SessionEnd' -and [int]$entry.timeout -gt 3) {
-                $errors.Add("Target '$targetName' SessionEnd hook '$($entry.id)' exceeds Codex's three-second limit")
-            }
-            $scriptPathValue = [string]$entry.script
-            if (-not [string]::IsNullOrWhiteSpace($scriptPathValue) -and
-                ([IO.Path]::IsPathRooted($scriptPathValue) -or $scriptPathValue -match '(^|[\\/])\.\.([\\/]|$)')) {
-                $errors.Add("Target '$targetName' hook '$($entry.id)' script must be a safe relative path: $scriptPathValue")
-            } elseif ($hooksDestInBundle -and -not $scriptPathValue.Replace('\', '/').StartsWith($bundlePrefixForHooks, [StringComparison]::OrdinalIgnoreCase)) {
-                $errors.Add("Target '$targetName' bundle hook '$($entry.id)' script must reside inside pluginBundle root '$bundlePrefixForHooks': $scriptPathValue")
-            }
-            $hookScript = Join-Path $repositoryRoot ([string]$entry.source)
-            if (-not (Test-Path -LiteralPath $hookScript -PathType Leaf)) {
-                $errors.Add("Target '$targetName' hook script does not exist: $($entry.source)")
+            $retiredDestInBundle = (-not [string]::IsNullOrWhiteSpace($bundlePrefixForRetired)) -and
+                $retiredDest.Replace('\', '/').StartsWith($bundlePrefixForRetired, [StringComparison]::OrdinalIgnoreCase)
+            $retiredHookIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($entry in @($retiredHooks.entries)) {
+                foreach ($field in @('id', 'script')) {
+                    if ([string]::IsNullOrWhiteSpace([string]$entry.$field)) {
+                        $errors.Add("Target '$targetName' retiredHooks entry has no $field")
+                    }
+                }
+                if ($retiredFormat -eq 'antigravity') {
+                    $hookNameProp = $entry.PSObject.Properties['hookName']
+                    $hookNameValue = if ($hookNameProp) { [string]$hookNameProp.Value } else { '' }
+                    if ([string]::IsNullOrWhiteSpace($hookNameValue)) {
+                        $errors.Add("Target '$targetName' antigravity retired hook '$($entry.id)' has no hookName")
+                    }
+                }
+                if (-not [string]::IsNullOrWhiteSpace([string]$entry.id)) {
+                    if (-not $retiredHookIds.Add([string]$entry.id)) {
+                        $errors.Add("Target '$targetName' has duplicate retired hook id '$($entry.id)'")
+                    }
+                    if ($activeHookIds.Contains([string]$entry.id)) {
+                        $errors.Add("Target '$targetName' retired hook id '$($entry.id)' is also declared in active hooks")
+                    }
+                }
+                $retiredScript = [string]$entry.script
+                if (-not [string]::IsNullOrWhiteSpace($retiredScript) -and
+                    ([IO.Path]::IsPathRooted($retiredScript) -or $retiredScript -match '(^|[\\/])\.\.([\\/]|$)')) {
+                    $errors.Add("Target '$targetName' retired hook '$($entry.id)' script must be a safe relative path: $retiredScript")
+                } elseif ($retiredDestInBundle -and -not $retiredScript.Replace('\', '/').StartsWith($bundlePrefixForRetired, [StringComparison]::OrdinalIgnoreCase)) {
+                    $errors.Add("Target '$targetName' bundle retired hook '$($entry.id)' script must reside inside pluginBundle root '$bundlePrefixForRetired': $retiredScript")
+                }
             }
         }
-    }
 }
 
 # Codex 0.172.0 loads global ~/.codex/AGENTS.md and repository AGENTS.md

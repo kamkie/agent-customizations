@@ -148,22 +148,21 @@ Claude Code applies changed hook definitions when a new session starts. Sessions
 
 The closing-phrase Stop hook can make an agent rewrite its ending once per turn: it blocks the first stop when the last 500 characters of the final message dictate a reply phrase, offer a check instead of running it, or violate the 3-line closing footer consistency contract (`**Done:**`, `**Not done:**`, and `**Next:**`), and never blocks a stop that a hook already continued. Its whole pattern and footer-consistency check list is in `hooks/shared/closing-phrase/ClosingPhrase.StopHook.ps1`.
 
-The `session-ledger` hooks (`hooks/shared/session-ledger/SessionLedger.Hook.ps1`) run on `UserPromptSubmit`, `Stop`, and `SessionEnd` for Codex and Claude Code, and on `PreInvocation` and `Stop` inside Antigravity's managed `plugins/agent-customizations/hooks.json` bundle. They re-anchor active external ledger items across compaction and side tangents, guard against premature stops when open work remains, and clean up session state on session end where supported.
-
 The Codex Git closeout hooks recognize short merge reports such as `merged` in a checkout with local `main` and remote `origin`. The prompt hook asks the agent to record the verified landed commit and exact task-owned branches and worktrees before cleanup. The Stop hook reads Git to check that the fetched target includes the merge, local `main` matches it, the reusable checkout is restored and clean, and the recorded branches and worktrees are gone. It requests one continuation when closeout remains unverified and surfaces any remaining discrepancy afterward. The agent performs the authorized changes under the shared delivery rules. The hooks read Git and keep small turn records in the system temporary directory. A completed check, subsequent turn, or session end releases those records.
 
-GitHub Copilot has no hook registrations in the manifest: Copilot runs `managed-jobs` without automatic startup reconciliation or turn/session cleanup hooks (so sessions must explicitly stop started jobs and run `reconcile` after an interrupted session) and runs `session-ledger` by passing `-SessionId` explicitly and running `clear` when done. Antigravity registers its `session-ledger` hooks inside `plugins/agent-customizations/hooks.json` but has no `managed-jobs` lifecycle hooks; Antigravity prefers native async `run_command` and `schedule` reactive wakeup, and when using `managed-jobs` in explicit persistent mode (`-Lifetime Persistent`) must explicitly stop started jobs and run `reconcile` after an interrupted session.
+GitHub Copilot and Antigravity have no active hook registrations in the manifest: Copilot runs `managed-jobs` without automatic startup reconciliation or turn/session cleanup hooks (so sessions must explicitly stop started jobs and run `reconcile` after an interrupted session). Antigravity prefers native async `run_command` and `schedule` reactive wakeup, and when using `managed-jobs` in explicit persistent mode (`-Lifetime Persistent`) must explicitly stop started jobs and run `reconcile` after an interrupted session.
+
+When a previously managed skill or hook is listed under `retiredSkills` or `retiredHooks` in `config/manifest.json`, `status.ps1` reports any leftover installed copy or managed registration as `Extra` drift, and `install.ps1` backs it up and removes it while preserving unrelated entries.
 
 ## Apply plugin changes
 
 Claude Code loads each plugin installed under `~/.claude/skills/<name>` as `<name>@skills-dir` in new sessions; `claude plugin list` shows its state. A same-named plugin loaded through `CLAUDE_CODE_PLUGIN_DIRS` or `--plugin-dir` takes precedence, so remove that entry to load the reviewed copy. Status ignores the type declarations Claude Code generates under a plugin's `.claude-plugin/types/`.
 
-Antigravity deploys its managed guidance, skills, and plugin hooks as a single reviewed plugin at `~/.gemini/config/plugins/agent-customizations/` (or under `ANTIGRAVITY_CONFIG_DIR` / `-AntigravityHome`), containing:
+Antigravity deploys its managed guidance and skills as a single reviewed plugin at `~/.gemini/config/plugins/agent-customizations/` (or under `ANTIGRAVITY_CONFIG_DIR` / `-AntigravityHome`), containing:
 
 - `plugin.json` — plugin manifest metadata;
-- `rules/AGENTS.md` — composed from `global/shared.md` and `global/agents/antigravity.md` (must remain at or below Antigravity's 24,000-byte per-file rule cap);
-- `skills/` — Antigravity-compatible skills with target-filtered `agents/antigravity.md` and `agents/antigravity-references/` overlays; and
-- `hooks.json` and `hooks/` — Antigravity-format plugin hook registrations and reviewed hook scripts, staged and swapped atomically with the rest of the bundle (falling back on Windows to non-atomic backup-by-copy and in-place mirroring—writing leaf files before `hooks.json` and `plugin.json`—when a running host locks the bundle directory against rename).
+- `rules/AGENTS.md` — composed from `global/shared.md` and `global/agents/antigravity.md` (must remain at or below Antigravity's 24,000-byte per-file rule cap); and
+- `skills/` — Antigravity-compatible skills with target-filtered `agents/antigravity.md` and `agents/antigravity-references/` overlays (when plugin hooks are declared in the manifest, `hooks.json` and `hooks/` are staged and swapped atomically with the rest of the bundle, falling back on Windows to non-atomic backup-by-copy and in-place mirroring—writing leaf files before `hooks.json` and `plugin.json`—when a running host locks the bundle directory against rename).
 
 Antigravity executes plugin `hooks.json` handlers with the plugin directory as working directory (so managed hooks invoke `./hooks/...` relative paths), and installer merges preserve unrelated hook groups and handlers in `hooks.json`. New Antigravity sessions pick up the updated plugin files automatically while unrelated plugins under `~/.gemini/config/plugins/` remain untouched.
 
@@ -199,8 +198,9 @@ For each selected target, the manifest owns:
 - the ordered sources (`global/shared.md` + `global/agents/<target>.md`) composing the target's global instruction file (or `rules/AGENTS.md` inside Antigravity's `agent-customizations` plugin);
 - the compatible skills listed for that target, installing only shared skill files plus the target's own `agents/<target>.md` and `agents/<target>-references/` (excluding `tests/` and other targets' files);
 - the target's plugins from `plugins/<target>/<name>`, copied into the manifest's plugin destination (plus the generated `plugin.json` for Antigravity's `agent-customizations` plugin);
-- the reviewed hook scripts; and
-- the reviewed hook registrations in `hooks.json` for Codex, `settings.json` for Claude Code, and `plugins/agent-customizations/hooks.json` for Antigravity.
+- the reviewed hook scripts;
+- the reviewed hook registrations in `hooks.json` for Codex and `settings.json` for Claude Code (plus `plugins/agent-customizations/hooks.json` when declared for Antigravity); and
+- cleanup of any retired skills or managed hooks declared in `retiredSkills` / `retiredHooks`.
 
 The installer preserves unrelated hook entries, Claude Code settings, and unrelated Antigravity plugins when it applies reviewed changes. Merging hook registrations preserves unrelated entries semantically but may reformat the machine-local JSON file.
 

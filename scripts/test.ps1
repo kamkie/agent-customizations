@@ -50,8 +50,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Managed-job controller contract test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\managed-jobs\tests\ManagedJobs.GuardCache.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Managed-job guard cache serialization test failed.' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\session-ledger\tests\Invoke-SessionLedger.Tests.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'Session ledger skill tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\store-secret-from-dialog\tests\Send-SecretFromDialog.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Secret dialog tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\hooks\codex\managed-jobs\tests\CodexManagedJobHooks.Tests.ps1')
@@ -62,8 +60,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Git closeout hook tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\hooks\shared\closing-phrase\tests\ClosingPhrase.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Closing-phrase Stop hook test failed.' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\hooks\shared\session-ledger\tests\SessionLedgerHook.Tests.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'Session ledger hook tests failed.' }
 
     $null = New-Item -ItemType Directory -Path $codexSandbox -Force
     $lookalikeStopCommand = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "' +
@@ -150,6 +146,11 @@ try {
         name = 'agent-customizations'
         managedBy = 'agent-customizations'
     } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $antigravityBundleSandbox 'plugin.json') -Encoding utf8
+    # Seed retired session-ledger artifacts plus unrelated user hooks in Antigravity bundle
+    # so install.ps1 proves retired entries are removed while unrelated hook groups/handlers survive.
+    $null = New-Item -ItemType Directory -Path (Join-Path $antigravityBundleSandbox 'skills\session-ledger'), (Join-Path $antigravityBundleSandbox 'hooks\session-ledger') -Force
+    Set-Content -LiteralPath (Join-Path $antigravityBundleSandbox 'skills\session-ledger\SKILL.md') -Value '# retired' -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $antigravityBundleSandbox 'hooks\session-ledger\SessionLedger.Hook.ps1') -Value '# retired hook' -Encoding utf8
     [ordered]@{
         'custom-lint' = [ordered]@{
             PostToolUse = @(
@@ -171,6 +172,18 @@ try {
                     type = 'command'
                     command = 'antigravity-unrelated-pre-invocation'
                     timeout = 3
+                },
+                [ordered]@{
+                    type = 'command'
+                    command = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-pre-invocation"'
+                    timeout = 5
+                }
+            )
+            Stop = @(
+                [ordered]@{
+                    type = 'command'
+                    command = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-stop"'
+                    timeout = 5
                 }
             )
         }
@@ -230,49 +243,25 @@ try {
     if ([IO.File]::ReadAllBytes($antigravityRulesPath).Length -gt 24000) {
         throw 'Installed Antigravity rules/AGENTS.md exceeds 24000 UTF-8 bytes.'
     }
-    $antigravityHooksPath = Join-Path $antigravitySandbox 'plugins\agent-customizations\hooks.json'
-    $antigravityHookScriptPath = Join-Path $antigravitySandbox 'plugins\agent-customizations\hooks\session-ledger\SessionLedger.Hook.ps1'
-    if (-not (Test-Path -LiteralPath $antigravityHooksPath -PathType Leaf)) {
-        throw 'Antigravity installation did not write plugins/agent-customizations/hooks.json.'
+    if ((Test-Path -LiteralPath (Join-Path $antigravitySandbox 'plugins\agent-customizations\hooks')) -or
+        (Test-Path -LiteralPath (Join-Path $antigravitySandbox 'plugins\agent-customizations\skills\session-ledger'))) {
+        throw 'Antigravity installation did not remove retired session-ledger skill and hooks directory.'
     }
-    if (-not (Test-Path -LiteralPath $antigravityHookScriptPath -PathType Leaf) -or
-        -not (Test-FilesEqual -Source (Join-Path $PSScriptRoot '..\hooks\shared\session-ledger\SessionLedger.Hook.ps1') -Target $antigravityHookScriptPath)) {
-        throw 'Antigravity installation did not copy hooks/session-ledger/SessionLedger.Hook.ps1 cleanly.'
+    $antigravityHooksPath = Join-Path $antigravitySandbox 'plugins\agent-customizations\hooks.json'
+    if (-not (Test-Path -LiteralPath $antigravityHooksPath -PathType Leaf)) {
+        throw 'Antigravity installation must preserve plugins/agent-customizations/hooks.json when unrelated user hooks remain.'
     }
     $antigravityHooks = Get-Content -LiteralPath $antigravityHooksPath -Raw | ConvertFrom-Json
-    if ($null -ne $antigravityHooks.PSObject.Properties['hooks'] -or
-        $null -eq $antigravityHooks.PSObject.Properties['session-ledger']) {
-        throw 'Antigravity hooks.json must use top-level hook-name keys (session-ledger), not a Codex-style hooks wrapper.'
-    }
     if ($null -eq $antigravityHooks.PSObject.Properties['custom-lint'] -or
         [string]$antigravityHooks.'custom-lint'.PostToolUse[0].matcher -cne '^Bash$' -or
         [string]$antigravityHooks.'custom-lint'.PostToolUse[0].hooks[0].command -cne 'antigravity-custom-lint') {
-        throw 'Antigravity hook installation must preserve unrelated top-level hook groups in hooks.json.'
+        throw 'Antigravity retired-hook cleanup must preserve unrelated top-level hook groups in hooks.json.'
     }
-    $agySessionLedger = $antigravityHooks.'session-ledger'
-    if ($agySessionLedger.PreInvocation -isnot [System.Array] -or @($agySessionLedger.PreInvocation).Count -ne 2 -or
-        $agySessionLedger.Stop -isnot [System.Array] -or @($agySessionLedger.Stop).Count -ne 1) {
-        throw 'Antigravity session-ledger PreInvocation must preserve the unrelated handler alongside the managed handler, and Stop must be a flat single-handler array.'
-    }
-    $agyUnrelatedPre = @($agySessionLedger.PreInvocation | Where-Object { [string]$_.command -ceq 'antigravity-unrelated-pre-invocation' })
-    $agyManagedPre = @($agySessionLedger.PreInvocation | Where-Object { [string]$_.command -match 'ManagedHookId "session-ledger-pre-invocation"' })
-    if ($agyUnrelatedPre.Count -ne 1 -or [int]$agyUnrelatedPre[0].timeout -ne 3) {
-        throw 'Antigravity hook installation must preserve unrelated handlers inside shared session-ledger events.'
-    }
-    if ($agyManagedPre.Count -ne 1) {
-        throw 'Antigravity session-ledger PreInvocation must contain exactly one managed handler.'
-    }
-    $agyPre = $agyManagedPre[0]
-    $agyStop = $agySessionLedger.Stop[0]
-    if ($null -ne $agyPre.PSObject.Properties['hooks'] -or $null -ne $agyPre.PSObject.Properties['commandWindows'] -or
-        [string]$agyPre.type -cne 'command' -or [int]$agyPre.timeout -ne 5 -or
-        [string]$agyPre.command -cne 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-pre-invocation"') {
-        throw 'Antigravity session-ledger PreInvocation handler does not match the reviewed flat Antigravity schema.'
-    }
-    if ($null -ne $agyStop.PSObject.Properties['hooks'] -or $null -ne $agyStop.PSObject.Properties['commandWindows'] -or
-        [string]$agyStop.type -cne 'command' -or [int]$agyStop.timeout -ne 5 -or
-        [string]$agyStop.command -cne 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-stop"') {
-        throw 'Antigravity session-ledger Stop handler does not match the reviewed flat Antigravity schema.'
+    if ($null -eq $antigravityHooks.PSObject.Properties['session-ledger'] -or
+        @($antigravityHooks.'session-ledger'.PreInvocation).Count -ne 1 -or
+        [string]$antigravityHooks.'session-ledger'.PreInvocation[0].command -cne 'antigravity-unrelated-pre-invocation' -or
+        $null -ne $antigravityHooks.'session-ledger'.PSObject.Properties['Stop']) {
+        throw 'Antigravity retired-hook cleanup must remove only retired handlers while preserving unrelated handlers in shared events.'
     }
 
     $verifiedComposedSkillOverlays = 0
@@ -355,16 +344,6 @@ try {
         -not (Test-Path -LiteralPath (Join-Path $codexSandbox 'hooks/git-closeout/GitCloseout.Hook.ps1') -PathType Leaf)) {
         throw 'Codex hook installation did not register all Git closeout events and install their script.'
     }
-    $codexLedgerPrompt = @($codexHooks.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } |
-        Where-Object { $_.command -match 'ManagedHookId "session-ledger-prompt"' })
-    $codexLedgerStop = @($codexHooks.hooks.Stop | ForEach-Object { $_.hooks } |
-        Where-Object { $_.command -match 'ManagedHookId "session-ledger-stop"' })
-    $codexLedgerEnd = @($codexHooks.hooks.SessionEnd | ForEach-Object { $_.hooks } |
-        Where-Object { $_.command -match 'ManagedHookId "session-ledger-session-end"' })
-    if ($codexLedgerPrompt.Count -ne 1 -or $codexLedgerStop.Count -ne 1 -or $codexLedgerEnd.Count -ne 1 -or
-        -not (Test-Path -LiteralPath (Join-Path $codexSandbox 'hooks/session-ledger/SessionLedger.Hook.ps1') -PathType Leaf)) {
-        throw 'Codex hook installation did not register all session-ledger events and install their script.'
-    }
     $codexSessionStart = $codexHooks.hooks.SessionStart[0]
     if ([string]$codexSessionStart.matcher -ne '^(startup|resume)$' -or
         -not [bool]$codexSessionStart.hooks[0].async -or
@@ -398,20 +377,10 @@ try {
         [string]$claudeSettings.hooks.UserPromptSubmit[0].hooks[0].command -ne 'claude-unrelated-hook') {
         throw 'Claude hook installation must preserve unrelated hook entries.'
     }
-    foreach ($event in @('SessionStart', 'PreToolUse', 'UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd')) {
+    foreach ($event in @('SessionStart', 'PreToolUse', 'Stop', 'StopFailure', 'SessionEnd')) {
         if (-not $claudeSettings.hooks.PSObject.Properties[$event]) {
             throw "Claude hook installation did not register $event."
         }
-    }
-    $claudeLedgerPrompt = @($claudeSettings.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } |
-        Where-Object { $_.command -match 'ManagedHookId "session-ledger-prompt"' })
-    $claudeLedgerStop = @($claudeSettings.hooks.Stop | ForEach-Object { $_.hooks } |
-        Where-Object { $_.command -match 'ManagedHookId "session-ledger-stop"' })
-    $claudeLedgerEnd = @($claudeSettings.hooks.SessionEnd | ForEach-Object { $_.hooks } |
-        Where-Object { $_.command -match 'ManagedHookId "session-ledger-session-end"' })
-    if ($claudeLedgerPrompt.Count -ne 1 -or $claudeLedgerStop.Count -ne 1 -or $claudeLedgerEnd.Count -ne 1 -or
-        -not (Test-Path -LiteralPath (Join-Path $claudeSandbox 'hooks/session-ledger/SessionLedger.Hook.ps1') -PathType Leaf)) {
-        throw 'Claude hook installation did not register all session-ledger events and install their script.'
     }
     $claudeSessionStart = $claudeSettings.hooks.SessionStart[0]
     if ([string]$claudeSessionStart.matcher -ne '^(startup|resume)$' -or
@@ -425,7 +394,7 @@ try {
         [string]$claudePreToolHandlers[0].command -notmatch 'ManagedHookId "managed-jobs-pre-tool-use"') {
         throw 'Claude hook installation did not replace the exact legacy PreToolUse command with one marked managed definition.'
     }
-    foreach ($event in @('SessionStart', 'PreToolUse', 'UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd')) {
+    foreach ($event in @('SessionStart', 'PreToolUse', 'Stop', 'StopFailure', 'SessionEnd')) {
         foreach ($handler in @($claudeSettings.hooks.$event | ForEach-Object { $_.hooks })) {
             $allowedFields = @('type', 'command', 'timeout')
             if ($event -eq 'SessionStart') { $allowedFields += 'async' }
@@ -579,70 +548,6 @@ try {
         $null -ne $repairedAntigravityPlugin.PSObject.Properties['drifted']) {
         throw 'Antigravity repair did not restore canonical plugin.json.'
     }
-
-    # Antigravity hooks.json drift (modified managed timeout) must be detected and repaired cleanly
-    # while preserving unrelated top-level hook groups and unrelated handlers in shared events.
-    $driftedAgyHooks = Get-Content -LiteralPath $antigravityHooksPath -Raw | ConvertFrom-Json
-    $driftedAgyHooks.'session-ledger'.Stop[0].timeout = 99
-    $driftedAgyHooks | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $antigravityHooksPath -Encoding utf8
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'status.ps1') `
-        -Target Antigravity `
-        -AntigravityHome $antigravitySandbox `
-        -SummaryOnly
-    if ($LASTEXITCODE -ne 1) { throw 'Antigravity status should detect hooks.json managed handler drift.' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'install.ps1') `
-        -Target Antigravity `
-        -AntigravityHome $antigravitySandbox `
-        -AllowDirty `
-        -AllowNonMain
-    if ($LASTEXITCODE -ne 0) { throw 'Antigravity hooks.json repair installation failed.' }
-    $agyHooksStatusOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'status.ps1') `
-        -Target Antigravity `
-        -AntigravityHome $antigravitySandbox `
-        -SummaryOnly)
-    if ($LASTEXITCODE -ne 0 -or (($agyHooksStatusOutput -join "`n") | ConvertFrom-Json).drift -ne 0) {
-        throw 'Antigravity status should report InSync (drift = 0) with preserved unrelated hook entries.'
-    }
-    $repairedAgyHooks = Get-Content -LiteralPath $antigravityHooksPath -Raw | ConvertFrom-Json
-    if ([int]$repairedAgyHooks.'session-ledger'.Stop[0].timeout -ne 5 -or
-        $null -eq $repairedAgyHooks.PSObject.Properties['custom-lint'] -or
-        [string]$repairedAgyHooks.'custom-lint'.PostToolUse[0].hooks[0].command -cne 'antigravity-custom-lint' -or
-        @($repairedAgyHooks.'session-ledger'.PreInvocation | Where-Object { [string]$_.command -ceq 'antigravity-unrelated-pre-invocation' }).Count -ne 1 -or
-        @($repairedAgyHooks.'session-ledger'.PreInvocation | Where-Object { [string]$_.command -match 'ManagedHookId "session-ledger-pre-invocation"' }).Count -ne 1) {
-        throw 'Antigravity repair must restore managed hook fields while preserving unrelated hook groups and shared-event handlers.'
-    }
-
-    # Antigravity hook script drift must be detected and repaired cleanly.
-    Add-Content -LiteralPath $antigravityHookScriptPath -Value "`n# deliberate test drift" -Encoding utf8
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'status.ps1') `
-        -Target Antigravity `
-        -AntigravityHome $antigravitySandbox `
-        -SummaryOnly
-    if ($LASTEXITCODE -ne 1) { throw 'Antigravity status should detect hook script drift.' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'install.ps1') `
-        -Target Antigravity `
-        -AntigravityHome $antigravitySandbox `
-        -AllowDirty `
-        -AllowNonMain
-    if ($LASTEXITCODE -ne 0) { throw 'Antigravity hook script repair installation failed.' }
-    if (-not (Test-FilesEqual -Source (Join-Path $PSScriptRoot '..\hooks\shared\session-ledger\SessionLedger.Hook.ps1') -Target $antigravityHookScriptPath)) {
-        throw 'Antigravity repair did not restore hooks/session-ledger/SessionLedger.Hook.ps1.'
-    }
-
-    # An unmanaged file under Antigravity bundle hooks/ must be detected as Extra drift.
-    $strayAgyHook = Join-Path $antigravitySandbox 'plugins\agent-customizations\hooks\extra.ps1'
-    Set-Content -LiteralPath $strayAgyHook -Value '# stray hook' -Encoding utf8
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'status.ps1') `
-        -Target Antigravity `
-        -AntigravityHome $antigravitySandbox `
-        -SummaryOnly
-    if ($LASTEXITCODE -ne 1) { throw 'Antigravity status should detect an extra file under hooks/ as Extra drift.' }
-    Remove-Item -LiteralPath $strayAgyHook -Force
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'status.ps1') `
-        -Target Antigravity `
-        -AntigravityHome $antigravitySandbox `
-        -SummaryOnly
-    if ($LASTEXITCODE -ne 0) { throw 'Antigravity status should return InSync once the extra hooks/ file is removed.' }
 
     $antigravityManagedJobsDir = Join-Path $antigravitySandbox 'plugins\agent-customizations\skills\managed-jobs'
     $strayOpenAiYaml = Join-Path $antigravityManagedJobsDir 'agents\openai.yaml'

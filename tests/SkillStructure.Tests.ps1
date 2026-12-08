@@ -244,10 +244,22 @@ try {
             Mutate = {
                 param($text)
                 $manifest = $text | ConvertFrom-Json
-                $manifest.targets.antigravity.hooks.entries[0].PSObject.Properties.Remove('hookName')
+                $manifest.targets.antigravity | Add-Member -NotePropertyName hooks -NotePropertyValue ([ordered]@{
+                    destination = 'plugins/agent-customizations/hooks.json'
+                    handlerFormat = 'antigravity'
+                    entries = @(
+                        [ordered]@{
+                            id = 'synthetic-agy-hook'
+                            event = 'PreInvocation'
+                            source = 'hooks/shared/closing-phrase/ClosingPhrase.StopHook.ps1'
+                            script = 'plugins/agent-customizations/hooks/synthetic/Hook.ps1'
+                            timeout = 5
+                        }
+                    )
+                }) -Force
                 $manifest | ConvertTo-Json -Depth 20
             }
-            Expected = "Target 'antigravity' antigravity hook 'session-ledger-pre-invocation' has no hookName"
+            Expected = "Target 'antigravity' antigravity hook 'synthetic-agy-hook' has no hookName"
         },
         @{
             Name = 'unsupported hook handlerFormat'
@@ -255,7 +267,11 @@ try {
             Mutate = {
                 param($text)
                 $manifest = $text | ConvertFrom-Json
-                $manifest.targets.antigravity.hooks.handlerFormat = 'unknown-format'
+                $manifest.targets.antigravity | Add-Member -NotePropertyName hooks -NotePropertyValue ([ordered]@{
+                    destination = 'plugins/agent-customizations/hooks.json'
+                    handlerFormat = 'unknown-format'
+                    entries = @()
+                }) -Force
                 $manifest | ConvertTo-Json -Depth 20
             }
             Expected = "Target 'antigravity' hooks have unsupported handlerFormat 'unknown-format'"
@@ -266,10 +282,34 @@ try {
             Mutate = {
                 param($text)
                 $manifest = $text | ConvertFrom-Json
-                $manifest.targets.antigravity.hooks.entries[0].event = 'BogusEvent'
+                $manifest.targets.antigravity | Add-Member -NotePropertyName hooks -NotePropertyValue ([ordered]@{
+                    destination = 'plugins/agent-customizations/hooks.json'
+                    handlerFormat = 'antigravity'
+                    entries = @(
+                        [ordered]@{
+                            id = 'synthetic-agy-hook'
+                            hookName = 'synthetic'
+                            event = 'BogusEvent'
+                            source = 'hooks/shared/closing-phrase/ClosingPhrase.StopHook.ps1'
+                            script = 'plugins/agent-customizations/hooks/synthetic/Hook.ps1'
+                            timeout = 5
+                        }
+                    )
+                }) -Force
                 $manifest | ConvertTo-Json -Depth 20
             }
-            Expected = "Target 'antigravity' hook 'session-ledger-pre-invocation' has unsupported event 'BogusEvent'"
+            Expected = "Target 'antigravity' hook 'synthetic-agy-hook' has unsupported event 'BogusEvent'"
+        },
+        @{
+            Name = 'retired skill overlapping active skill'
+            Path = $manifestPath
+            Mutate = {
+                param($text)
+                $manifest = $text | ConvertFrom-Json
+                $manifest.targets.codex.retiredSkills = @('managed-jobs')
+                $manifest | ConvertTo-Json -Depth 20
+            }
+            Expected = "Target 'codex' retiredSkills entry 'managed-jobs' is also declared in active skills"
         }
     )
     foreach ($case in $cases) {

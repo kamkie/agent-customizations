@@ -106,21 +106,14 @@ try {
     & $installer -Target Codex -CodexHome $freshCodex -ExpectedInstructionHashes @{ codex = 'missing' } -AllowDirty -AllowNonMain | Out-Null
     Assert-True (-not (Test-Path (Join-Path $freshCodex 'model-instructions-astra.md')) -and -not (Test-Path (Join-Path $freshCodex 'config.toml'))) 'Fresh installation introduced a model override.'
     $freshCodexHooks = Get-Content -LiteralPath (Join-Path $freshCodex 'hooks.json') -Raw | ConvertFrom-Json
-    Assert-True (@($freshCodexHooks.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-prompt"' }).Count -eq 1 -and
-        @($freshCodexHooks.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-stop"' }).Count -eq 1 -and
-        @($freshCodexHooks.hooks.SessionEnd | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-session-end"' }).Count -eq 1) 'Fresh Codex install did not register all session-ledger hooks.'
+    Assert-True (@($freshCodexHooks.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-' }).Count -eq 0 -and
+        @($freshCodexHooks.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-' }).Count -eq 0) 'Fresh Codex install must not register retired session-ledger hooks.'
     $freshAntigravity = Join-Path $root 'antigravity-fresh'
     & $installer -Target Antigravity -AntigravityHome $freshAntigravity -ExpectedInstructionHashes @{ antigravity = 'missing' } -AllowDirty -AllowNonMain | Out-Null
     Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/rules/AGENTS.md') -PathType Leaf) 'Fresh Antigravity install did not create nested rules/AGENTS.md.'
     Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/plugin.json') -PathType Leaf) 'Fresh Antigravity install did not create plugin.json.'
-    Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/hooks.json') -PathType Leaf) 'Fresh Antigravity install did not create hooks.json.'
-    Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/hooks/session-ledger/SessionLedger.Hook.ps1') -PathType Leaf) 'Fresh Antigravity install did not create hooks/session-ledger/SessionLedger.Hook.ps1.'
-    $freshAgyHooks = Get-Content -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/hooks.json') -Raw | ConvertFrom-Json
-    Assert-True ($null -ne $freshAgyHooks.PSObject.Properties['session-ledger'] -and
-        $freshAgyHooks.'session-ledger'.PreInvocation -is [System.Array] -and
-        $freshAgyHooks.'session-ledger'.Stop -is [System.Array] -and
-        [string]$freshAgyHooks.'session-ledger'.PreInvocation[0].command -match 'ManagedHookId "session-ledger-pre-invocation"' -and
-        [string]$freshAgyHooks.'session-ledger'.Stop[0].command -match 'ManagedHookId "session-ledger-stop"') 'Fresh Antigravity hooks.json did not register valid flat-array session-ledger hooks.'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/hooks.json')) -and
+        -not (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/hooks'))) 'Fresh Antigravity install must not create hooks.json or hooks/ when no active hooks are declared.'
     # A single target requires only its own key; another target stays untouched.
     $claudeBefore = Get-CustomizationInstructionHash $claudeFile
     $copilotBefore = Get-CustomizationInstructionHash $copilotFile
@@ -169,9 +162,7 @@ try {
     $freshSettings = Get-Content -LiteralPath $freshSettingsPath -Raw | ConvertFrom-Json
     Assert-True ($freshSettings.model -eq 'opus' -and @($freshSettings.permissions.allow) -contains 'Read') 'First install dropped unrelated settings.'
     Assert-True ($freshSettings.PSObject.Properties.Name -contains 'hooks') 'First install did not create the hooks property.'
-    Assert-True (@($freshSettings.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-prompt"' }).Count -eq 1 -and
-        @($freshSettings.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-stop"' }).Count -eq 1 -and
-        @($freshSettings.hooks.SessionEnd | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-session-end"' }).Count -eq 1) 'First Claude install did not register all session-ledger hooks.'
+    Assert-True (@($freshSettings.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-' }).Count -eq 0) 'First Claude install must not register retired session-ledger hooks.'
     Assert-True (@($freshWarnings | ForEach-Object { [string]$_ }) -match 'captured hook snapshot') 'A first-time hook registration should warn that a new session is needed.'
     # An empty settings object has no properties at all; it must behave the same way.
     $emptyClaudeRoot = Join-Path $root 'claude-empty'
@@ -284,7 +275,7 @@ try {
         $priorSnapshot[$rel] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
     }
     Assert-True ($priorSnapshot.Count -gt 5) 'Prior installed Antigravity bundle snapshot was unexpectedly small.'
-    Assert-True ($priorSnapshot.Contains('hooks.json') -and $priorSnapshot.Contains('hooks/session-ledger/SessionLedger.Hook.ps1')) 'Prior installed Antigravity bundle snapshot is missing hooks.json or session-ledger hook script.'
+    Assert-True ($priorSnapshot.Contains('plugin.json') -and $priorSnapshot.Contains('rules/AGENTS.md')) 'Prior installed Antigravity bundle snapshot is missing plugin.json or rules/AGENTS.md.'
 
     function Assert-BundleUnchanged {
         param([string]$Scenario)
@@ -552,89 +543,9 @@ try {
         Assert-True ($backupName -cmatch '^\d{8}-\d{6}-[0-9a-f]{8}$') "Backup directory '$backupName' does not match unique timestamp-guid format."
     }
 
-    # Case F (Sol-2): Antigravity hooks.json merges only manifest-owned handler identities,
-    # preserving unrelated top-level hook groups and unrelated handlers in shared events
-    # across install, status.ps1 (InSync, drift = 0), and drift repairs (hook timeout + skill update).
-    $hooksMergeHome = Join-Path $root 'antigravity-hooks-merge'
-    $hooksMergeBundle = Join-Path $hooksMergeHome 'plugins/agent-customizations'
-    $hooksMergeFile = Join-Path $hooksMergeBundle 'hooks.json'
-    $null = New-Item -ItemType Directory -Path $hooksMergeBundle -Force
-    [IO.File]::WriteAllText((Join-Path $hooksMergeBundle 'plugin.json'), (Get-CustomizationPluginBundleContent -Target $antigravityTarget), [Text.UTF8Encoding]::new($false))
-    $seedHooksJson = ([ordered]@{
-        'custom-lint' = [ordered]@{
-            PostToolUse = @(
-                [ordered]@{
-                    matcher = '^Bash$'
-                    hooks = @(
-                        [ordered]@{
-                            type = 'command'
-                            command = 'custom-lint-check'
-                            timeout = 8
-                        }
-                    )
-                }
-            )
-        }
-        'session-ledger' = [ordered]@{
-            PreInvocation = @(
-                [ordered]@{
-                    type = 'command'
-                    command = 'custom-pre-invocation-check'
-                    timeout = 4
-                }
-            )
-        }
-    } | ConvertTo-Json -Depth 10)
-    [IO.File]::WriteAllText($hooksMergeFile, $seedHooksJson, [Text.UTF8Encoding]::new($false))
-
-    & $installer -Target Antigravity -AntigravityHome $hooksMergeHome -ExpectedInstructionHashes @{ antigravity = 'missing' } -AllowDirty -AllowNonMain | Out-Null
-    $mergeStatusOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $hooksMergeHome -SummaryOnly)
-    Assert-True ($LASTEXITCODE -eq 0) 'Antigravity status should report InSync when unrelated hook groups and handlers exist alongside managed handlers.'
-    $mergeStatusReport = ($mergeStatusOutput -join "`n") | ConvertFrom-Json
-    Assert-True ($mergeStatusReport.drift -eq 0) "Antigravity status should report drift = 0 with preserved unrelated hooks; found $($mergeStatusReport.drift)."
-
-    function Assert-AntigravityPreservedHooks {
-        param([string]$Phase)
-        $parsedHooks = Get-Content -LiteralPath $hooksMergeFile -Raw | ConvertFrom-Json
-        Assert-True ($null -ne $parsedHooks.PSObject.Properties['custom-lint'] -and
-            [string]$parsedHooks.'custom-lint'.PostToolUse[0].matcher -ceq '^Bash$' -and
-            [string]$parsedHooks.'custom-lint'.PostToolUse[0].hooks[0].command -ceq 'custom-lint-check' -and
-            [int]$parsedHooks.'custom-lint'.PostToolUse[0].hooks[0].timeout -eq 8) "Unrelated top-level custom-lint hook group was lost after $Phase."
-        $preList = @($parsedHooks.'session-ledger'.PreInvocation)
-        $customPre = @($preList | Where-Object { [string]$_.command -ceq 'custom-pre-invocation-check' })
-        $managedPre = @($preList | Where-Object { [string]$_.command -match 'ManagedHookId "session-ledger-pre-invocation"' })
-        $managedStop = @($parsedHooks.'session-ledger'.Stop | Where-Object { [string]$_.command -match 'ManagedHookId "session-ledger-stop"' })
-        Assert-True ($preList.Count -eq 2 -and $customPre.Count -eq 1 -and [int]$customPre[0].timeout -eq 4) "Unrelated shared-event PreInvocation handler was lost after $Phase."
-        Assert-True ($managedPre.Count -eq 1 -and [int]$managedPre[0].timeout -eq 5) "Managed PreInvocation handler was not in canonical state after $Phase."
-        Assert-True ($managedStop.Count -eq 1 -and [int]$managedStop[0].timeout -eq 5) "Managed Stop handler was not in canonical state after $Phase."
-    }
-
-    Assert-AntigravityPreservedHooks -Phase 'initial Antigravity install'
-
-    # Drift repair 1: modified managed Stop handler timeout.
-    $driftedMergeHooks = Get-Content -LiteralPath $hooksMergeFile -Raw | ConvertFrom-Json
-    $driftedMergeHooks.'session-ledger'.Stop[0].timeout = 99
-    [IO.File]::WriteAllText($hooksMergeFile, ($driftedMergeHooks | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $hooksMergeHome -SummaryOnly | Out-Null
-    Assert-True ($LASTEXITCODE -eq 1) 'Antigravity status did not detect managed Stop handler timeout drift.'
-    & $installer -Target Antigravity -AntigravityHome $hooksMergeHome -AllowDirty -AllowNonMain | Out-Null
-    $afterHookRepairOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $hooksMergeHome -SummaryOnly)
-    Assert-True ($LASTEXITCODE -eq 0 -and (($afterHookRepairOutput -join "`n") | ConvertFrom-Json).drift -eq 0) 'Antigravity status should return InSync (drift = 0) after managed hook timeout repair.'
-    Assert-AntigravityPreservedHooks -Phase 'managed hook timeout drift repair'
-
-    # Drift repair 2: skill file update inside the bundle.
-    $mergeSkillFile = Join-Path $hooksMergeBundle 'skills/session-ledger/SKILL.md'
-    Add-Content -LiteralPath $mergeSkillFile -Value "`n<!-- deliberate skill drift -->" -Encoding utf8
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $hooksMergeHome -SummaryOnly | Out-Null
-    Assert-True ($LASTEXITCODE -eq 1) 'Antigravity status did not detect skill drift.'
-    & $installer -Target Antigravity -AntigravityHome $hooksMergeHome -AllowDirty -AllowNonMain | Out-Null
-    $afterSkillRepairOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $hooksMergeHome -SummaryOnly)
-    Assert-True ($LASTEXITCODE -eq 0 -and (($afterSkillRepairOutput -join "`n") | ConvertFrom-Json).drift -eq 0) 'Antigravity status should return InSync (drift = 0) after skill drift repair.'
-    Assert-AntigravityPreservedHooks -Phase 'skill drift repair'
-
-    # Case G (Sol-R2-4): Test-AntigravityEventArrayShape validates flat vs grouped Antigravity event arrays;
-    # a mixed flat + grouped PreInvocation array reports drift (Different / exit 1) in status.ps1
-    # and is cleanly rejected by install.ps1 without silently keeping the invalid entry.
+    # Case F: Antigravity hook merge and shape validation (unit tests on Update-CustomizationHookFile /
+    # Get-CustomizationHookState / Test-AntigravityEventArrayShape) plus retired session-ledger upgrade cleanup
+    # across Codex, Claude, Copilot, and Antigravity (preserving unrelated entries and refusing unowned user hooks).
     Assert-True (Test-AntigravityEventArrayShape -EventName 'PreInvocation' -EventValue @([ordered]@{ type = 'command'; command = 'echo ok'; timeout = 5 })) 'Valid flat PreInvocation array should pass shape validation.'
     Assert-True (-not (Test-AntigravityEventArrayShape -EventName 'PreInvocation' -EventValue @(
         [ordered]@{ type = 'command'; command = 'echo ok'; timeout = 5 },
@@ -647,67 +558,174 @@ try {
         [ordered]@{ type = 'command'; command = 'echo flat-in-grouped'; timeout = 5 }
     ))) 'Flat handler inside grouped PreToolUse array must fail shape validation.'
 
-    $malformedAgyHome = Join-Path $root 'antigravity-malformed-event-shape'
-    & $installer -Target Antigravity -AntigravityHome $malformedAgyHome -ExpectedInstructionHashes @{ antigravity = 'missing' } -AllowDirty -AllowNonMain | Out-Null
-    $malformedAgyHooksPath = Join-Path $malformedAgyHome 'plugins/agent-customizations/hooks.json'
-    $malformedDoc = Get-Content -LiteralPath $malformedAgyHooksPath -Raw | ConvertFrom-Json -AsHashtable
-    $malformedDoc['session-ledger']['PreInvocation'] = @(
-        $malformedDoc['session-ledger']['PreInvocation'][0],
-        [ordered]@{
-            matcher = '^Bash$'
-            hooks   = @(
-                [ordered]@{
-                    type    = 'command'
-                    command = 'malformed-grouped-in-preinvocation'
-                    timeout = 5
-                }
-            )
-        }
-    )
-    $malformedRaw = ($malformedDoc | ConvertTo-Json -Depth 10).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"
-    [IO.File]::WriteAllText($malformedAgyHooksPath, $malformedRaw, [Text.UTF8Encoding]::new($false))
-
-    $malformedStatusOutput = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $malformedAgyHome -SummaryOnly)
-    Assert-True ($LASTEXITCODE -eq 1) 'status.ps1 must report drift (exit 1) for a mixed flat + grouped PreInvocation array.'
-    $malformedStatusReport = ($malformedStatusOutput -join "`n") | ConvertFrom-Json
-    Assert-True ($malformedStatusReport.drift -ge 1) 'status.ps1 drift count must be >= 1 for malformed PreInvocation array.'
-    $malformedDetailed = @(Get-CustomizationStatus -TargetName 'antigravity' -HomePath $malformedAgyHome | Where-Object { $_.Kind -eq 'Hook' -and $_.Name -ceq 'session-ledger-pre-invocation' })
-    Assert-True ($malformedDetailed.Count -eq 1 -and $malformedDetailed[0].State -ceq 'Different' -and $malformedDetailed[0].RegistrationState -ceq 'Different') 'Get-CustomizationStatus must report Different for session-ledger-pre-invocation when PreInvocation has a mixed flat + grouped array.'
-
-    $malformedInstallError = ''
-    try {
-        & $installer -Target Antigravity -AntigravityHome $malformedAgyHome -AllowDirty -AllowNonMain | Out-Null
-    } catch {
-        $malformedInstallError = $_.Exception.Message
-    }
-    Assert-True ($malformedInstallError -match 'session-ledger\.PreInvocation' -and $malformedInstallError -match 'invalid entry') "install.ps1 must reject malformed mixed PreInvocation array with a clear error: $malformedInstallError"
-    Assert-True ([IO.File]::ReadAllText($malformedAgyHooksPath) -ceq $malformedRaw) 'Rejected malformed hooks.json must remain untouched on disk.'
-    $strayMalformedStaging = @(Get-ChildItem -LiteralPath $malformedAgyHome -Force | Where-Object { $_.Name -like '.plugin-bundle.install-*' })
-    Assert-True ($strayMalformedStaging.Count -eq 0) 'Rejected malformed hooks.json install left behind a staging directory.'
-
-    # Sol-R3-3: status and install must agree on case-sensitive Antigravity handler property names (e.g. 'Command' vs 'command').
-    $caseVariantHome = Join-Path $root 'antigravity-case-variant-hook'
-    & $installer -Target Antigravity -AntigravityHome $caseVariantHome -AllowDirty -AllowNonMain | Out-Null
-    $caseVariantHooksPath = Join-Path $caseVariantHome 'plugins/agent-customizations/hooks.json'
-    $caseVariantDoc = Get-Content -LiteralPath $caseVariantHooksPath -Raw | ConvertFrom-Json -AsHashtable
-    $caseVariantDoc['session-ledger']['PreInvocation'] = @(
-        $caseVariantDoc['session-ledger']['PreInvocation'][0],
-        [ordered]@{
-            type    = 'command'
-            Command = 'echo case-variant-key'
+    $syntheticAgyHome = Join-Path $root 'antigravity-synthetic-hooks'
+    $syntheticAgyBundle = Join-Path $syntheticAgyHome 'plugins/agent-customizations'
+    $syntheticAgyHooksFile = Join-Path $syntheticAgyBundle 'hooks.json'
+    $null = New-Item -ItemType Directory -Path $syntheticAgyBundle -Force
+    $syntheticEntries = @(
+        [pscustomobject]@{
+            id = 'synthetic-pre'
+            hookName = 'synthetic-hook'
+            event = 'PreInvocation'
+            script = 'plugins/agent-customizations/hooks/synthetic/Hook.ps1'
+            timeout = 5
+        },
+        [pscustomobject]@{
+            id = 'synthetic-stop'
+            hookName = 'synthetic-hook'
+            event = 'Stop'
+            script = 'plugins/agent-customizations/hooks/synthetic/Hook.ps1'
             timeout = 5
         }
     )
-    [IO.File]::WriteAllText($caseVariantHooksPath, (($caseVariantDoc | ConvertTo-Json -Depth 10).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"), [Text.UTF8Encoding]::new($false))
-    $caseVariantStatus = @(& pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $caseVariantHome -SummaryOnly)
-    Assert-True ($LASTEXITCODE -eq 1) 'status.ps1 must reject case-variant Command key in Antigravity PreInvocation handler (matching install.ps1).'
-    $caseVariantInstallErr = ''
+    [IO.File]::WriteAllText($syntheticAgyHooksFile, ([ordered]@{
+        'custom-lint' = [ordered]@{
+            PostToolUse = @(
+                [ordered]@{
+                    matcher = '^Bash$'
+                    hooks = @([ordered]@{ type = 'command'; command = 'custom-lint-check'; timeout = 8 })
+                }
+            )
+        }
+        'synthetic-hook' = [ordered]@{
+            PreInvocation = @([ordered]@{ type = 'command'; command = 'custom-pre-invocation-check'; timeout = 4 })
+        }
+    } | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+    Update-CustomizationHookFile -HooksPath $syntheticAgyHooksFile -Entries $syntheticEntries -HomePath $syntheticAgyHome -Format 'antigravity' -BundleRootRelative 'plugins/agent-customizations'
+    Assert-True ((Get-CustomizationHookState -HooksPath $syntheticAgyHooksFile -Entry $syntheticEntries[0] -HomePath $syntheticAgyHome -Format 'antigravity' -BundleRootRelative 'plugins/agent-customizations') -ceq 'InSync') 'Antigravity hook merge did not reach InSync for PreInvocation.'
+    Assert-True ((Get-CustomizationHookState -HooksPath $syntheticAgyHooksFile -Entry $syntheticEntries[1] -HomePath $syntheticAgyHome -Format 'antigravity' -BundleRootRelative 'plugins/agent-customizations') -ceq 'InSync') 'Antigravity hook merge did not reach InSync for Stop.'
+    $parsedSyn = Get-Content -LiteralPath $syntheticAgyHooksFile -Raw | ConvertFrom-Json
+    Assert-True ($null -ne $parsedSyn.PSObject.Properties['custom-lint'] -and @($parsedSyn.'synthetic-hook'.PreInvocation).Count -eq 2) 'Antigravity hook merge dropped unrelated group or shared-event handler.'
+
+    # Case-variant key ('Command' vs 'command') must be rejected consistently by Get-CustomizationHookState and Update-CustomizationHookFile.
+    $caseVariantDoc = Get-Content -LiteralPath $syntheticAgyHooksFile -Raw | ConvertFrom-Json -AsHashtable
+    $caseVariantDoc['synthetic-hook']['PreInvocation'] = @(
+        $caseVariantDoc['synthetic-hook']['PreInvocation'][0],
+        [ordered]@{ type = 'command'; Command = 'echo case-variant-key'; timeout = 5 }
+    )
+    [IO.File]::WriteAllText($syntheticAgyHooksFile, (($caseVariantDoc | ConvertTo-Json -Depth 10).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"), [Text.UTF8Encoding]::new($false))
+    Assert-True ((Get-CustomizationHookState -HooksPath $syntheticAgyHooksFile -Entry $syntheticEntries[0] -HomePath $syntheticAgyHome -Format 'antigravity' -BundleRootRelative 'plugins/agent-customizations') -ceq 'Different') 'Get-CustomizationHookState must report Different for case-variant Command key.'
+    $caseVariantErr = ''
     try {
-        & $installer -Target Antigravity -AntigravityHome $caseVariantHome -AllowDirty -AllowNonMain | Out-Null
+        Update-CustomizationHookFile -HooksPath $syntheticAgyHooksFile -Entries $syntheticEntries -HomePath $syntheticAgyHome -Format 'antigravity' -BundleRootRelative 'plugins/agent-customizations'
     } catch {
-        $caseVariantInstallErr = $_.Exception.Message
+        $caseVariantErr = $_.Exception.Message
     }
-    Assert-True ($caseVariantInstallErr -match 'session-ledger\.PreInvocation' -and $caseVariantInstallErr -match 'invalid entry') "install.ps1 must reject case-variant Command key consistently with status.ps1: $caseVariantInstallErr"
+    Assert-True ($caseVariantErr -match 'synthetic-hook\.PreInvocation' -and $caseVariantErr -match 'invalid entry') "Update-CustomizationHookFile must reject case-variant Command key: $caseVariantErr"
+
+    # Retired session-ledger cleanup: existing Codex, Claude, Copilot, and Antigravity homes upgrade cleanly,
+    # while an Antigravity hooks.json containing an unrelated user hook group is safely rejected.
+    $retireCodex = Join-Path $root 'retire-codex'
+    $retireClaude = Join-Path $root 'retire-claude'
+    $retireCopilot = Join-Path $root 'retire-copilot'
+    $retireAgy = Join-Path $root 'retire-antigravity'
+    & $installer -Target All -CodexHome $retireCodex -ClaudeHome $retireClaude -CopilotHome $retireCopilot -AntigravityHome $retireAgy -AllowDirty -AllowNonMain | Out-Null
+
+    # Seed retired session-ledger skill + hooks in Codex, Claude, Copilot, and Antigravity.
+    foreach ($homeDir in @($retireCodex, $retireClaude, $retireCopilot)) {
+        $retiredSkillDir = Join-Path $homeDir 'skills/session-ledger'
+        $null = New-Item -ItemType Directory -Path $retiredSkillDir -Force
+        [IO.File]::WriteAllText((Join-Path $retiredSkillDir 'SKILL.md'), '# retired skill', [Text.UTF8Encoding]::new($false))
+    }
+    foreach ($pair in @(
+        @{ Home = $retireCodex; Dest = 'hooks.json'; Format = 'codex' },
+        @{ Home = $retireClaude; Dest = 'settings.json'; Format = 'claude' }
+    )) {
+        $scriptDir = Join-Path $pair.Home 'hooks/session-ledger'
+        $null = New-Item -ItemType Directory -Path $scriptDir -Force
+        $scriptFile = Join-Path $scriptDir 'SessionLedger.Hook.ps1'
+        [IO.File]::WriteAllText($scriptFile, '# retired hook', [Text.UTF8Encoding]::new($false))
+        $hooksFile = Join-Path $pair.Home $pair.Dest
+        $doc = Get-Content -LiteralPath $hooksFile -Raw | ConvertFrom-Json -AsHashtable
+        if (-not $doc['hooks'].Contains('UserPromptSubmit')) { $doc['hooks']['UserPromptSubmit'] = @() }
+        $doc['hooks']['UserPromptSubmit'] = @($doc['hooks']['UserPromptSubmit']) + @(
+            [ordered]@{ hooks = @([ordered]@{ type = 'command'; command = 'keep-unrelated-prompt'; timeout = 5 }) },
+            [ordered]@{ hooks = @([ordered]@{ type = 'command'; command = ('pwsh -NoProfile -ExecutionPolicy Bypass -File "' + $scriptFile + '" -ManagedHookId "session-ledger-prompt"'); timeout = 5 }) }
+        )
+        $doc['hooks']['Stop'] = @($doc['hooks']['Stop']) + @(
+            [ordered]@{ hooks = @([ordered]@{ type = 'command'; command = ('pwsh -NoProfile -ExecutionPolicy Bypass -File "' + $scriptFile + '" -ManagedHookId "session-ledger-stop"'); timeout = 5 }) }
+        )
+        [IO.File]::WriteAllText($hooksFile, ($doc | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
+    }
+    $retireAgyBundle = Join-Path $retireAgy 'plugins/agent-customizations'
+    $null = New-Item -ItemType Directory -Path (Join-Path $retireAgyBundle 'skills/session-ledger'), (Join-Path $retireAgyBundle 'hooks/session-ledger') -Force
+    [IO.File]::WriteAllText((Join-Path $retireAgyBundle 'skills/session-ledger/SKILL.md'), '# retired agy skill', [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $retireAgyBundle 'hooks/session-ledger/SessionLedger.Hook.ps1'), '# retired agy hook', [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $retireAgyBundle 'hooks.json'), ([ordered]@{
+        'session-ledger' = [ordered]@{
+            PreInvocation = @([ordered]@{ type = 'command'; command = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-pre-invocation"'; timeout = 5 })
+            Stop = @([ordered]@{ type = 'command'; command = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-stop"'; timeout = 5 })
+        }
+    } | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target All -CodexHome $retireCodex -ClaudeHome $retireClaude -CopilotHome $retireCopilot -AntigravityHome $retireAgy -SummaryOnly | Out-Null
+    Assert-True ($LASTEXITCODE -eq 1) 'status.ps1 must detect retired session-ledger artifacts as Extra drift across all targets.'
+
+    $retireWarnings = @()
+    & $installer -Target All -CodexHome $retireCodex -ClaudeHome $retireClaude -CopilotHome $retireCopilot -AntigravityHome $retireAgy -AllowDirty -AllowNonMain -WarningVariable retireWarnings | Out-Null
+    $retireWarnText = @($retireWarnings | ForEach-Object { [string]$_ })
+    Assert-True ($retireWarnText -match 'trust each definition' -and $retireWarnText -match 'captured hook snapshot') 'Removing retired hook registrations must emit Codex and Claude hook-change warnings.'
+    Assert-True ($retireWarnText -match 'restart any already-running Codex sessions' -and
+        $retireWarnText -match 'restart any already-running Claude Code sessions' -and
+        $retireWarnText -match 'restart any already-running Antigravity sessions') 'Removing retired hooks must warn to restart already-running sessions for each affected target.'
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target All -CodexHome $retireCodex -ClaudeHome $retireClaude -CopilotHome $retireCopilot -AntigravityHome $retireAgy -SummaryOnly | Out-Null
+    Assert-True ($LASTEXITCODE -eq 0) 'status.ps1 must report InSync after retired session-ledger cleanup.'
+    foreach ($homeDir in @($retireCodex, $retireClaude, $retireCopilot)) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $homeDir 'skills/session-ledger'))) "install.ps1 did not remove retired skill directory in $homeDir."
+    }
+    foreach ($homeDir in @($retireCodex, $retireClaude)) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $homeDir 'hooks/session-ledger'))) "install.ps1 did not remove retired hook directory in $homeDir."
+    }
+    $cleanClaudeSettings = Get-Content -LiteralPath (Join-Path $retireClaude 'settings.json') -Raw | ConvertFrom-Json
+    Assert-True (@($cleanClaudeSettings.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } | Where-Object { $_.command -ceq 'keep-unrelated-prompt' }).Count -eq 1) 'Retired hook cleanup dropped an unrelated UserPromptSubmit hook in Claude settings.json.'
+    Assert-True (@($cleanClaudeSettings.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-' }).Count -eq 0) 'Retired hook cleanup left a session-ledger hook in Claude settings.json.'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $retireAgyBundle 'hooks.json')) -and
+        -not (Test-Path -LiteralPath (Join-Path $retireAgyBundle 'hooks')) -and
+        -not (Test-Path -LiteralPath (Join-Path $retireAgyBundle 'skills/session-ledger'))) 'Antigravity upgrade did not remove retired session-ledger bundle artifacts.'
+
+    # Antigravity bundle with retired handlers AND an unrelated user hook group preserves the user hook
+    # while stripping only retired handlers, and reports drift = 0 afterward; malformed hooks.json is rejected.
+    $retireAgyCustom = Join-Path $root 'retire-antigravity-custom-hooks'
+    & $installer -Target Antigravity -AntigravityHome $retireAgyCustom -AllowDirty -AllowNonMain | Out-Null
+    $retireAgyCustomBundle = Join-Path $retireAgyCustom 'plugins/agent-customizations'
+    $retireAgyCustomHooksPath = Join-Path $retireAgyCustomBundle 'hooks.json'
+    [IO.File]::WriteAllText($retireAgyCustomHooksPath, ([ordered]@{
+        'custom-lint' = [ordered]@{
+            Stop = @([ordered]@{ type = 'command'; command = 'keep-user-hook'; timeout = 5 })
+        }
+        'session-ledger' = [ordered]@{
+            PreInvocation = @(
+                [ordered]@{ type = 'command'; command = 'keep-shared-event-hook'; timeout = 4 },
+                [ordered]@{ type = 'command'; command = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-pre-invocation"'; timeout = 5 }
+            )
+            Stop = @([ordered]@{ type = 'command'; command = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "./hooks/session-ledger/SessionLedger.Hook.ps1" -ManagedHookId "session-ledger-stop"'; timeout = 5 })
+        }
+    } | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $retireAgyCustom -SummaryOnly | Out-Null
+    Assert-True ($LASTEXITCODE -eq 1) 'status.ps1 must report Extra drift when Antigravity hooks.json still contains retired handlers alongside user hooks.'
+    & $installer -Target Antigravity -AntigravityHome $retireAgyCustom -AllowDirty -AllowNonMain | Out-Null
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target Antigravity -AntigravityHome $retireAgyCustom -SummaryOnly | Out-Null
+    Assert-True ($LASTEXITCODE -eq 0) 'status.ps1 must report InSync (drift = 0) after stripping retired Antigravity handlers while preserving user hooks.'
+    $preservedAgyHooks = Get-Content -LiteralPath $retireAgyCustomHooksPath -Raw | ConvertFrom-Json
+    Assert-True ($null -ne $preservedAgyHooks.PSObject.Properties['custom-lint'] -and
+        [string]$preservedAgyHooks.'custom-lint'.Stop[0].command -ceq 'keep-user-hook' -and
+        @($preservedAgyHooks.'session-ledger'.PreInvocation).Count -eq 1 -and
+        [string]$preservedAgyHooks.'session-ledger'.PreInvocation[0].command -ceq 'keep-shared-event-hook' -and
+        $null -eq $preservedAgyHooks.'session-ledger'.PSObject.Properties['Stop']) 'Antigravity retired-hook cleanup did not preserve unrelated user hooks while removing retired handlers.'
+
+    # Malformed Antigravity hooks.json (mixed flat + grouped array) must be rejected before writing.
+    [IO.File]::WriteAllText($retireAgyCustomHooksPath, ([ordered]@{
+        'custom-lint' = [ordered]@{
+            PreInvocation = @([ordered]@{ matcher = '^Bash$'; hooks = @([ordered]@{ type = 'command'; command = 'bad-grouped'; timeout = 5 }) })
+        }
+    } | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+    $malformedHookBlocked = $false
+    try {
+        & $installer -Target Antigravity -AntigravityHome $retireAgyCustom -AllowDirty -AllowNonMain | Out-Null
+    } catch {
+        $malformedHookBlocked = $_.Exception.Message -match 'malformed or invalid hook file: hooks\.json'
+    }
+    Assert-True $malformedHookBlocked 'install.ps1 must reject a malformed Antigravity hooks.json before writing.'
 
     # Case G: Windows directory-rename lock on an existing Antigravity plugin bundle falls back
     # to backup-by-copy + in-place mirroring (including stale file/dir pruning and rollback on failure).

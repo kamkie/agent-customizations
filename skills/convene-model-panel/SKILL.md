@@ -26,7 +26,7 @@ The brief is the only context a member gets. Write it with the file tool, not in
 
 Include:
 
-- the task, what this round covers, and what it leaves for later rounds;
+- the task, what this round covers, what it leaves for later rounds, and that panelists advise in their reply without editing files;
 - a version label for each part under review;
 - the user's rulings: decisions already made that members must not reopen;
 - the facts members may rely on;

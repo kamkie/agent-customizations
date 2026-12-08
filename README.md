@@ -24,8 +24,8 @@ deployment targets.
     information users need to act, shared by Codex, Claude Code, GitHub
     Copilot, and Antigravity.
   - `skills/convene-model-panel` — a panel of named models that propose or
-    review in rounds as read-only panelists, with version-bound approval and a
-    round limit, coordinated from Claude Code.
+    review in rounds, with version-bound approval and a round limit,
+    coordinated from Claude Code.
   - `skills/cross-agent-review` — opposite-engine adversarial review with
     triage, credited fix commits, and bounded rounds, shared by Codex, Claude
     Code, GitHub Copilot, and Antigravity.

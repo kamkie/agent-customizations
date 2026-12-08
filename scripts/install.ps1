@@ -98,6 +98,7 @@ foreach ($targetName in $selectedTargets) {
     $installed = $false
     $alreadyInSyncAfterLock = $false
     $hookDrift = @()
+    $retiredHookDrift = @()
 
     if ($PSCmdlet.ShouldProcess($resolvedHome, "Install $($drift.Count) $($targetConfig.displayName) customization change(s)")) {
         New-Item -ItemType Directory -Path $resolvedHome -Force | Out-Null
@@ -260,14 +261,70 @@ foreach ($targetName in $selectedTargets) {
                         }
 
                         $hooksTarget = Join-Path $resolvedHome ([string]$targetConfig.hooks.destination)
-                        if (Test-Path -LiteralPath $hooksTarget -PathType Leaf) {
-                            Copy-Item -LiteralPath $hooksTarget -Destination (Join-Path $backupRoot ([string]$targetConfig.hooks.destination)) -Force
+                        $hooksBackup = Join-Path $backupRoot ([string]$targetConfig.hooks.destination)
+                        if ((Test-Path -LiteralPath $hooksTarget -PathType Leaf) -and -not (Test-Path -LiteralPath $hooksBackup)) {
+                            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $hooksBackup) -Force
+                            Copy-Item -LiteralPath $hooksTarget -Destination $hooksBackup -Force
                         }
                         Update-CustomizationHookFile `
                             -HooksPath $hooksTarget `
                             -Entries $hookEntriesToRepair `
                             -HomePath $resolvedHome `
                             -Format (Get-CustomizationHookHandlerFormat -Target $targetConfig)
+                    }
+                }
+
+                $retiredSkillDrift = @($status | Where-Object { $_.Kind -eq 'RetiredSkill' -and $_.State -ne 'InSync' })
+                foreach ($retiredItem in $retiredSkillDrift) {
+                    $retiredPath = Join-Path $resolvedHome $retiredItem.RelativePath
+                    if (-not (Test-Path -LiteralPath $retiredPath)) { continue }
+                    $retiredBackup = Join-Path $backupRoot $retiredItem.RelativePath
+                    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $retiredBackup) -Force
+                    if (Test-Path -LiteralPath $retiredPath -PathType Container) {
+                        Move-CustomizationDirectoryExact -SourcePath $retiredPath -DestinationPath $retiredBackup
+                    } else {
+                        Move-Item -LiteralPath $retiredPath -Destination $retiredBackup -Force
+                    }
+                }
+
+                $retiredHookDrift = @($status | Where-Object { $_.Kind -eq 'RetiredHook' -and $_.State -ne 'InSync' })
+                if ($retiredHookDrift.Count -gt 0) {
+                    $retiredHooksSpec = Get-CustomizationRetiredHooksSpec -Target $targetConfig
+                    if ($null -ne $retiredHooksSpec) {
+                        $retiredEntriesToRemove = @($retiredHooksSpec.Entries | Where-Object {
+                            $retiredHookDrift.Name -contains [string]$_.id
+                        })
+                        if (@($retiredHookDrift | Where-Object { $_.RegistrationState -ne 'InSync' }).Count -gt 0) {
+                            $retiredHooksTarget = Join-Path $resolvedHome $retiredHooksSpec.Destination
+                            $retiredHooksBackup = Join-Path $backupRoot $retiredHooksSpec.Destination
+                            if ((Test-Path -LiteralPath $retiredHooksTarget -PathType Leaf) -and -not (Test-Path -LiteralPath $retiredHooksBackup)) {
+                                $null = New-Item -ItemType Directory -Path (Split-Path -Parent $retiredHooksBackup) -Force
+                                Copy-Item -LiteralPath $retiredHooksTarget -Destination $retiredHooksBackup -Force
+                            }
+                            Remove-CustomizationRetiredHooksFromFile `
+                                -HooksPath $retiredHooksTarget `
+                                -Entries $retiredEntriesToRemove `
+                                -HomePath $resolvedHome `
+                                -Format $retiredHooksSpec.Format
+                        }
+                        $removedScripts = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                        $hooksBaseFull = [IO.Path]::GetFullPath((Join-Path $resolvedHome 'hooks'))
+                        foreach ($entry in $retiredEntriesToRemove) {
+                            $scriptRel = [string]$entry.script
+                            if (-not $removedScripts.Add($scriptRel)) { continue }
+                            $scriptTarget = Join-Path $resolvedHome $scriptRel
+                            if (-not (Test-Path -LiteralPath $scriptTarget -PathType Leaf)) { continue }
+                            $scriptBackup = Join-Path $backupRoot $scriptRel
+                            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $scriptBackup) -Force
+                            Move-Item -LiteralPath $scriptTarget -Destination $scriptBackup -Force
+                            $parentDir = Split-Path -Parent $scriptTarget
+                            $parentFull = [IO.Path]::GetFullPath($parentDir)
+                            if ($parentFull.StartsWith($hooksBaseFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -and
+                                (Test-Path -LiteralPath $parentFull -PathType Container) -and
+                                @(Get-ChildItem -LiteralPath $parentFull -Force).Count -eq 0) {
+                                Remove-Item -LiteralPath $parentFull
+                            }
+                        }
                     }
                 }
 
@@ -305,7 +362,7 @@ foreach ($targetName in $selectedTargets) {
     Write-Host "Previous files, when present, were backed up under $backupRoot"
     # Only a changed definition needs re-trust or a new session; the agents run
     # the script file by path, so a script-only update takes effect immediately.
-    $hookRegistrationDrift = @($hookDrift | Where-Object { $_.RegistrationState -ne 'InSync' })
+    $hookRegistrationDrift = @((@($hookDrift) + @($retiredHookDrift)) | Where-Object { $_.RegistrationState -ne 'InSync' })
     if ($targetName -eq 'codex' -and $hookRegistrationDrift.Count -gt 0) {
         Write-Warning 'Codex skips any new or changed personal hook definition until you start Codex, open /hooks, and trust each definition marked for review.'
     }

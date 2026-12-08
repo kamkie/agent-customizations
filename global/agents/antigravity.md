@@ -6,8 +6,6 @@ Use an `antigravity/<short-task-slug>` branch when creating a new task-owned bra
 
 Antigravity enforces a 24,000-byte per-file rule cap on installed `rules/AGENTS.md`; keep compiled Antigravity instructions within that limit.
 
-Pair `session-ledger` with `update_steps`; managed `session-ledger` plugin hooks (`PreInvocation`, `Stop`) re-anchor open work and guard against premature stops.
-
 ## Subagents and delegation
 
 Use `invoke_subagent` for normal scoped delegation; use `/swarm` only when the user explicitly invokes it.

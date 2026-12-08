@@ -4,8 +4,6 @@
 
 Before committing in a Claude-managed worktree with detached HEAD, create a `claude/<short-task-slug>` branch.
 
-Pair `session-ledger` with native task/todo tools; managed `session-ledger` hooks (`UserPromptSubmit`, `Stop`, `SessionEnd`) re-anchor open work and guard against premature stops.
-
 ## Subagents and delegation
 
 For `codex-companion.mjs task`, `--write` requests write access; use `--prompt-file` for multiline prompts.

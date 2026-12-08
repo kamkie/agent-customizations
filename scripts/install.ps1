@@ -99,6 +99,7 @@ foreach ($targetName in $selectedTargets) {
     $alreadyInSyncAfterLock = $false
     $hookDrift = @()
     $retiredHookDrift = @()
+    $removedRetiredHooks = $false
 
     if ($PSCmdlet.ShouldProcess($resolvedHome, "Install $($drift.Count) $($targetConfig.displayName) customization change(s)")) {
         New-Item -ItemType Directory -Path $resolvedHome -Force | Out-Null
@@ -150,6 +151,17 @@ foreach ($targetName in $selectedTargets) {
                         )
                     })
                     if ($bundleDrift.Count -gt 0) {
+                        $bundleRetiredHooksSpec = Get-CustomizationRetiredHooksSpec -Target $targetConfig
+                        if ($null -ne $bundleRetiredHooksSpec) {
+                            $bundleRetiredPaths = @($bundleRetiredHooksSpec.Destination.Replace('\', '/')) +
+                                @($bundleRetiredHooksSpec.Entries | ForEach-Object { ([string]$_.script).Replace('\', '/') })
+                            if (@($bundleDrift | Where-Object {
+                                    $rel = ([string]$_.RelativePath).Replace('\', '/')
+                                    $bundleRetiredPaths -contains $rel
+                                }).Count -gt 0) {
+                                $removedRetiredHooks = $true
+                            }
+                        }
                         Install-CustomizationPluginBundle `
                             -Target $targetConfig `
                             -TargetName $targetName `
@@ -289,6 +301,7 @@ foreach ($targetName in $selectedTargets) {
 
                 $retiredHookDrift = @($status | Where-Object { $_.Kind -eq 'RetiredHook' -and $_.State -ne 'InSync' })
                 if ($retiredHookDrift.Count -gt 0) {
+                    $removedRetiredHooks = $true
                     $retiredHooksSpec = Get-CustomizationRetiredHooksSpec -Target $targetConfig
                     if ($null -ne $retiredHooksSpec) {
                         $retiredEntriesToRemove = @($retiredHooksSpec.Entries | Where-Object {
@@ -368,5 +381,8 @@ foreach ($targetName in $selectedTargets) {
     }
     if ($targetName -eq 'claude' -and $hookRegistrationDrift.Count -gt 0) {
         Write-Warning 'Claude Code applies changed hook definitions when a new session starts; sessions already running keep their captured hook snapshot.'
+    }
+    if ($removedRetiredHooks) {
+        Write-Warning "Retired $($targetConfig.displayName) hook script(s) or registration(s) were removed; restart any already-running $($targetConfig.displayName) sessions so their cached hook snapshot stops invoking removed scripts."
     }
 }

@@ -665,6 +665,9 @@ try {
     & $installer -Target All -CodexHome $retireCodex -ClaudeHome $retireClaude -CopilotHome $retireCopilot -AntigravityHome $retireAgy -AllowDirty -AllowNonMain -WarningVariable retireWarnings | Out-Null
     $retireWarnText = @($retireWarnings | ForEach-Object { [string]$_ })
     Assert-True ($retireWarnText -match 'trust each definition' -and $retireWarnText -match 'captured hook snapshot') 'Removing retired hook registrations must emit Codex and Claude hook-change warnings.'
+    Assert-True ($retireWarnText -match 'restart any already-running Codex sessions' -and
+        $retireWarnText -match 'restart any already-running Claude Code sessions' -and
+        $retireWarnText -match 'restart any already-running Antigravity sessions') 'Removing retired hooks must warn to restart already-running sessions for each affected target.'
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target All -CodexHome $retireCodex -ClaudeHome $retireClaude -CopilotHome $retireCopilot -AntigravityHome $retireAgy -SummaryOnly | Out-Null
     Assert-True ($LASTEXITCODE -eq 0) 'status.ps1 must report InSync after retired session-ledger cleanup.'
     foreach ($homeDir in @($retireCodex, $retireClaude, $retireCopilot)) {

@@ -748,6 +748,7 @@ async function runTurn(client, threadId, startFn) {
         }
         break;
       case "item/started": {
+        if (msgThreadId && msgThreadId !== activeThreadId) break;
         const item = params.item;
         if (item?.type === "commandExecution" && item.command) {
           logStderr(`Running: ${shorten(item.command, 110)}`);
@@ -757,11 +758,12 @@ async function runTurn(client, threadId, startFn) {
         break;
       }
       case "item/completed": {
+        if (msgThreadId && msgThreadId !== activeThreadId) break;
         const item = params.item;
         if (!item) break;
         if (item.type === "commandExecution" && item.command) {
           commandsRun.push(item.command);
-        } else if (item.type === "agentMessage" && typeof item.text === "string" && msgThreadId === activeThreadId) {
+        } else if (item.type === "agentMessage" && typeof item.text === "string") {
           lastAgentMessage = item.text;
         } else if (item.type === "exitedReviewMode" && typeof item.review === "string") {
           reviewText = item.review;
@@ -776,6 +778,11 @@ async function runTurn(client, threadId, startFn) {
         break;
       }
       case "error":
+        if (msgThreadId && msgThreadId !== activeThreadId) break;
+        if (params.willRetry) {
+          logStderr(`Transient Codex error (retrying): ${params.error?.message || JSON.stringify(params.error ?? params)}`);
+          break;
+        }
         errorObj = params.error ?? params;
         logStderr(`Codex error: ${errorObj?.message || JSON.stringify(errorObj)}`);
         break;
@@ -815,13 +822,14 @@ async function runTurn(client, threadId, startFn) {
     }
 
     const finalTurn = await donePromise;
+    const status = finalTurn?.status ?? "unknown";
     return {
       threadId: activeThreadId,
       turnId: finalTurn?.id ?? turnId,
-      status: finalTurn?.status ?? "unknown",
+      status,
       reviewText: reviewText || lastAgentMessage,
       commandsRun,
-      error: errorObj || finalTurn?.error || null
+      error: status === "completed" ? (finalTurn?.error ?? null) : (finalTurn?.error ?? errorObj ?? null)
     };
   } finally {
     detachExit();

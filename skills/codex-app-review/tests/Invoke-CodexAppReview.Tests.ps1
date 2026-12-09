@@ -125,6 +125,10 @@ rl.on("line", (line) => {
       const tid = msg.params.threadId;
       send({ id: msg.id, result: { turn: { id: "turn-adv-1", status: "inProgress" } } });
       send({ method: "turn/started", params: { threadId: tid, turn: { id: "turn-adv-1" } } });
+      if (behavior === "transient-error") {
+        send({ method: "error", params: { threadId: "other-thread-id", error: { message: "unrelated thread error" } } });
+        send({ method: "error", params: { threadId: tid, willRetry: true, error: { message: "transient 429" } } });
+      }
       send({ method: "item/started", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
       send({ method: "item/completed", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
       send({ method: "item/completed", params: { threadId: tid, item: { type: "agentMessage", text: "No defects found.\n\nANOTHER ROUND: no — clean diff." } } });
@@ -294,6 +298,20 @@ rl.on("line", (line) => {
     }
     Assert-True ($crashRun.ExitCode -eq 1) "Expected crash exit 1, got $($crashRun.ExitCode)"
     Assert-True ($crashRun.Stderr -match 'exited unexpectedly') "Expected crash diagnostic: $($crashRun.Stderr)"
+
+    # 5b. Transient retried error and foreign-thread error do not pollute completed payload.error
+    $transientRun = Invoke-NodeRunner @(
+        '--cwd', $repo,
+        '--commit', $headSha,
+        '--json'
+    ) @{
+        CODEX_APP_REVIEW_BIN = $fakeServer
+        FAKE_BEHAVIOR = 'transient-error'
+    }
+    Assert-True ($transientRun.ExitCode -eq 0) "Expected transient-error run exit 0, got $($transientRun.ExitCode): $($transientRun.Stderr)"
+    $jsonTransient = $transientRun.Stdout | ConvertFrom-Json
+    Assert-True ($jsonTransient.status -eq 'completed') 'Expected completed status after transient retry.'
+    Assert-True ($null -eq $jsonTransient.error) "Expected null error after successful completion, got: $($jsonTransient.error)"
 
     # 6. Moving HEAD during committed range review fails the round
     $moveRun = Invoke-NodeRunner @(

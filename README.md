@@ -23,6 +23,9 @@ deployment targets.
   - `skills/clean-copy` — remove redundant interface copy while preserving
     information users need to act, shared by Codex, Claude Code, GitHub
     Copilot, and Antigravity.
+  - `skills/codex-app-review` — read-only Codex code reviews through
+    `codex app-server` with persisted threads visible in Codex Desktop, shared
+    by Claude Code, GitHub Copilot, and Antigravity.
   - `skills/convene-model-panel` — a panel of named models that propose or
     review in rounds, with version-bound approval and a round limit,
     coordinated from Claude Code.

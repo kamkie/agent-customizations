@@ -38,6 +38,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Instruction action dispatcher and observation test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\claude-runner\tests\Invoke-ClaudeRunner.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Claude runner tests failed.' }
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\codex-app-review\tests\Invoke-CodexAppReview.Tests.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Codex app review tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\cross-agent-review\tests\Invoke-CrossAgentReview.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Cross-agent review range-routing test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\lavish\tests\Invoke-Lavish.Tests.ps1')

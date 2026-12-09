@@ -202,6 +202,7 @@
       ],
       "skills": [
         "clean-copy",
+        "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
         "dyslexia-friendly-formatter",
@@ -239,6 +240,7 @@
       "skills": [
         "claude-runner",
         "clean-copy",
+        "codex-app-review",
         "cross-agent-review",
         "dyslexia-friendly-formatter",
         "execute-campaign-work-item",
@@ -290,6 +292,7 @@
       "skills": [
         "claude-runner",
         "clean-copy",
+        "codex-app-review",
         "cross-agent-review",
         "dyslexia-friendly-formatter",
         "execute-campaign-work-item",

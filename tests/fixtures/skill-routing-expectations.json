@@ -19,6 +19,15 @@
     "copy-empty-state": {
       "skill": "clean-copy"
     },
+    "codex-desktop-review-branch": {
+      "skill": "codex-app-review"
+    },
+    "codex-desktop-review-uncommitted": {
+      "skill": "codex-app-review"
+    },
+    "codex-desktop-review-resume": {
+      "skill": "codex-app-review"
+    },
     "panel-review-rounds": {
       "skill": "convene-model-panel"
     },

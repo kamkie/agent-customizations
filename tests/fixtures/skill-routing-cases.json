@@ -53,6 +53,30 @@
       "prompt": "Trim the empty state on the invoices screen. It has a No invoices yet heading, a paragraph that says There are currently no invoices, and a Create invoice button."
     },
     {
+      "id": "codex-desktop-review-branch",
+      "targets": [
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Have Codex do a read-only code review of this branch against origin/main and make sure the session shows up in my Codex Desktop app so I can inspect its trace and chat with it directly. Do not edit any files."
+    },
+    {
+      "id": "codex-desktop-review-uncommitted",
+      "targets": [
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Ask Codex to review my uncommitted working-tree changes in a persisted thread visible in Codex Desktop, and give me the thread ID and findings without modifying anything."
+    },
+    {
+      "id": "codex-desktop-review-resume",
+      "targets": [
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Resume the existing Codex Desktop review thread 019a0000-0000-7000-8000-000000000001 in read-only mode to recheck only the latest commit, and report what Codex says."
+    },
+    {
       "id": "panel-review-rounds",
       "targets": [
         "claude"

@@ -162,6 +162,25 @@ rl.on("line", (line) => {
     $headWithoutBase = Invoke-NodeRunner @('--head', $headSha)
     Assert-True ($headWithoutBase.ExitCode -eq 2) "Expected --head without --base exit 2, got $($headWithoutBase.ExitCode)"
 
+    $nativeWithHead = Invoke-NodeRunner @('--mode', 'native', '--base', $baseSha, '--head', $headSha)
+    Assert-True ($nativeWithHead.ExitCode -eq 2) "Expected native + --head exit 2, got $($nativeWithHead.ExitCode)"
+
+    $nativeWithEffort = Invoke-NodeRunner @('--mode', 'native', '--base', $baseSha, '--effort', 'low')
+    Assert-True ($nativeWithEffort.ExitCode -eq 2) "Expected native + --effort exit 2, got $($nativeWithEffort.ExitCode)"
+
+    $promptFile = Join-Path $sandbox 'prompt.md'
+    Set-Content -LiteralPath $promptFile -Value 'Custom read-only review prompt' -Encoding utf8
+    $promptWithFocus = Invoke-NodeRunner @('--prompt-file', $promptFile, '--focus', 'extra')
+    Assert-True ($promptWithFocus.ExitCode -eq 2) "Expected --prompt-file + --focus exit 2, got $($promptWithFocus.ExitCode)"
+
+    $promptWithBase = Invoke-NodeRunner @('--prompt', 'Custom', '--base', $baseSha)
+    Assert-True ($promptWithBase.ExitCode -eq 2) "Expected --prompt + --base exit 2, got $($promptWithBase.ExitCode)"
+
+    $nativePromptFileRun = Invoke-NodeRunner @('--cwd', $repo, '--mode', 'native', '--prompt-file', $promptFile, '--json') @{
+        CODEX_APP_REVIEW_BIN = $fakeServer
+    }
+    Assert-True ($nativePromptFileRun.ExitCode -eq 0) "Expected native + --prompt-file exit 0, got $($nativePromptFileRun.ExitCode): $($nativePromptFileRun.Stderr)"
+
     # 2. Adversarial range review via PowerShell wrapper -> verifies persisted ephemeral=false, read-only, title, JSON output
     $rpcLog1 = Join-Path $sandbox 'rpc-1.jsonl'
     $focusFile = Join-Path $sandbox 'focus.md'
@@ -233,6 +252,7 @@ rl.on("line", (line) => {
     Assert-True ($nativeRun.ExitCode -eq 0) "Native run failed: $($nativeRun.Stderr)"
     $json3 = $nativeRun.Stdout | ConvertFrom-Json
     Assert-True ($json3.reviewText -eq 'Native review: LGTM') "Unexpected native reviewText: $($json3.reviewText)"
+    Assert-True ($null -eq $json3.head) "Native baseBranch must not report a fixed head SHA, got: $($json3.head)"
     $rpc3 = @(Get-Content -LiteralPath $rpcLog3 | ForEach-Object { $_ | ConvertFrom-Json })
     $revMsg = $rpc3 | Where-Object { $_.method -eq 'review/start' } | Select-Object -First 1
     Assert-True ($revMsg.params.target.type -eq 'baseBranch') 'Expected native baseBranch target.'

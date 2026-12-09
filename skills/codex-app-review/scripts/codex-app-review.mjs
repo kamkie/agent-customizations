@@ -173,10 +173,6 @@ function parseArgs(argv) {
     logStderr(`Invalid --effort "${opts.effort}". Expected one of: none, minimal, low, medium, high, xhigh.`);
     process.exit(2);
   }
-  if (opts.mode === "native" && opts.focus && !opts.prompt) {
-    logStderr("Native review mode does not accept --focus; use --mode adversarial (default) or --prompt.");
-    process.exit(2);
-  }
   if (opts.focus && opts.focusFile) {
     logStderr("Pass either --focus or --focus-file, not both.");
     process.exit(2);
@@ -201,10 +197,6 @@ function parseArgs(argv) {
       process.exit(2);
     }
     opts.focus = fs.readFileSync(opts.focusFile, "utf8").trim();
-    if (opts.mode === "native" && opts.focus && !opts.prompt) {
-      logStderr("Native review mode does not accept --focus-file; use --mode adversarial (default) or --prompt-file.");
-      process.exit(2);
-    }
   }
   if (opts.promptFile) {
     if (!fs.existsSync(opts.promptFile)) {
@@ -212,6 +204,25 @@ function parseArgs(argv) {
       process.exit(2);
     }
     opts.prompt = fs.readFileSync(opts.promptFile, "utf8").trim();
+  }
+
+  if (opts.prompt && (opts.focus || scopeCount > 0 || opts.head)) {
+    logStderr("--prompt/--prompt-file cannot be combined with --focus/--focus-file or scope flags (--base, --head, --commit, --uncommitted).");
+    process.exit(2);
+  }
+  if (opts.mode === "native") {
+    if (opts.focus) {
+      logStderr("Native review mode does not accept --focus/--focus-file; use --mode adversarial (default) or --prompt/--prompt-file.");
+      process.exit(2);
+    }
+    if (opts.head) {
+      logStderr("Native review mode does not accept --head because baseBranch reviews against the current checkout; use --mode adversarial.");
+      process.exit(2);
+    }
+    if (opts.effort) {
+      logStderr("Native review mode does not accept --effort; use --mode adversarial.");
+      process.exit(2);
+    }
   }
 
   return opts;
@@ -255,16 +266,15 @@ function resolveScope(cwd, opts) {
   const repoName = path.basename(effectiveCwd);
 
   if (opts.prompt) {
-    const head = gitTop ? tryGit(effectiveCwd, ["rev-parse", "HEAD"]) : null;
     return {
       cwd: effectiveCwd,
       repoName,
       isGit: Boolean(gitTop),
       scope: "custom",
-      base: opts.base ? tryGit(effectiveCwd, ["rev-parse", "--verify", `${opts.base}^{commit}`]) ?? opts.base : null,
-      baseRef: opts.base,
-      head,
-      commit: opts.commit,
+      base: null,
+      baseRef: null,
+      head: null,
+      commit: null,
       label: "custom prompt",
       checkHeadStable: false
     };
@@ -325,9 +335,10 @@ function resolveScope(cwd, opts) {
       ["rev-parse", "--verify", `${upperRef}^{commit}`],
       `Cannot resolve head ref: ${upperRef}`
     );
-    if (resolvedBase === resolvedHead) {
+    if (opts.mode !== "native" && resolvedBase === resolvedHead) {
       throw new Error(`Nothing committed between ${opts.base} and ${upperRef}.`);
     }
+    const isNativeBaseBranch = opts.mode === "native";
     return {
       cwd: effectiveCwd,
       repoName,
@@ -335,10 +346,10 @@ function resolveScope(cwd, opts) {
       scope: "range",
       base: resolvedBase,
       baseRef: opts.base,
-      head: resolvedHead,
+      head: isNativeBaseBranch ? null : resolvedHead,
       commit: null,
-      label: `${branch} ${resolvedBase.slice(0, 7)}..${resolvedHead.slice(0, 7)}`,
-      checkHeadStable: upperRef === "HEAD"
+      label: isNativeBaseBranch ? `${branch} vs ${opts.base}` : `${branch} ${resolvedBase.slice(0, 7)}..${resolvedHead.slice(0, 7)}`,
+      checkHeadStable: !isNativeBaseBranch && upperRef === "HEAD"
     };
   }
 
@@ -363,6 +374,7 @@ function resolveScope(cwd, opts) {
   const defaultBranch = originHead ? originHead.replace(/^origin\//, "") : "main";
   const mergeBase = tryGit(effectiveCwd, ["merge-base", `origin/${defaultBranch}`, "HEAD"]);
   if (mergeBase && mergeBase !== headSha) {
+    const isNativeBaseBranch = opts.mode === "native";
     return {
       cwd: effectiveCwd,
       repoName,
@@ -370,10 +382,10 @@ function resolveScope(cwd, opts) {
       scope: "range",
       base: mergeBase,
       baseRef: defaultBranch,
-      head: headSha,
+      head: isNativeBaseBranch ? null : headSha,
       commit: null,
-      label: `${branch} ${mergeBase.slice(0, 7)}..${headSha.slice(0, 7)}`,
-      checkHeadStable: true
+      label: isNativeBaseBranch ? `${branch} vs ${defaultBranch}` : `${branch} ${mergeBase.slice(0, 7)}..${headSha.slice(0, 7)}`,
+      checkHeadStable: !isNativeBaseBranch
     };
   }
 

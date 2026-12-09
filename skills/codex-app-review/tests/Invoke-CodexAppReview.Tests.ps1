@@ -318,6 +318,24 @@ rl.on("line", (line) => {
     Assert-True ($jsonTransient.status -eq 'completed') 'Expected completed status after transient retry.'
     Assert-True ($null -eq $jsonTransient.error) "Expected null error after successful completion, got: $($jsonTransient.error)"
 
+    # 5c. Root commit review reports base as null (not unresolvable <sha>^)
+    $rootOnlyRepo = Join-Path $sandbox 'root-only-repo'
+    $null = New-Item -ItemType Directory -Path $rootOnlyRepo -Force
+    Invoke-GitChecked -Repo $rootOnlyRepo -Arguments @('init', '-b', 'main') | Out-Null
+    Invoke-GitChecked -Repo $rootOnlyRepo -Arguments @('config', 'user.email', 'test@example.com') | Out-Null
+    Invoke-GitChecked -Repo $rootOnlyRepo -Arguments @('config', 'user.name', 'Test User') | Out-Null
+    Set-Content -LiteralPath (Join-Path $rootOnlyRepo 'init.txt') -Value "init`n" -Encoding utf8
+    Invoke-GitChecked -Repo $rootOnlyRepo -Arguments @('add', 'init.txt') | Out-Null
+    Invoke-GitChecked -Repo $rootOnlyRepo -Arguments @('commit', '-m', 'Root commit') | Out-Null
+    $rootSha = Invoke-GitChecked -Repo $rootOnlyRepo -Arguments @('rev-parse', 'HEAD')
+    $rootRun = Invoke-NodeRunner @('--cwd', $rootOnlyRepo, '--json') @{
+        CODEX_APP_REVIEW_BIN = $fakeServer
+    }
+    Assert-True ($rootRun.ExitCode -eq 0) "Root commit run failed: $($rootRun.Stderr)"
+    $jsonRoot = $rootRun.Stdout | ConvertFrom-Json
+    Assert-True ($jsonRoot.head -eq $rootSha) "Expected root commit head $rootSha, got: $($jsonRoot.head)"
+    Assert-True ($null -eq $jsonRoot.base) "Expected null base for root commit, got: $($jsonRoot.base)"
+
     # 6. Moving HEAD during committed range review fails the round
     $moveRun = Invoke-NodeRunner @(
         '--cwd', $repo,

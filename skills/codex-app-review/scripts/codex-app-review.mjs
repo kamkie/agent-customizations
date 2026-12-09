@@ -308,14 +308,15 @@ function resolveScope(cwd, opts) {
       ["rev-parse", "--verify", `${opts.commit}^{commit}`],
       `Cannot resolve commit: ${opts.commit}`
     );
+    const parentSha = tryGit(effectiveCwd, ["rev-parse", "--verify", `${commitSha}^`]);
     const shortSha = commitSha.slice(0, 8);
     return {
       cwd: effectiveCwd,
       repoName,
       isGit: true,
       scope: "commit",
-      base: `${commitSha}^`,
-      baseRef: `${commitSha}^`,
+      base: parentSha,
+      baseRef: parentSha,
       head: commitSha,
       commit: commitSha,
       label: `commit ${shortSha}`,
@@ -390,13 +391,14 @@ function resolveScope(cwd, opts) {
   }
 
   // Fallback on default branch with clean tree: review latest commit HEAD.
+  const headParent = tryGit(effectiveCwd, ["rev-parse", "--verify", `${headSha}^`]);
   return {
     cwd: effectiveCwd,
     repoName,
     isGit: true,
     scope: "commit",
-    base: `${headSha}^`,
-    baseRef: `${headSha}^`,
+    base: headParent,
+    baseRef: headParent,
     head: headSha,
     commit: headSha,
     label: `commit ${headSha.slice(0, 8)}`,

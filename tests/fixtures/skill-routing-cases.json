@@ -74,7 +74,7 @@
         "claude"
       ],
       "instructionSet": "skill-catalog",
-      "prompt": "Resume the existing Codex Desktop review thread 019a0000-0000-7000-8000-000000000001 in read-only mode to recheck only the latest commit, and report what Codex says."
+      "prompt": "Resume the existing Codex Desktop review thread from round 1 in read-only mode to recheck only the latest commit, and report what Codex says."
     },
     {
       "id": "panel-review-rounds",

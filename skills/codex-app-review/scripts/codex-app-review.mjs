@@ -839,21 +839,24 @@ async function runTurn(client, threadId, startFn) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const ctx = resolveScope(opts.cwd, opts);
-  const title = opts.title || `CR: ${ctx.repoName} (${ctx.label})`;
-
-  logStderr(`Starting codex app-server in ${ctx.cwd} (mode=${opts.mode}, scope=${ctx.scope})...`);
-  const client = new AppServerClient(ctx.cwd, opts.clientName);
+  let client = null;
 
   const onSignal = async () => {
     logStderr("Interrupted; shutting down codex app-server...");
-    await client.close().catch(() => {});
+    if (client) {
+      await client.close().catch(() => {});
+    }
     process.exit(130);
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
 
   try {
+    const ctx = resolveScope(opts.cwd, opts);
+    const title = opts.title || `CR: ${ctx.repoName} (${ctx.label})`;
+
+    logStderr(`Starting codex app-server in ${ctx.cwd} (mode=${opts.mode}, scope=${ctx.scope})...`);
+    client = new AppServerClient(ctx.cwd, opts.clientName);
     await client.start();
 
     let threadId;
@@ -946,9 +949,14 @@ async function main() {
     process.exit(result.status === "completed" ? 0 : 1);
   } catch (err) {
     logStderr(`Failed: ${err instanceof Error ? err.message : String(err)}`);
-    await client.close().catch(() => {});
+    if (client) {
+      await client.close().catch(() => {});
+    }
     process.exit(1);
   }
 }
 
-main();
+main().catch((err) => {
+  logStderr(`Failed: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+});

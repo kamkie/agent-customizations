@@ -166,6 +166,11 @@ rl.on("line", (line) => {
     $headWithoutBase = Invoke-NodeRunner @('--head', $headSha)
     Assert-True ($headWithoutBase.ExitCode -eq 2) "Expected --head without --base exit 2, got $($headWithoutBase.ExitCode)"
 
+    $emptyRange = Invoke-NodeRunner @('--cwd', $repo, '--base', 'HEAD')
+    Assert-True ($emptyRange.ExitCode -eq 1) "Expected empty range exit 1, got $($emptyRange.ExitCode)"
+    Assert-True ($emptyRange.Stderr -match '^\[codex-app-review\] Failed: Nothing committed between HEAD and HEAD') "Expected clean prefixed error without stack trace, got: $($emptyRange.Stderr)"
+    Assert-True ($emptyRange.Stderr -notmatch 'at resolveScope') "Scope error must not emit raw Node stack trace: $($emptyRange.Stderr)"
+
     $nativeWithHead = Invoke-NodeRunner @('--mode', 'native', '--base', $baseSha, '--head', $headSha)
     Assert-True ($nativeWithHead.ExitCode -eq 2) "Expected native + --head exit 2, got $($nativeWithHead.ExitCode)"
 

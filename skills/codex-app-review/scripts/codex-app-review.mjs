@@ -484,7 +484,13 @@ function resolveCodexSpawnSpec() {
       if (fs.existsSync(jsPath)) {
         return { command: process.execPath, args: [jsPath, "app-server"], shell: false };
       }
-      return { command: override, args: ["app-server"], shell: true };
+      return {
+        command: process.env.ComSpec || "cmd.exe",
+        args: ["/d", "/s", "/c", `""${override}" app-server"`],
+        shell: false,
+        windowsVerbatimArguments: true,
+        killTree: true
+      };
     }
     return { command: override, args: ["app-server"], shell: false };
   }
@@ -564,12 +570,13 @@ class AppServerClient {
 
   async start() {
     const spec = resolveCodexSpawnSpec();
-    this.usedShell = spec.shell;
+    this.usedShell = Boolean(spec.shell || spec.killTree);
     this.proc = spawn(spec.command, spec.args, {
       cwd: this.cwd,
       env: process.env,
       stdio: ["pipe", "pipe", "pipe"],
       shell: spec.shell,
+      windowsVerbatimArguments: Boolean(spec.windowsVerbatimArguments),
       windowsHide: true
     });
 

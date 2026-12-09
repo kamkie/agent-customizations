@@ -336,9 +336,11 @@ rl.on("line", (line) => {
     Assert-True ($jsonRoot.head -eq $rootSha) "Expected root commit head $rootSha, got: $($jsonRoot.head)"
     Assert-True ($null -eq $jsonRoot.base) "Expected null base for root commit, got: $($jsonRoot.base)"
 
-    # 5d. Windows .cmd shim override in CODEX_APP_REVIEW_BIN spawns cleanly
+    # 5d. Windows .cmd shim override in CODEX_APP_REVIEW_BIN spawns cleanly (including paths with spaces)
     if ($IsWindows) {
-        $fakeCmd = Join-Path $sandbox 'fake-codex.cmd'
+        $spacedDir = Join-Path $sandbox 'dir with spaces'
+        $null = New-Item -ItemType Directory -Path $spacedDir -Force
+        $fakeCmd = Join-Path $spacedDir 'fake-codex.cmd'
         "@echo off`r`nnode `"$fakeServer`" %*`r`n" | Set-Content -LiteralPath $fakeCmd -Encoding ascii
         $cmdRun = Invoke-NodeRunner @('--cwd', $repo, '--commit', $headSha, '--json') @{
             CODEX_APP_REVIEW_BIN = $fakeCmd

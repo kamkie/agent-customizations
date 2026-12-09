@@ -371,8 +371,8 @@ function resolveScope(cwd, opts) {
   }
 
   const originHead = tryGit(effectiveCwd, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
-  const defaultBranch = originHead ? originHead.replace(/^origin\//, "") : "main";
-  const mergeBase = tryGit(effectiveCwd, ["merge-base", `origin/${defaultBranch}`, "HEAD"]);
+  const defaultRef = originHead || "origin/main";
+  const mergeBase = tryGit(effectiveCwd, ["merge-base", defaultRef, "HEAD"]);
   if (mergeBase && mergeBase !== headSha) {
     const isNativeBaseBranch = opts.mode === "native";
     return {
@@ -381,10 +381,10 @@ function resolveScope(cwd, opts) {
       isGit: true,
       scope: "range",
       base: mergeBase,
-      baseRef: defaultBranch,
+      baseRef: defaultRef,
       head: isNativeBaseBranch ? null : headSha,
       commit: null,
-      label: isNativeBaseBranch ? `${branch} vs ${defaultBranch}` : `${branch} ${mergeBase.slice(0, 7)}..${headSha.slice(0, 7)}`,
+      label: isNativeBaseBranch ? `${branch} vs ${defaultRef}` : `${branch} ${mergeBase.slice(0, 7)}..${headSha.slice(0, 7)}`,
       checkHeadStable: !isNativeBaseBranch
     };
   }

@@ -257,6 +257,32 @@ rl.on("line", (line) => {
     $revMsg = $rpc3 | Where-Object { $_.method -eq 'review/start' } | Select-Object -First 1
     Assert-True ($revMsg.params.target.type -eq 'baseBranch') 'Expected native baseBranch target.'
 
+    # 4b. Auto-detected native branch review uses origin/<defaultBranch> rather than stale local main
+    $originRepo = Join-Path $sandbox 'origin-repo'
+    $null = New-Item -ItemType Directory -Path $originRepo -Force
+    Invoke-GitChecked -Repo $originRepo -Arguments @('init', '-b', 'main') | Out-Null
+    Invoke-GitChecked -Repo $originRepo -Arguments @('config', 'user.email', 'test@example.com') | Out-Null
+    Invoke-GitChecked -Repo $originRepo -Arguments @('config', 'user.name', 'Test User') | Out-Null
+    Set-Content -LiteralPath (Join-Path $originRepo 'base.txt') -Value "base`n" -Encoding utf8
+    Invoke-GitChecked -Repo $originRepo -Arguments @('add', 'base.txt') | Out-Null
+    Invoke-GitChecked -Repo $originRepo -Arguments @('commit', '-m', 'Base commit') | Out-Null
+    $originBaseSha = Invoke-GitChecked -Repo $originRepo -Arguments @('rev-parse', 'HEAD')
+    Invoke-GitChecked -Repo $originRepo -Arguments @('update-ref', 'refs/remotes/origin/main', $originBaseSha) | Out-Null
+    Invoke-GitChecked -Repo $originRepo -Arguments @('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main') | Out-Null
+    Invoke-GitChecked -Repo $originRepo -Arguments @('checkout', '-b', 'feature/test') | Out-Null
+    Set-Content -LiteralPath (Join-Path $originRepo 'feat.txt') -Value "feat`n" -Encoding utf8
+    Invoke-GitChecked -Repo $originRepo -Arguments @('add', 'feat.txt') | Out-Null
+    Invoke-GitChecked -Repo $originRepo -Arguments @('commit', '-m', 'Feature commit') | Out-Null
+    $rpcLogAutoNative = Join-Path $sandbox 'rpc-auto-native.jsonl'
+    $autoNativeRun = Invoke-NodeRunner @('--cwd', $originRepo, '--mode', 'native', '--json') @{
+        CODEX_APP_REVIEW_BIN = $fakeServer
+        FAKE_RPC_LOG = $rpcLogAutoNative
+    }
+    Assert-True ($autoNativeRun.ExitCode -eq 0) "Auto native run failed: $($autoNativeRun.Stderr)"
+    $rpcAutoNative = @(Get-Content -LiteralPath $rpcLogAutoNative | ForEach-Object { $_ | ConvertFrom-Json })
+    $autoRevMsg = $rpcAutoNative | Where-Object { $_.method -eq 'review/start' } | Select-Object -First 1
+    Assert-True ($autoRevMsg.params.target.branch -eq 'origin/main') "Expected origin/main baseBranch, got: $($autoRevMsg.params.target.branch)"
+
     # 5. Mid-turn child crash fails promptly without hanging
     $crashRun = Invoke-NodeRunner @(
         '--cwd', $repo,

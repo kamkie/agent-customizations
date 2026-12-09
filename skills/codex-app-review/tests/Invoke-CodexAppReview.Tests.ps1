@@ -336,6 +336,18 @@ rl.on("line", (line) => {
     Assert-True ($jsonRoot.head -eq $rootSha) "Expected root commit head $rootSha, got: $($jsonRoot.head)"
     Assert-True ($null -eq $jsonRoot.base) "Expected null base for root commit, got: $($jsonRoot.base)"
 
+    # 5d. Windows .cmd shim override in CODEX_APP_REVIEW_BIN spawns cleanly
+    if ($IsWindows) {
+        $fakeCmd = Join-Path $sandbox 'fake-codex.cmd'
+        "@echo off`r`nnode `"$fakeServer`" %*`r`n" | Set-Content -LiteralPath $fakeCmd -Encoding ascii
+        $cmdRun = Invoke-NodeRunner @('--cwd', $repo, '--commit', $headSha, '--json') @{
+            CODEX_APP_REVIEW_BIN = $fakeCmd
+        }
+        Assert-True ($cmdRun.ExitCode -eq 0) "Windows .cmd override failed ($($cmdRun.ExitCode)): $($cmdRun.Stderr)"
+        $jsonCmd = $cmdRun.Stdout | ConvertFrom-Json
+        Assert-True ($jsonCmd.status -eq 'completed') 'Expected completed status for .cmd override.'
+    }
+
     # 6. Moving HEAD during committed range review fails the round
     $moveRun = Invoke-NodeRunner @(
         '--cwd', $repo,

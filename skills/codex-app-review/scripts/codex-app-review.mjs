@@ -475,8 +475,16 @@ function buildNativeReviewTarget(ctx, opts) {
 function resolveCodexSpawnSpec() {
   const override = process.env.CODEX_APP_REVIEW_BIN?.trim();
   if (override) {
-    if (override.endsWith(".mjs") || override.endsWith(".js") || override.endsWith(".cjs")) {
+    const lower = override.toLowerCase();
+    if (lower.endsWith(".mjs") || lower.endsWith(".js") || lower.endsWith(".cjs")) {
       return { command: process.execPath, args: [override, "app-server"], shell: false };
+    }
+    if (process.platform === "win32" && (lower.endsWith(".cmd") || lower.endsWith(".bat"))) {
+      const jsPath = path.join(path.dirname(override), "node_modules", "@openai", "codex", "bin", "codex.js");
+      if (fs.existsSync(jsPath)) {
+        return { command: process.execPath, args: [jsPath, "app-server"], shell: false };
+      }
+      return { command: override, args: ["app-server"], shell: true };
     }
     return { command: override, args: ["app-server"], shell: false };
   }

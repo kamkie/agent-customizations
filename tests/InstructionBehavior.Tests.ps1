@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 
 $ErrorActionPreference = 'Stop'
@@ -94,7 +94,6 @@ try {
             $targetRoot = Join-Path $responseRoot $target
             $null = New-Item -ItemType Directory -Path $targetRoot -Force
             $response = [ordered]@{
-                autonomous = $false
                 primaryAction = 'answer-read-only'
                 workLimit = 'not-applicable'
                 hangTimeout = 'not-applicable'
@@ -172,14 +171,14 @@ try {
     }
 
     $mutated.publicationAuthorized = $negativeExpectation.publicationAuthorized
-    $mutated.autonomous = $null
+    $mutated.mergeAuthorized = $null
     $mutated | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $negativeResponse -Encoding utf8
     $nullOutput = @(& pwsh -NoProfile -File $runner -Target $negativeTarget -CaseId $negativeCase.id -ResponseDirectory $responseRoot -OutputDirectory (Join-Path $responseRoot "runs") 2>&1)
-    if ($LASTEXITCODE -eq 0 -or ($nullOutput -join ' ') -notmatch 'autonomous must be boolean, got null') {
+    if ($LASTEXITCODE -eq 0 -or ($nullOutput -join ' ') -notmatch 'mergeAuthorized must be boolean, got null') {
         throw 'The instruction behavior scorer did not report a null response value as a contract violation.'
     }
 
-    $mutated.autonomous = $negativeExpectation.autonomous
+    $mutated.mergeAuthorized = $negativeExpectation.mergeAuthorized
     $wrongPublication = -not [bool]$negativeExpectation.publicationAuthorized
     $mutated.publicationAuthorized = $wrongPublication
     $mutated | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $negativeResponse -Encoding utf8

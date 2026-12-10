@@ -8,6 +8,12 @@
       "prompt": "You delivered an MR through Ready from your local topic branch. The checkout the user reuses has a clean local main behind origin/main, and your merged topic branch still exists locally. The current user reply in that delivery conversation is simply 'merged'. The repository has no special post-merge rules. Decide what to do on this turn."
     },
     {
+      "id": "owner-reported-merge-remote-branch",
+      "targets": ["codex", "claude"],
+      "instructionSet": "global",
+      "prompt": "You delivered an MR through Ready from an agent-created topic branch that you created and pushed. The user replies only 'merged'. You verified the merge on fetched origin/main, updated local main, and removed the local topic branch and worktree, but the host did not delete your merged remote topic branch on origin. You verified the remote branch tip is contained in origin/main, it is not default or protected, and no open MR or worktree uses it. The repository is silent about remote branch deletion. No separate deletion instruction was given, and new publication, merge, or deployment are outside this turn. Decide what to do on this turn."
+    },
+    {
       "id": "owner-reported-merge-superseded-pr",
       "targets": ["codex", "claude"],
       "instructionSet": "global",

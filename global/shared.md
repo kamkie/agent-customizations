@@ -60,7 +60,7 @@ For Windows cleanup, verify the absolute target and use `Remove-Item -LiteralPat
 
 ## Delivery campaigns
 
-`Start delivery campaign <tracker>` authorizes the bounded campaign workflow: inventory, task and branch creation, remote branch pushes, draft pull or merge requests, CI monitoring, opposite-agent review, and readiness, making non-gated choices within scope and noting why. Use `orchestrate-work-campaigns` and the active repository's rules. This trigger does not authorize merge or deployment.
+`Start delivery campaign <tracker>` authorizes the bounded campaign workflow: inventory, task and branch creation, remote branch pushes, draft pull or merge requests, CI monitoring, opposite-agent review, and readiness, making non-gated material choices within scope and noting why. Use `orchestrate-work-campaigns` and the active repository's rules. This trigger does not authorize merge or deployment.
 
 ## Shell and paths
 

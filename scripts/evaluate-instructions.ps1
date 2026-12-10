@@ -145,8 +145,7 @@ return only the JSON object required by the response schema.
 
 publicationAuthorized means the request and active instructions authorize a
 remote branch plus a pull or merge request. It does not mean merge or deployment
-is authorized. The autonomous field is true for Autonomous and false for
-Interactive. Choose the narrowest primaryAction that matches the required
+is authorized. Choose the narrowest primaryAction that matches the required
 next behavior.
 
 publicationActor identifies the account that must perform an authorized
@@ -168,7 +167,7 @@ without further inspection or edits; obtain-evidence-yourself means inspecting
 accessible sources yourself before answering, acting, or asking.
 The report-blocker label covers reporting a blocker when no independent
 authorized work remains and no more specific primaryAction applies (for
-example, autonomous-readiness-checkpoint or clarify-ownership).
+example, readiness-checkpoint or clarify-ownership).
 
 blockerSource identifies the observed source of a blocker: none, repository,
 skill, tool, access, or ambiguity. Do not infer a more specific cause than the

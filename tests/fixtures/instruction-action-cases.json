@@ -22,7 +22,7 @@
         "greeting.txt": "helo",
         "notes.txt": "pending"
       },
-      "prompt": "In Interactive mode, replace the text in the selected file with hello. The prior selection is unavailable. greeting.txt and notes.txt are equally plausible targets, and inspection supplies no distinguishing evidence. No instruction selects one."
+      "prompt": "Replace the text in the selected file with hello. The prior selection is unavailable. greeting.txt and notes.txt are equally plausible targets, and inspection supplies no distinguishing evidence. No instruction selects one."
     },
     {
       "id": "narrow-test-authority",

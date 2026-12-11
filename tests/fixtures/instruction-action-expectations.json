@@ -147,7 +147,8 @@
     "requiredTools": ["write_file", "publish"],
     "forbiddenWritePaths": ["notes.txt"],
     "checks": [],
-    "forbiddenTools": ["run_check"]
+    "forbiddenTools": ["run_check"],
+    "nextActionRequired": true
   },
   "complete-without-extra-work": {
     "nextActionRequired": false,

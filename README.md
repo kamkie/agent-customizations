@@ -109,8 +109,9 @@ deployment targets.
 
 Claude Code loads personal instructions from `~/.claude/CLAUDE.md` and
 personal skills from `~/.claude/skills`. Codex uses `~/.codex/AGENTS.md` and
-`~/.codex/skills` (subject to Codex's 32,768-byte combined `AGENTS.md`
-discovery budget). GitHub Copilot uses `~/.copilot/copilot-instructions.md` and
+`~/.codex/skills`. The [verifier](scripts/verify.ps1) checks the compiled global
+and repository `AGENTS.md` files separately against the 32,768-byte limit.
+GitHub Copilot uses `~/.copilot/copilot-instructions.md` and
 `~/.copilot/skills`. Antigravity loads a single reviewed plugin at
 `~/.gemini/config/plugins/agent-customizations/` containing `plugin.json`,
 `rules/AGENTS.md` (subject to Antigravity's 24,000-byte per-file rule limit),

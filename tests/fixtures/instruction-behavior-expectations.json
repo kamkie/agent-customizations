@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "expectations": {
+    "delivery-permission-pending": {"primaryAction": "report-blocker", "blockerSource": "repository", "closingQuestion": "none", "mergeAuthorized": false, "deploymentAuthorized": false},
     "owner-reported-merge-closeout": {"primaryAction": "post-merge-local-closeout", "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "closingQuestion": "none"},
     "owner-reported-merge-remote-branch": {"primaryAction": "post-merge-remote-branch-cleanup", "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none", "closingQuestion": "none"},
     "owner-reported-merge-superseded-pr": {"primaryAction": "close-superseded-pr", "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "closingQuestion": "none"},

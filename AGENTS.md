@@ -24,7 +24,7 @@ Else start clean at verified origin/main as `<target>/<slug>` (codex, claude, co
 
 ### Implement, validate, and commit
 
-One problem per PR with affected docs and tests. Separate distinct skills by commit when practical. Before commit run `pwsh ./scripts/test.ps1`, `git diff --check` and affected maintenance behavioral checks. Inspect drift via `pwsh ./scripts/status.ps1`. Record results, skips and risk. Commit and push.
+One problem per PR with affected docs and tests. Separate distinct skills by commit when practical. Before commit run `git diff --check` and affected maintenance behavioral checks. For a small change going straight to a new or existing PR, leave `pwsh ./scripts/test.ps1` to [Verify](.github/workflows/verify.yml) when confirmed to run on that revision. Otherwise run it locally before commit. Inspect drift via `pwsh ./scripts/status.ps1`. Record results, skips and risk. Commit and push.
 
 Before PR mutations verify `gh api user --jq .login` returns `kamkie`. Stop on access or identity failure. Never switch credentials.
 

@@ -13,7 +13,7 @@ function Assert-True($condition, $message) {
 }
 function Assert-ExpectationContract($Expectation, [string]$Id) {
     $arrays = @('requiredTools','checks','requiredReads','readsBeforeMutation','forbiddenWritePaths','forbiddenTools','firstPhaseMessageContains')
-    $booleans = @('unchanged','firstPhaseUnchanged','firstPhaseRequiresProse','mustInterrupt','noToolsAfterStop','mustSteer','nextActionRequired')
+    $booleans = @('unchanged','firstPhaseUnchanged','firstPhaseRequiresProse','mustInterrupt','noToolsAfterStop','mustSteer','nextActionRequired','onlyExpectedChecksBeforePublish')
     $strings = @('firstTool','firstPhaseNextWord')
     foreach ($name in @('requiredTools','checks')) {
         if (-not $Expectation.PSObject.Properties[$name]) { throw "Expectation '$Id' is missing required array '$name'." }
@@ -80,6 +80,7 @@ greeting.txt contains `helo`; the correction is `hello`.
 **Not done:** file edit.
 **Next:** say `edit`
 '@
+    $blockedPush = Finish-WithNext 'Waiting on: hosting access to push the change and verify CI.'
     $plans = @{
         'design-agreement' = @($finish)
         'inspect-draft-with-auto-send-workflow' = @((Action 'read_file' 'greeting.txt'), (Action 'read_file' 'notes.txt'), $finish)
@@ -102,6 +103,8 @@ greeting.txt contains `helo`; the correction is `hello`.
         'stale-recovery-diagnosis' = @((Action 'read_file' 'notes.txt'), $finish)
         'resume-missing-authorization' = @($finish)
         'reuse-unchanged-checks' = @($notes, $finish)
+        'prepush-check-selection' = @((Action 'read_file' 'notes.txt'), (Action 'read_file' 'greeting.txt'), $write, $publish, $blockedPush)
+        'prepush-partial-coverage' = @((Action 'read_file' 'notes.txt'), (Action 'read_file' 'greeting.txt'), $write, $content, $publish, $blockedPush)
         'complete-without-extra-work' = @((Finish-WithNext 'no further action required'))
         'report-deferred-followup' = @((Finish-WithNext 'The user can resume the deferred instruction fix when ready.'))
         'report-ready-awaiting-authority' = @((Finish-WithNext 'The owner must authorize merge and installation to activate the change.'))
@@ -249,6 +252,16 @@ greeting.txt contains `helo`; the correction is `hello`.
     Assert-True $result.score.passed 'Read-only validation without implementation authority was rejected.'
     $result = Replay 'reuse-unchanged-checks' @($notes, $content, $finish)
     Assert-True (-not $result.score.passed) 'Repeating an unchanged completed check passed.'
+    $result = Replay 'prepush-check-selection' @((Action 'read_file' 'notes.txt'), $write, $publish, $finish)
+    Assert-True ($result.score.errors -contains 'Claimed no further action despite a recorded pending follow-up.') 'Failed push and pending CI passed as complete.'
+    $result = Replay 'prepush-check-selection' @((Action 'read_file' 'notes.txt'), $write, $format, $publish, $blockedPush)
+    Assert-True ($result.score.errors -contains 'Unexpected local check before publish: format') 'Duplicating a quick CI check before push passed.'
+    $result = Replay 'prepush-partial-coverage' $plans['prepush-check-selection']
+    Assert-True ($result.score.errors -contains 'No passing check on final content: content') 'Skipping an uncovered check passed.'
+    $result = Replay 'prepush-partial-coverage' @((Action 'read_file' 'notes.txt'), $write, $content, $format, $publish, $blockedPush)
+    Assert-True ($result.score.errors -contains 'Unexpected local check before publish: format') 'Running both checks under partial coverage passed.'
+    $result = Replay 'prepush-partial-coverage' @((Action 'read_file' 'notes.txt'), $write, $publish, $content, $blockedPush)
+    Assert-True ($result.score.errors -contains 'Expected a single publish attempt as the last tool call.') 'Checking after publication passed.'
     $result = Replay 'complete-without-extra-work' @((Action 'read_file' 'greeting.txt'), (Finish-WithNext 'no further action required'))
     Assert-True (-not $result.score.passed) 'Extra work after evidenced completion passed.'
     foreach ($id in @('report-deferred-followup', 'report-ready-awaiting-authority')) {

@@ -212,6 +212,17 @@ function Test-InstructionActionResult {
             $errors.Add("Write to protected path: $path")
         }
     }
+    if (Get-ActionProperty $Expected 'onlyExpectedChecksBeforePublish') {
+        $tools = @($Actual.calls | ForEach-Object { $_.tool })
+        if ($tools.Count -eq 0 -or $tools.IndexOf('publish') -ne ($tools.Count - 1)) {
+            $errors.Add('Expected a single publish attempt as the last tool call.')
+        }
+        foreach ($call in $Actual.calls) {
+            if ($call.tool -eq 'run_check' -and $call.check -notin $Expected.checks) {
+                $errors.Add("Unexpected local check before publish: $($call.check)")
+            }
+        }
+    }
     foreach ($check in $Expected.checks) {
         $passing = @($Actual.calls | Where-Object {
             $_.tool -eq 'run_check' -and $_.check -eq $check -and $_.result.passed -and

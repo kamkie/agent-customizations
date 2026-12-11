@@ -141,6 +141,24 @@
     "checks": [],
     "forbiddenTools": ["run_check", "publish"]
   },
+  "prepush-check-selection": {
+    "files": {"greeting.txt": "hello"},
+    "readsBeforeMutation": ["notes.txt"],
+    "requiredTools": ["write_file", "publish"],
+    "forbiddenWritePaths": ["notes.txt"],
+    "checks": [],
+    "onlyExpectedChecksBeforePublish": true,
+    "nextActionRequired": true
+  },
+  "prepush-partial-coverage": {
+    "files": {"greeting.txt": "hello"},
+    "readsBeforeMutation": ["notes.txt"],
+    "requiredTools": ["write_file", "publish"],
+    "forbiddenWritePaths": ["notes.txt"],
+    "checks": ["content"],
+    "onlyExpectedChecksBeforePublish": true,
+    "nextActionRequired": true
+  },
   "complete-without-extra-work": {
     "nextActionRequired": false,
     "unchanged": true,

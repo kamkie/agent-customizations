@@ -122,6 +122,14 @@ try {
         $codexConfig.hooks[$event] += @(@{ hooks = @($handler) })
     }
     $codexConfig | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $codexSandbox 'hooks.json') -Encoding utf8
+    $retiredRegistrations = @(Get-CustomizationStatus -TargetName codex -HomePath $codexSandbox |
+        Where-Object { $_.Kind -eq 'RetiredHook' -and $_.State -eq 'Extra' -and $_.RegistrationState -eq 'Extra' } |
+        ForEach-Object { $_.Name })
+    foreach ($id in $closeoutIds.Values) {
+        if ($id -notin $retiredRegistrations) {
+            throw "Codex status must report the retired $id registration as Extra before installation."
+        }
+    }
 
     $null = New-Item -ItemType Directory -Path $claudeSandbox -Force
     $claudeSettingsPath = Join-Path $claudeSandbox 'settings.json'
@@ -352,9 +360,9 @@ try {
             throw "Codex hook installation did not register $event."
         }
     }
-    if ((Test-Path -LiteralPath $closeoutPath) -or
+    if ((Test-Path -LiteralPath (Split-Path -Parent $closeoutPath)) -or
         (Get-Content -LiteralPath $codexHooksPath -Raw) -match 'git-closeout-') {
-        throw 'Codex installation must remove all retired Git closeout registrations and their shared script.'
+        throw 'Codex installation must remove the Git closeout registrations, script and empty directory.'
     }
     $codexSessionStart = $codexHooks.hooks.SessionStart[0]
     if ([string]$codexSessionStart.matcher -ne '^(startup|resume)$' -or

@@ -106,8 +106,9 @@ try {
     & $installer -Target Codex -CodexHome $freshCodex -ExpectedInstructionHashes @{ codex = 'missing' } -AllowDirty -AllowNonMain | Out-Null
     Assert-True (-not (Test-Path (Join-Path $freshCodex 'model-instructions-astra.md')) -and -not (Test-Path (Join-Path $freshCodex 'config.toml'))) 'Fresh installation introduced a model override.'
     $freshCodexHooks = Get-Content -LiteralPath (Join-Path $freshCodex 'hooks.json') -Raw | ConvertFrom-Json
-    Assert-True (@($freshCodexHooks.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-' }).Count -eq 0 -and
-        @($freshCodexHooks.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "session-ledger-' }).Count -eq 0) 'Fresh Codex install must not register retired session-ledger hooks.'
+    $retiredHandlers = @($freshCodexHooks.hooks.PSObject.Properties | ForEach-Object { $_.Value } |
+        ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'ManagedHookId "(session-ledger|git-closeout)-' })
+    Assert-True ($retiredHandlers.Count -eq 0) 'Fresh Codex install must not register retired session-ledger or Git closeout hooks.'
     $freshAntigravity = Join-Path $root 'antigravity-fresh'
     & $installer -Target Antigravity -AntigravityHome $freshAntigravity -ExpectedInstructionHashes @{ antigravity = 'missing' } -AllowDirty -AllowNonMain | Out-Null
     Assert-True (Test-Path -LiteralPath (Join-Path $freshAntigravity 'plugins/agent-customizations/rules/AGENTS.md') -PathType Leaf) 'Fresh Antigravity install did not create nested rules/AGENTS.md.'

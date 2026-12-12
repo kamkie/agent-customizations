@@ -72,8 +72,7 @@ deployment targets.
 - `plugins/claude/session-cost` — Claude Code plugin that shows the app and
   transcript session IDs, with copy buttons, and the session cost estimate in
   a band above the prompt.
-- `hooks/codex` — Codex-specific managed-job lifecycle hooks and the Git
-  closeout check after a reported merge.
+- `hooks/codex` — Codex-specific managed-job lifecycle hooks.
 - `hooks/claude` — Claude Code-specific managed-job lifecycle cleanup scripts.
 - `hooks/shared` — shared hooks across targets:
   - `hooks/shared/closing-phrase` — Stop hook for Codex and Claude Code that,

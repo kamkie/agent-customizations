@@ -58,8 +58,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Codex managed-job hook lifecycle test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\hooks\claude\managed-jobs\tests\ClaudeManagedJobHooks.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Claude managed-job hook lifecycle test failed.' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\hooks\codex\git-closeout\tests\GitCloseout.Tests.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'Git closeout hook tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\hooks\shared\closing-phrase\tests\ClosingPhrase.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Closing-phrase Stop hook test failed.' }
 
@@ -70,7 +68,7 @@ try {
     $legacyPreToolCommand = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "' +
         (Join-Path $codexSandbox 'skills\managed-jobs\scripts\ManagedJob.PreToolUseHook.ps1') +
         '"'
-    [ordered]@{
+    $codexConfig = [ordered]@{
         hooks = [ordered]@{
             PreToolUse = @(
                 [ordered]@{
@@ -105,7 +103,25 @@ try {
                 }
             )
         }
-    } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $codexSandbox 'hooks.json') -Encoding utf8
+    }
+    $closeoutScript = 'hooks/git-closeout/GitCloseout.Hook.ps1'
+    $closeoutPath = Join-Path $codexSandbox $closeoutScript
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $closeoutPath) -Force
+    Set-Content -LiteralPath $closeoutPath -Value '# retired hook' -Encoding utf8
+    $closeoutIds = @{
+        UserPromptSubmit = 'git-closeout-prompt'
+        Stop = 'git-closeout-stop'
+        SessionEnd = 'git-closeout-session-end'
+    }
+    foreach ($event in $closeoutIds.Keys) {
+        $command = Get-CustomizationHookCommand -HomePath $codexSandbox -Entry @{
+            id = $closeoutIds[$event]
+            script = $closeoutScript
+        }
+        $handler = @{ type = 'command'; command = $command; commandWindows = $command }
+        $codexConfig.hooks[$event] += @(@{ hooks = @($handler) })
+    }
+    $codexConfig | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $codexSandbox 'hooks.json') -Encoding utf8
 
     $null = New-Item -ItemType Directory -Path $claudeSandbox -Force
     $claudeSettingsPath = Join-Path $claudeSandbox 'settings.json'
@@ -336,15 +352,9 @@ try {
             throw "Codex hook installation did not register $event."
         }
     }
-    $closeoutPrompt = @($codexHooks.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } |
-        Where-Object { $_.command -match 'ManagedHookId "git-closeout-prompt"' })
-    $closeoutStop = @($codexHooks.hooks.Stop | ForEach-Object { $_.hooks } |
-        Where-Object { $_.command -match 'ManagedHookId "git-closeout-stop"' })
-    $closeoutEnd = @($codexHooks.hooks.SessionEnd | ForEach-Object { $_.hooks } |
-        Where-Object { $_.command -match 'ManagedHookId "git-closeout-session-end"' })
-    if ($closeoutPrompt.Count -ne 1 -or $closeoutStop.Count -ne 1 -or $closeoutEnd.Count -ne 1 -or
-        -not (Test-Path -LiteralPath (Join-Path $codexSandbox 'hooks/git-closeout/GitCloseout.Hook.ps1') -PathType Leaf)) {
-        throw 'Codex hook installation did not register all Git closeout events and install their script.'
+    if ((Test-Path -LiteralPath $closeoutPath) -or
+        (Get-Content -LiteralPath $codexHooksPath -Raw) -match 'git-closeout-') {
+        throw 'Codex installation must remove all retired Git closeout registrations and their shared script.'
     }
     $codexSessionStart = $codexHooks.hooks.SessionStart[0]
     if ([string]$codexSessionStart.matcher -ne '^(startup|resume)$' -or

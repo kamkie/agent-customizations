@@ -4,7 +4,7 @@
 
 This repo owns the reviewed customizations mapped by `config/manifest.json`. Edit sources here, never installations. Follow [ownership](docs/customization-ownership.md) and [maintenance](docs/maintaining-customizations.md). Use `global/shared.md` for defaults, `global/agents/<target>.md` for overlays, `skills/<name>/` for portable workflows (discover repo contracts, keep the common path in SKILL.md, target adapters under agents/), `plugins/<target>/<name>/` for plugins. `verify.ps1` checks global and repo Codex AGENTS.md separately at 32,768 UTF-8 bytes. Antigravity caps each rule at 24,000.
 
-Exclude private, generated and machine-local material, including sessions, credentials, artifacts, logs and identifiable examples. Preserve unrelated local entries. The manifest owns managed-job and closing hooks for Codex and Claude, Git closeout for Codex. Copilot and Antigravity manage jobs manually. See [deployment](docs/deployment.md).
+Exclude private, generated and machine-local material, including sessions, credentials, artifacts, logs and identifiable examples. Preserve unrelated local entries. The manifest owns managed-job and closing hooks for Codex and Claude. Copilot and Antigravity manage jobs manually. See [deployment](docs/deployment.md).
 
 ## Request authority
 

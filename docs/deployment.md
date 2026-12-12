@@ -150,7 +150,7 @@ The closing-phrase Stop hook can make an agent rewrite its ending once per turn:
 
 GitHub Copilot and Antigravity have no active hook registrations in the manifest: Copilot runs `managed-jobs` without automatic startup reconciliation or turn/session cleanup hooks (so sessions must explicitly stop started jobs and run `reconcile` after an interrupted session). Antigravity prefers native async `run_command` and `schedule` reactive wakeup, and when using `managed-jobs` in explicit persistent mode (`-Lifetime Persistent`) must explicitly stop started jobs and run `reconcile` after an interrupted session.
 
-When a previously managed skill or hook is listed under `retiredSkills` or `retiredHooks` in `config/manifest.json`, `status.ps1` reports any leftover installed copy or managed registration as `Extra` drift, and `install.ps1` backs it up and removes it while preserving unrelated entries.
+When a previously managed skill or hook is listed under `retiredSkills` or `retiredHooks` in `config/manifest.json`, `status.ps1` reports any leftover installed copy or managed registration as `Extra` drift, and `install.ps1` backs it up and removes it while preserving unrelated entries. Restart open Codex sessions after hook removal so cached definitions stop calling the removed script.
 
 ## Apply plugin changes
 

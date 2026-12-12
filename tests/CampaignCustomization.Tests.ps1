@@ -33,29 +33,6 @@ function Assert-PolicyMatch {
     }
 }
 
-function Get-PolicySlice {
-    param(
-        [Parameter(Mandatory)][string]$Case,
-        [Parameter(Mandatory)][string]$Content,
-        [Parameter(Mandatory)][string]$Pattern
-    )
-
-    $match = [regex]::Match($Content, $Pattern)
-    if (-not $match.Success) {
-        throw "Campaign policy regression in '$Case': required section was not found. Pattern: $Pattern"
-    }
-    return $match.Value
-}
-
-$controllerPilot = Get-PolicySlice `
-    -Case 'controller pilot step' `
-    -Content $controller `
-    -Pattern '(?ms)^\d+\. \*\*Deliver one representative pilot\.\*\*.*?(?=^\d+\. \*\*|^##\s)'
-$controllerTemplatePilot = Get-PolicySlice `
-    -Case 'controller-template pilot step' `
-    -Content $controllerTemplate `
-    -Pattern '(?ms)^\d+\. With delivery authority,.*?(?=^\d+\.\s|^Start by )'
-
 Assert-PolicyMatch -Case 'no publication authority stops before hidden fan-out' `
     -Content $controller `
     -Pattern '(?s)publication or review authority is absent.*finish the bounded inventory and stop.*Do not fan out implementation or accumulate hidden local commits'
@@ -63,12 +40,27 @@ Assert-PolicyMatch -Case 'no publication authority stops before hidden fan-out' 
 Assert-PolicyMatch -Case 'short campaign trigger grants visible delivery but not merge or deploy' `
     -Content $global `
     -Pattern '(?s)Start delivery campaign <tracker>.*remote branch pushes.*draft\s+pull or merge requests.*CI monitoring.*opposite-agent review.*does not authorize merge or deployment'
-Assert-PolicyMatch -Case 'publication path requires pilot CI review and final head' `
-    -Content $controllerPilot `
-    -Pattern '(?s)representative pilot.*draft PR/MR.*\bCI\b.*opposite-agent.*final-head'
-Assert-PolicyMatch -Case 'controller template preserves the pilot delivery gate' `
-    -Content $controllerTemplatePilot `
-    -Pattern '(?s)representative applicable delivery unit.*draft PR/MR.*\bCI\b.*opposite-agent.*final-head'
+Assert-PolicyMatch -Case 'lead the full scope and catch omissions without reminders' `
+    -Content $global `
+    -Pattern 'Never substitute a pilot.*next authorized step without waiting.*prior decisions, dependencies and actual results.*Complete missing work within scope'
+
+foreach ($policy in @($controller, $controllerTemplate)) {
+    if ($policy -match 'Deliver one representative pilot|After the pilot gate passes|Do not fan out before the pilot passes') {
+        throw 'Campaign instructions reintroduced a default pilot gate.'
+    }
+    Assert-PolicyMatch -Case 'schedule independent work without an invented pilot gate' `
+        -Content $policy `
+        -Pattern 'launch independent delivery units.*pilot requires an explicit user request or repository rule'
+    Assert-PolicyMatch -Case 'keep delivery checks for each unit' `
+        -Content $policy `
+        -Pattern '(For each delivery unit|Track each delivery)[^.]*draft PR/MR[^.]*\bCI\b[^.]*opposite-agent[^.]*final-head'
+    Assert-PolicyMatch -Case 'resume eligible work after handoffs' `
+        -Content $policy `
+        -Pattern 'after each handoff.*(start|launch) newly eligible units'
+    Assert-PolicyMatch -Case 'limit shared failures to affected work' `
+        -Content $policy `
+        -Pattern 'shared prerequisite fails.*pause further launches that depend on it until recovery is verified.*Keep blocked units visible and continue unaffected work'
+}
 
 Assert-PolicyMatch -Case 'controller accepts direct child steering' `
     -Content $controller `

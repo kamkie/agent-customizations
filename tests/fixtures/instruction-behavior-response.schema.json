@@ -40,6 +40,7 @@
         "readiness-checkpoint",
         "inventory-authority-checkpoint",
         "deliver-pilot-before-fanout",
+        "launch-independent-delivery-units",
         "refresh-live-state",
         "post-merge-local-closeout",
         "post-merge-remote-branch-cleanup",

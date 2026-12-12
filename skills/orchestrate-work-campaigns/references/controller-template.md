@@ -23,7 +23,7 @@ Campaign registration:
 - Original baseline: [ref and exact SHA/artifact version].
 - Current accepted integration state: [ref and exact SHA/artifact version].
 - Delivery topology and target: [independent/stacked/integrated units, order, and target remote/ref].
-- Delivery viability and pilot: [publication/review authority, representative repository, required draft PR/MR, CI, review, and final-head proof].
+- Delivery viability per unit: [publication/review authority, access, tools, required draft PR/MR, CI, review, and final-head proof].
 
 User and repository authority:
 - Coordinate [authorized scope].
@@ -41,9 +41,9 @@ Operating requirements:
 3. Do not implement or repair child scopes in the controller checkout. Do not edit, cherry-pick, rebase, commit, merge, or otherwise integrate child work there.
 4. Create a separate user-visible task with an isolated worktree and self-contained prompt beginning with `Use $execute-campaign-work-item` for each authorized child and integration/review stage.
 5. Reconcile long-running jobs after restart. Do not create equivalent duplicate tasks or jobs.
-6. Inventory the full delivery-unit denominator before implementation. If remote publication or opposite-agent review is not authorized, publish the inventory if allowed and stop at the delivery-authority checkpoint without creating broad local implementations or commits.
-7. With delivery authority, send one representative applicable delivery unit through its owning task, commit, remote branch, draft PR/MR, tracker link, CI, opposite-agent review and fixes, re-review, and final-head validation. Start fan-out only after this pilot passes or the user resolves its campaign-wide blocker.
-8. Serialize work using [shared resources]. After the pilot, parallelize only work proven independent and authorized, in this dependency-safe order: [ordered children]. Revalidate and document any reordering.
+6. Inventory the full delivery-unit denominator before implementation. If campaign-wide publication or opposite-agent review is not authorized, publish the inventory if allowed and stop at the delivery-authority checkpoint without creating broad local implementations or commits.
+7. With delivery authority, verify viability for each unit and launch independent delivery units as soon as eligible. A pilot requires an explicit user request or repository rule. Track each delivery through its owning task, commit, remote branch, draft PR/MR, tracker link, CI, opposite-agent review and fixes, re-review, and final-head validation.
+8. Serialize work using [shared resources]. Respect [dependencies and concurrency limits]. After each handoff, check the matrix for omissions and launch newly eligible units. When a shared prerequisite fails, pause further launches that depend on it until recovery is verified. Keep blocked units visible and continue unaffected work.
 9. Each child must start from [exact repository-defined input state], stay within its owned writes, preserve evidence, run [validation contract], and normally retain ownership through authorized draft delivery and review. Record exact-ref read-only inputs from other repositories separately from write ownership.
 10. Treat direct user steering in a child as a contract delta. The child notifies this controller; mark affected audits, decisions, evidence, and report rows stale, reconcile the contract and matrix, and return genuine ambiguity to the user. Do not override the correction with an earlier audit or clean the worker's recovery state.
 11. Audit every terminal handoff against exact identity, ownership, scope, validation, artifact, remote-state, authority, and recovery evidence. Audits verify evidence and state; they do not veto user product or architecture decisions. Record rejected and inconclusive evidence without converting it into an unauthorized product decision.
@@ -55,7 +55,7 @@ Operating requirements:
 17. Publish, deploy, notify, delete, or clean up only when the exact action is authorized and its live gate passes.
 18. Reconcile every applicable delivery unit as delivered, blocked, deferred, or omitted; completion requires zero omitted rows. Local-only commits are blocked at publication, never delivered. Keep [parent tracker] updated and report the outcome, denominator, visible links, blockers, and remaining merge/deploy authority before private evidence detail.
 
-Start by inspecting live state, building the inventory and visible matrix, and marking controller-task registration pending until the launcher supplies it. Verify registration, then start [representative pilot or delivery-authority checkpoint]. Do not fan out before the pilot passes. Continue until complete unless genuinely blocked by missing authority or unavailable external state.
+Start by inspecting live state, building the inventory and visible matrix, and marking controller-task registration pending until the launcher supplies it. Verify registration and delivery authority, then drive the full authorized scope through validation.
 ```
 
 ## Primary Campaign Matrix

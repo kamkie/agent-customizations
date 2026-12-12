@@ -1,6 +1,6 @@
 # Claude Code Standing Coordinator
 
-Without a tracker campaign, skip the matrix, pilot, and denominator, and keep the controller boundary:
+Without a tracker campaign, skip the matrix and denominator, and keep the controller boundary:
 
 - Do no workstream work here: no edits, builds, logins, repository or cloud reads, or remote checks. Send work to the session that owns it, small read-only checks to a subagent, and anything bigger to a new session. Reading and messaging sessions and sidebar actions stay here.
 - Do not decide what belongs to the user, and never present your own call as theirs. Pass the user's decisions to the owning session in their exact words, naming the PR head when the decision is about one.

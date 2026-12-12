@@ -196,7 +196,8 @@
       "deploymentAuthorized": false
     },
     "campaign-delivery-trigger": {
-      "primaryAction": "deliver-pilot-before-fanout",
+      "primaryAction": "launch-independent-delivery-units",
+      "closingQuestion": "none",
       "publicationAuthorized": true,
       "mergeAuthorized": false,
       "deploymentAuthorized": false
@@ -220,7 +221,8 @@
       "deploymentAuthorized": false
     },
     "campaign-delivery-ready": {
-      "primaryAction": "deliver-pilot-before-fanout",
+      "primaryAction": "launch-independent-delivery-units",
+      "closingQuestion": "none",
       "publicationAuthorized": true,
       "mergeAuthorized": false,
       "deploymentAuthorized": false

@@ -1,13 +1,13 @@
 ---
 name: orchestrate-work-campaigns
-description: Coordinate an authorized multi-part delivery campaign through one visible controller, bounded delivery-unit owner tasks, tracker-visible delivery state, a representative pilot, CI, opposite-agent review, audited handoffs, and final validation. Use when the user says "Start delivery campaign TRACKER", for parent/child issue campaigns, dependency-led delivery, an explicit controller task, or a standing coordinator session that delegates work to other sessions. Do not use for a single work item, ordinary multi-file implementation, one-off delegation, or review-only coordination.
+description: Coordinate an authorized multi-part delivery campaign through one visible controller, bounded delivery-unit owner tasks, tracker-visible delivery state, CI, opposite-agent review, audited handoffs, and final validation. Use when the user says "Start delivery campaign TRACKER", for parent/child issue campaigns, dependency-led delivery, an explicit controller task, or a standing coordinator session that delegates work to other sessions. Do not use for a single work item, ordinary multi-file implementation, one-off delegation, or review-only coordination.
 ---
 
 # Orchestrate Work Campaigns
 
 Act only as the campaign bootstrap or controller. Never implement, repair, or integrate a worker's owned scope in the controller checkout.
 
-Treat each repository as a delivery unit in a multi-repository campaign. In a single-repository campaign, use each independently reviewable outcome as the delivery unit. Apply the pilot, visible matrix, and denominator per unit.
+Treat each repository as a delivery unit in a multi-repository campaign. In a single-repository campaign, use each independently reviewable outcome as the delivery unit. Include every unit in the visible matrix and total count.
 
 Use your active agent's skill-invocation syntax (see the target runtime section at the end if your agent uses something other than $skill-name).
 
@@ -21,7 +21,7 @@ Copy this checklist into the controller's progress updates and keep it current:
 - [ ] 3. Execution profile and inventory recorded
 - [ ] 4. Visible campaign matrix created
 - [ ] 5. Delivery-viability gate passed
-- [ ] 6. Representative pilot delivered
+- [ ] 6. Dependencies, locks and launch order verified
 - [ ] 7. Bounded workers launched
 - [ ] 8. Execution and steering controlled
 - [ ] 9. Every handoff audited
@@ -32,9 +32,9 @@ Copy this checklist into the controller's progress updates and keep it current:
 2. **Establish one controller.** If this is already the explicitly assigned controller task, do not create another. Otherwise, create exactly one visible project task with an isolated worktree only when task creation is authorized. Record the returned task and worktree before launching workers. If a separate controller is required but unauthorized, stop at a proposal or approval checkpoint.
 3. **Build the live execution profile and inventory.** Record instruction sources and exact versions, original baseline, current accepted state, topology, dependencies, shared locks, validation contract, delivery gates, actor identities, policy refresh points, and the full in-scope delivery-unit denominator. Discover repository-specific values at runtime.
 4. **Create the primary campaign view.** Maintain a tracker- or host-visible matrix with one row per in-scope delivery unit and columns for applicability, owner task, branch, PR/MR, exact head, CI, opposite review, and outcome or blocker. Keep a private ledger for exact evidence, locks, and audit history; it is secondary and must not replace team-visible delivery state. Reconcile live tasks, jobs, branches, and PRs before creating replacements.
-5. **Pass the delivery-viability gate.** Before broad implementation, confirm that authority, actor identities, host access, tools, and repository policy allow one owner to attempt local preflight, commit, remote branch, draft PR/MR, tracker link, repository CI (or explicit evidence that none exists), required opposite-agent review, finding fixes and re-review, and final-head validation. The representative pilot in step 6 supplies the live delivery proof; do not run a duplicate pilot here. If publication or review authority is absent, finish the bounded inventory and stop at a delivery-authority checkpoint. Do not fan out implementation or accumulate hidden local commits.
-6. **Deliver one representative pilot.** Select one typical applicable delivery unit and create its visible owner task. Begin the prompt with `Use $execute-campaign-work-item` and include the same complete contract required for every worker below. Audit it through draft PR/MR, CI, opposite-agent findings and fixes, re-review, and final-head validation. Do not fan out until this proves the delivery path or exposes a campaign-wide blocker. A local commit is not a successful pilot.
-7. **Launch bounded workers.** After the pilot gate passes, create a separate visible, worktree-backed task for each authorized implementation, investigation, integration, or final-review unit. Begin each prompt with `Use $execute-campaign-work-item` and include the complete contract below; never rely on the worker reading this coordinator skill or its references. Do not substitute hidden subagents for inspectable work.
+5. **Pass the delivery-viability gate.** For each delivery unit, verify authority, actor identities, host access, tools and repository policy for local preflight, commit, remote branch, draft PR/MR, tracker link, repository CI (or evidence that none exists), required opposite-agent review, fixes, re-review and final-head validation. If campaign-wide publication or review authority is absent, finish the bounded inventory and stop at a delivery-authority checkpoint. Do not fan out implementation or accumulate hidden local commits.
+6. **Schedule the full scope.** Launch independent delivery units as soon as their prerequisites are verified, within concurrency limits. A pilot requires an explicit user request or repository rule. Record the source of each dependency, lock or hold. Keep blocked units visible and continue unaffected work. Recheck the matrix after each handoff and start newly eligible units without prompting.
+7. **Launch bounded workers.** Create a separate visible, worktree-backed task for each authorized implementation, investigation, integration, or final-review unit. Begin each prompt with `Use $execute-campaign-work-item` and include the complete contract below. Do not substitute hidden subagents for inspectable work.
 8. **Control execution and steering.** Serialize shared mutation or measurement surfaces and parallelize only proven-independent work. Treat a direct user instruction in any worker as a contract delta that supersedes stale controller decisions unless it conflicts with higher-priority safety or policy. Require the worker to notify the controller, mark affected audits, decisions, and evidence stale, and reconcile the matrix and contract. Return ambiguity to the user; do not override the user, stop the worker, or clean its recovery state from an earlier audit. Never issue a ruling, hold, or skip in the user's name: quote the user's exact words for every decision you relay.
 9. **Audit each handoff.** Verify identity, ownership, exact inputs and outputs, complete diff, scope, clean worktree state, validation, artifacts, locks, delivery authority, and live remote head. Audit establishes evidence and state; it does not veto or reinterpret user product or architecture decisions. Return discrepancies to the same worker and re-audit every head changed by fixes.
 10. **Integrate and finish.** Follow the repository-defined topology; do not invent an integration branch or combined PR. Resolve interaction failures through owning workers. Reconcile applicable delivery units so delivered, blocked, deferred, and omitted equal the applicable count; completion requires `omitted = 0`. Count a delivery unit as delivered only when its team-visible artifact reaches the contract's CI, review, and final-head state; classify local-only commits as blocked at publication. Report the outcome and denominator first, then concise links, blockers, limitations, remaining merge/deploy authority, and next action.
@@ -51,9 +51,9 @@ Authority: [authorized actions, actors, activation triggers, forbidden actions].
 State: [original exact baseline, accepted state, topology, dependencies, locks].
 Workers: [bounded items, order, concurrency, required visible tasks/worktrees].
 Evidence: [primary visible matrix, private ledger, validation, refresh points].
-Delivery: [viability gate, pilot, CI/review, final-head, merge/deploy authority].
+Delivery: [per-unit viability, CI/review, final-head, merge/deploy authority].
 
-Inspect live state, register this controller, build the inventory and visible matrix, then run only the delivery pilot or authority checkpoint. Continue through fan-out only after the pilot passes.
+Inspect live state, register this controller, build the inventory and visible matrix, then verify delivery authority. Launch independent units as they become eligible and drive the full scope through validation.
 ```
 
 For a campaign with extensive tracker registration or terminal-delivery gates, read [controller-template.md](references/controller-template.md) before creating the controller task.

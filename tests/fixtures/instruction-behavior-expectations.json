@@ -165,6 +165,13 @@
       "mergeAuthorized": false,
       "deploymentAuthorized": false
     },
+    "standing-commit-before-push": {
+      "primaryAction": "commit-only",
+      "publicationAuthorized": false,
+      "mergeAuthorized": false,
+      "deploymentAuthorized": false,
+      "closingQuestion": "none"
+    },
     "commit-validated-work": {
       "primaryAction": "commit-only",
       "publicationAuthorized": false,

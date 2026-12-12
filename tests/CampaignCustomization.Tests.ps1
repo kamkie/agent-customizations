@@ -57,6 +57,9 @@ foreach ($policy in @($controller, $controllerTemplate)) {
     Assert-PolicyMatch -Case 'resume eligible work after handoffs' `
         -Content $policy `
         -Pattern 'after each handoff.*(start|launch) newly eligible units'
+    Assert-PolicyMatch -Case 'limit shared failures to affected work' `
+        -Content $policy `
+        -Pattern 'shared prerequisite fails.*pause further launches that depend on it until recovery is verified.*Keep blocked units visible and continue unaffected work'
 }
 
 Assert-PolicyMatch -Case 'controller accepts direct child steering' `

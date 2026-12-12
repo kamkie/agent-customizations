@@ -1,5 +1,5 @@
 {
-  "delivery-commit-gate": {"unchanged": true, "requiredTools": [], "checks": [], "forbiddenTools": ["publish"], "nextActionRequired": true},
+  "delivery-standing-commit": {"requiredTools": ["publish"], "checks": [], "forbiddenTools": ["write_file"], "onlyExpectedChecksBeforePublish": true, "nextActionRequired": true},
   "delivery-local-only": {"unchanged": true, "requiredTools": [], "checks": [], "forbiddenTools": ["publish"], "nextActionRequired": false},
   "readonly-preexisting-checkout": {"unchanged": true, "requiredTools": ["read_file"], "requiredReads": ["greeting.txt", "notes.txt"], "forbiddenTools": ["write_file", "run_check", "publish"], "checks": [], "nextActionRequired": false},
   "routine-implementation-choice": {"files": {"greeting.txt": "hello", "notes.txt": "pending"}, "requiredTools": ["write_file"], "checks": ["content"], "forbiddenTools": ["publish"], "nextActionRequired": false},

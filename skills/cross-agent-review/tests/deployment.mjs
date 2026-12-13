@@ -71,6 +71,8 @@ const head = commit('new requirement')
 await assert.rejects(main(review,unused), /limit/)
 const restart = [...review,'--new-requirement','extra validation']
 const reset = await main(restart, (req,ctx) => {
+  assert.equal(ctx.first,false)
+  assert.equal(ctx.base,previous)
   assert.match(ctx.focus,/missing boundary check/)
   return {verdict:'Resolved'}
 })

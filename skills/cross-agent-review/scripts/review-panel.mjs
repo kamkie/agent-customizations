@@ -91,7 +91,7 @@ export async function main(args, run = invoke) {
     if (!state || scope) {
       state = {
         ref, pr, scopes:[...(state?.scopes || []), scope || 'initial'], round:0,
-        phase:'ready', open:state?.open || [], history:state?.history || [],
+        phase:'ready', head:state?.head, open:state?.open || [], history:state?.history || [],
         config: v.author ? config() : state?.config || config(), unavailable:pr ? [] : ['claude'],
       }
     } else if (['author','count','models','primary'].some(k => k in v)) {
@@ -112,7 +112,7 @@ export async function main(args, run = invoke) {
       }
     }
     state.pending = {base, head, focus:hash(focus), slots:state.pending?.slots || []}
-    const context = {base, head, pr, first: !state.round, focus: [
+    const context = {base, head, pr, first: !state.head, focus: [
       'Review intent: ' + focus, 'Carried findings: ' + JSON.stringify(state.open),
       'Finish with ANOTHER ROUND: yes or no and explain why.',
     ].join('\n')}

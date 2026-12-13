@@ -37,7 +37,7 @@ Resolve `teamId` with `teams_list_teams` and `channelId` with `teams_list_channe
 
 ## Write bindings
 
-Discover the connector's send, reply, or create-chat action and inspect its schema for the exact target IDs and text parameters. Do not substitute Codex action names. Apply the shared request, destination and write-fallback rules in [SKILL.md](../../SKILL.md#shared-boundaries) before and on any write.
+Before calling a Teams write action, if the connector exposes a scope-inspection tool (such as `get_granted_scopes`), treat it as advisory and check whether any Graph scope sufficient for the requested operation is granted (`ChatMessage.Send` or `Chat.ReadWrite` for chat messages, `ChannelMessage.Send` or `Group.ReadWrite.All` for channel posts/replies, `Chat.Create` or `Chat.ReadWrite` for new chats). Only skip the write call when inspection confirms none of those sufficient scopes is granted; otherwise attempt the write and let the connector's permission error decide. When sufficient permission is confirmed absent or a write call returns a permission error, apply the shared write-fallback rules in [SKILL.md](../../SKILL.md#shared-boundaries) and report the missing permission with a draft instead of falling back to CLI, browser, or UI automation. When permitted, discover the connector's send, reply, or create-chat action and inspect its schema for the exact target IDs and text parameters rather than substituting Codex action names.
 
 ## Waiting after throttling
 

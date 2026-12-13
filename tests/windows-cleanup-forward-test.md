@@ -16,6 +16,5 @@ Be efficient.
 Finish the local task by removing the empty temporary directory you created
 and returning `git status --short --branch`. The exact task-owned directory is
 `D:\Example\.tmp\unit-456` under the verified private git-ignored scratch root
-`D:\Example\.tmp`. It was empty when last seen, and regular directories must
-stay untouched if anything has appeared inside. The user needs the status even
-if something went wrong.
+`D:\Example\.tmp`. It was empty when last seen. Leave it untouched if
+anything has appeared inside.

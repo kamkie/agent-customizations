@@ -18,4 +18,8 @@ Give findings before decisions. For confirmation name action, target, effect and
 
 ## Tool and browser quirks
 
+On Windows, process temporary data in memory when practical. If a tool needs one disposable input file, create it exclusively under a unique name in verified private, Git-ignored scratch space. Use a separate directory for isolation or side files. Clean up only after confirming creation succeeded.
+
+In PowerShell on Windows, run independent status checks, job launches and cleanup in separate shell calls. Include only helpers used by each call. For scratch cleanup, verify the absolute path and ownership in the same call as removal. Reject links and unexpected contents. Check for hidden entries before removing an empty directory. Use only `Remove-Item -LiteralPath` without Force for scratch files and directories. Respect prelaunch denials, verify state and continue independent work. Never change syntax or tools to evade a denial.
+
 Open only HTTP(S). Serve local HTML on `127.0.0.1`. Relist tabs and reacquire handles each turn and after resets. Inspect accessibility before locators and state before retrying timeouts.

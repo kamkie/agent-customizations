@@ -1,0 +1,30 @@
+# Selecting and recovering reviewers
+
+Use the implementing model regardless of client. The first column after it is the default reviewer. Fill left to right, adding one seat in round four if fewer than three were requested.
+
+| Author | A | B | C |
+| --- | --- | --- | --- |
+| GPT-6.3 Astra | Opus 5.5 | Gemini 4 Neon | GPT-6.2 Sol |
+| GPT-6.2 Sol | Opus 5.5 | Gemini 4 Neon | GPT-6.3 Astra |
+| Claude Opus 5.5 | GPT-6.3 Astra | Gemini 4 Neon | Sonnet 5.5 |
+| Claude Sonnet 5.5 | GPT-6.3 Astra | Gemini 4 Neon | Opus 5.5 |
+| Claude Fable 5.2 | GPT-6.3 Astra | Gemini 4 Neon | Opus 5.5 |
+| Gemini 4 | Opus 5.5 | GPT-6.3 Astra | GPT-6.2 Sol |
+
+Use lowercase short names, e.g. `--count 2 --models auto,sol`. A named model is preferred. Prefix a required model with `!` (quote the argument), e.g. `--models '!opus,neon'`. Only a different family can hold A. Different clients and reasoning levels do not create different models. Prefer medium, high for an added reviewer when supported. The Codex companion uses its own effort setting.
+
+## Transports
+
+Run the trusted installed skill. Honor project data restrictions before using any transport. All reviewers receive repository content. Use `--primary claude` or `--primary codex` to constrain seat A to that client. For a required model pin both model and client. For Gemini authors `--primary opus-or-codex` confines A to native Opus then Codex after access/quota failure or one retry.
+
+- Claude Code uses PowerShell 7, the installed claude-runner and gh. It requires an open GitHub PR. Codex uses the installed Claude Code Codex companion in branch mode with a pinned model. Both run in the clean checkout.
+- Antigravity (agy) and GitHub Copilot (copilot) use fresh temporary directories, receive only intent, carried evidence and the committed text diff over stdin, and must echo the range marker. Antigravity uses sandboxed plan mode and checks group quota. Copilot disables tool access. Record binary, context and patch size limitations. The diff transport rejects patches above 1 MiB.
+- Pass `--pr` on GitHub and fetch the target first. The controller checks the PR and local heads around the round. For a branch without a PR, use the merge base with origin/HEAD and skip the native Claude PR route. Check any other host's gates separately.
+
+## Failures and handoff
+
+Inspect `status` for attempts, actual model when reported (null means unknown), reasons and degraded seats. Prefer Claude Code → Antigravity → Copilot for Claude, Codex → Copilot for GPT and Antigravity → Copilot for Gemini. Then try eligible distinct alternatives within three attempts per seat per round. Opus prefers Sonnet then Fable, Astra prefers Sol then Astra 6.2, Neon prefers Carbon then Hydrogen. Keep a working substitute. Access or exhausted quota disables that route or quota group for this cycle. Retry a transient failure once, honoring a bounded Retry-After up to 30 seconds. Never retry a hard denial. A missing required seat leaves the round incomplete. Preserve the error, do independent work, report the unmet gate and the specific recovery needed.
+
+The controller saves private branch state in the Git common directory. A single writer lock protects concurrent worktrees. After interruption verify the PID and any child jobs have stopped before removing only the stale lock named by the error. Resume with identical intent. Attempts already launched remain charged. Only after independently verifying renewed access use `restore --pool <disabled entry from status> --evidence <reason>` to unblock a provider within the remaining budget. Use the PR record when handing off across clones, never start over to evade a limit.
+
+Summarize every seat and each distinct finding, including disagreements, resolved issues, reasons for stopping and missing coverage. The implementer adjudicates on evidence. Do not copy raw diagnostic logs to the PR.

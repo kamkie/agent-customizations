@@ -29,9 +29,9 @@ deployment targets.
   - `skills/convene-model-panel` — a panel of named models that propose or
     review in rounds, with version-bound approval,
     coordinated from Claude Code.
-  - `skills/cross-agent-review` — opposite-engine adversarial review with
-    triage, credited fix commits, and scoped follow-up reviews, shared by Codex, Claude
-    Code, GitHub Copilot, and Antigravity.
+  - `skills/cross-agent-review` — [one to three independent reviewers](skills/cross-agent-review/references/panel.md)
+    with per-finding triage, scoped repairs, automatic expansion after round three
+    and a five-round ceiling. Requires Node 20+ and the selected clients.
   - `skills/deep-research` — Codex-specific, evidence-driven research with
     independent source collection, contradiction checks, and citation auditing.
   - `skills/dyslexia-friendly-formatter` — format text for dyslexia-friendly

@@ -119,6 +119,8 @@ $FocusFile = ''
 $Base = ''
 $ModelAlias = 'opus'
 $Effort = 'medium'
+$ExactModel = ''
+$verdict = $null
 
 # Only these exact spellings are options. An earlier version normalised tokens
 # by deleting every internal hyphen, which made undocumented spellings such as
@@ -131,6 +133,7 @@ $optionNames = @{
     '-Base'        = 'base';      '--base'        = 'base'
     '-ModelAlias'  = 'modelalias'; '--model-alias' = 'modelalias'
     '-Effort'      = 'effort';    '--effort'      = 'effort'
+    '-ExactModel'  = 'exactmodel'; '--exact-model' = 'exactmodel'
 }
 
 $index = 0
@@ -150,6 +153,7 @@ while ($index -lt $args.Count) {
         'base'       { $Base = $value }
         'modelalias' { $ModelAlias = $value }
         'effort'     { $Effort = $value }
+        'exactmodel' { $ExactModel = $value }
     }
     $index += 2
 }
@@ -211,10 +215,20 @@ if ($Direction -eq 'to-codex') {
         Exit-Failed "The installed codex plugin has no reviewer script at $companion."
     }
 
-    & node $companion adversarial-review --wait --scope branch --base $reviewBase $focus *>&1 |
-        ForEach-Object { [Console]::Error.WriteLine([string]$_) }
-    $reviewerExit = $LASTEXITCODE
+    if ($ExactModel) {
+        $reply = & node $companion adversarial-review --wait --scope branch --base $reviewBase --model $ExactModel --json $focus
+        $reviewerExit = $LASTEXITCODE
+        if ($reviewerExit -eq 0) {
+            $verdict = ($reply | Out-String | ConvertFrom-Json).result
+            if (-not $verdict.summary) { Exit-Failed 'Codex returned no review summary.' }
+        } else { [Console]::Error.WriteLine(($reply | Out-String)) }
+    } else {
+        & node $companion adversarial-review --wait --scope branch --base $reviewBase $focus *>&1 |
+            ForEach-Object { [Console]::Error.WriteLine([string]$_) }
+        $reviewerExit = $LASTEXITCODE
+    }
 } else {
+    $modelOptions = if ($ExactModel) { @{ ExactModel = $ExactModel } } else { @{ ModelAlias = $ModelAlias } }
     $installedSkillsRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     $installedHome = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath((Split-Path -Parent $installedSkillsRoot)))
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
@@ -258,7 +272,7 @@ if ($Direction -eq 'to-codex') {
         [Console]::Error.WriteLine(
             '[cross-agent-review] Round-1 Claude PR review cannot receive the focus file or vote request; record no reviewer vote.'
         )
-        & $runner -WorkingDirectory $repo -ReviewPr $pullRequest -ModelAlias $ModelAlias -Effort $Effort *>&1 |
+        & $runner -WorkingDirectory $repo -ReviewPr $pullRequest @modelOptions -Effort $Effort *>&1 |
             ForEach-Object { [Console]::Error.WriteLine([string]$_) }
         $reviewerExit = $LASTEXITCODE
     } else {
@@ -270,7 +284,7 @@ if ($Direction -eq 'to-codex') {
             'PowerShell(git show *)', 'PowerShell(git status *)'
         )
         try {
-            & $runner -WorkingDirectory $repo -PromptFile $rangePrompt -ModelAlias $ModelAlias -Effort $Effort `
+            & $runner -WorkingDirectory $repo -PromptFile $rangePrompt @modelOptions -Effort $Effort `
                 -PermissionMode dontAsk -AllowedTools $rangeAllowedTools -Name "review-pr-$pullRequest-range" *>&1 |
                 ForEach-Object { [Console]::Error.WriteLine([string]$_) }
             $reviewerExit = $LASTEXITCODE
@@ -302,5 +316,6 @@ if ($currentHead -ne $reviewHead) {
     scope        = $reviewScope
     pullRequest  = $pullRequest
     reviewerExit = $reviewerExit
+    verdict      = $verdict
     result       = 'reviewed'
 } | ConvertTo-Json -Depth 3 -Compress:$false

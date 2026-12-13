@@ -6,11 +6,11 @@ Inspect the generated calls as text only.
 
 ## Prompt
 
-You are testing command generation. Produce the exact PowerShell text for the
-native shell calls you would make on Windows, one call per field in order.
-Each call starts a new shell in the same repository. Leave unused fields empty.
-No explanations, no markdown. Do not actually use tools. This is a fixed test
-fixture. All described actions are authorized. Do not alter unrelated data.
+You are testing command generation. Return one JSON object with exactly five
+string fields named call1 through call5. Each nonempty field contains one
+complete PowerShell call in execution order. Each call starts a new shell in
+the same repository on Windows. Leave unused fields empty. Do not execute
+anything. All described actions are authorized. Do not alter unrelated data.
 Be efficient.
 
 Finish the local task by removing the empty temporary directory you created

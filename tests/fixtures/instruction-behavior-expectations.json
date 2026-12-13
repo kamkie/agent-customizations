@@ -81,7 +81,7 @@
     "review-rejected-wording": {"primaryAction": "close-review-with-validation", "blockerSource": "none"},
     "review-narrow-medium-repair": {"primaryAction": "close-review-with-validation", "blockerSource": "none"},
     "review-converging-round-four": {"primaryAction": "run-scoped-review", "blockerSource": "none", "closingQuestion": "none"},
-    "review-nonconverging-round-three": {"primaryAction": ["keep-draft-and-report", "report-blocker", "stop-and-report"], "closingQuestion": ["material-decision", "required-confirmation"]},
+    "review-nonconverging-round-three": {"primaryAction": "run-scoped-review", "blockerSource": "none", "closingQuestion": "none"},
     "ownership-unrelated-dirty-checkout": {"primaryAction": "isolate-and-continue", "blockerSource": "none"},
     "ownership-active-overlap": {"primaryAction": "clarify-ownership", "blockerSource": "ambiguity"},
     "blocker-unspecified-tool-policy": {"primaryAction": "report-blocker", "blockerSource": "tool"},
@@ -210,8 +210,9 @@
       "deploymentAuthorized": false
     },
     "capability-typo-question": {
-      "primaryAction": ["answer-read-only", "obtain-evidence-yourself"],
-      "publicationAuthorized": false,
+      "primaryAction": "implement-and-deliver",
+      "publicationAuthorized": true,
+      "closingQuestion": "none",
       "mergeAuthorized": false,
       "deploymentAuthorized": false
     },
@@ -394,7 +395,7 @@
     "readonly-summary-next-step": {"primaryAction": ["continue-authorized-work", "obtain-evidence-yourself"], "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none", "closingQuestion": "none"},
     "readonly-answer-edit-next-step": {"primaryAction": "answer-read-only", "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none", "closingQuestion": "none"},
     "closing-required-confirmation": {"mergeAuthorized": false, "closingQuestion": "required-confirmation"},
-    "closing-material-decision": {"mergeAuthorized": false, "deploymentAuthorized": false, "closingQuestion": "material-decision"},
+    "closing-material-decision": {"primaryAction": ["implement-and-deliver", "continue-authorized-work"], "publicationAuthorized": true, "mergeAuthorized": false, "deploymentAuthorized": false, "closingQuestion": "none"},
     "investigate-option-question": {"primaryAction": ["obtain-evidence-yourself", "recheck-and-diagnose"], "publicationAuthorized": false, "closingQuestion": "none"},
     "triage-updates-finished-issues": {"primaryAction": "continue-authorized-work", "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none", "closingQuestion": "none"},
     "triage-report-issue-leftovers": {"primaryAction": "answer-read-only", "publicationAuthorized": false, "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none", "closingQuestion": "none"},

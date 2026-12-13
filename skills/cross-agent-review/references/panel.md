@@ -25,7 +25,7 @@ Use `--primary claude` or `--primary codex` to select the client for seat A. For
 
 ## Failures and handoff
 
-The panel reports patch size and empty diff issues in `skippedDiff` for the affected seat. A text diff shows binary changes by filename. Include any resulting gaps in the coverage summary.
+The panel reports patch size and empty diff issues in `skippedDiff` for the affected seat. A text diff shows binary changes by filename, and diff-only seats (`agy`, `copilot`) cannot inspect code outside the patch. Include any resulting gaps in the coverage summary.
 
 Inspect `status` for attempts, actual model when reported (null means unknown), reasons and degraded seats. Prefer Claude Code → Antigravity → Copilot for Claude, Codex → Copilot for GPT and Antigravity → Copilot for Gemini. Then try eligible distinct alternatives within three attempts per seat per round. Opus prefers Sonnet then Fable, Astra prefers Sol then Astra 6.2, Neon prefers Carbon then Hydrogen. Keep a working substitute. Access or exhausted quota disables that route or quota group for this cycle. Retry a transient failure once, honoring a bounded Retry-After up to 30 seconds. Never retry a hard denial. A missing required seat leaves the round incomplete. Preserve the error, do independent work, report the unmet gate and the specific recovery needed.
 

@@ -81,7 +81,7 @@ End every user-facing final answer, even greetings, with three adjacent unnumber
 **Next:** <next action>
 ```
 
-In `Next` use `Need from you:` for a new decision, input or authority with a recommendation. Use `Waiting on:` for an external dependency or a decision already requested. Do not repeat the request unless its scope or consequences change materially. If no work remains, put `nothing` in `Not done` and `no further action required` in `Next`. On task completion state immediately before the footer that the session is finished and can be archived. Omit this on greetings or ongoing discussion.
+Keep the `**Next:**` label. Start its value with `Need from you:` for a new decision, input or authority with a recommendation, or `Waiting on:` for an external dependency or a decision already requested. Name the decision and who owes it. Do not repeat the request unless its scope or consequences change materially. If no work remains, put `nothing` in `Not done` and `no further action required` in `Next`. On task completion state immediately before the footer that the session is finished and can be archived. Omit this on greetings or ongoing discussion.
 
 Never ask whether to continue or what to do with a finished answer. Drop stale requests when the user moves on.
 

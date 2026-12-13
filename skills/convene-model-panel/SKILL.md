@@ -14,7 +14,7 @@ Progress line to reuse in updates: `Panel: <members> | part <name> v<version> | 
 ## Set up the panel
 
 1. Read the active repository's and the user's instructions; they outrank this skill. A panel does not satisfy a review gate a repository defines, such as an opposite-agent review, unless that repository says so. Its approval authorizes nothing: publishing, sending, and merging keep their own rules.
-2. Use the requested count, models and providers. Resolve identifiers against the runtime's model list or configuration. Fill unspecified places with distinct available models from the named providers, defaulting to three members from the current provider when nothing is specified. Announce the lineup and launch without a second approval. Report unavailable members and proceed with the available panel as described below.
+2. Use the requested count, models and providers. Resolve identifiers against the runtime's model list or configuration. Keep named seats assigned to their original members. Fill unspecified seats with distinct available models from the named providers, defaulting to the current provider. With no count or lineup, use three members. Announce the lineup and launch without a second approval. Report unavailable members and proceed with the available panel as described below.
 3. The coordinator does not vote. A member on the coordinator's own model runs in a fresh context.
 4. State the decision rule and any user-specified limits. By default a part is approved when every member but at most one approves the same version and every BLOCKING change is applied or rejected with a recorded reason.
 5. Choose an exchange folder that every member can read and Git does not track: an ignored folder inside the repository (confirm with `git check-ignore`) or a scratch folder outside it. Use one folder per round: `round-<n>/brief.md` and `round-<n>/reply-<member>.md`.
@@ -43,7 +43,7 @@ Write each as: replace "<old>" with "<new>", or name the place and what goes wro
 Give changes, not a rewrite.
 ```
 
-When the user wants options or opinions instead of approval, run a propose round: ask each member for a fixed number of options in one fixed structure, with no verdict. Merge the replies into one candidate list without attribution and report it. Stop there unless the user also asked to have the options refined or approved; only then continue with review rounds. The verdict, approval, and round-limit rules apply to review rounds only.
+When the user wants options or opinions, ask each member for a fixed number of options in one fixed structure, with no verdict. Merge the replies into one candidate list without attribution and report it. Continue with review rounds when the user also requested refinement or approval. Verdicts and approval apply only to review rounds.
 
 ## Launch the members
 
@@ -96,7 +96,7 @@ Give any other CLI the same contract: a pinned model and the reply captured to t
 - A vote belongs to the exact version it names. Any change to a part, including one an approving member suggested, clears every vote on it: run a confirmation round on the new version whose brief shows what changed and asks only for a verdict and BLOCKING changes. Every member votes again in that round. A verdict that names any version other than the current brief's is input, never a vote.
 - Leave an approved version as approved. Apply a remaining TASTE change only together with a confirmation round.
 - A part is done when the approval rule holds for one version. Then open the next part. One round may carry the confirmation of one part and the first read of the next, each with its own verdict line.
-- Continue while revisions can resolve outstanding findings. When the same objections persist, address their shared cause and verify the change before another paid round. At a user limit or a genuine blocker, report the last reviewed version, each verdict, outstanding issues and your recommendation.
+- Continue through actionable findings. If objections recur, address their shared cause and verify a different approach. If the panel still repeats the same objections without new evidence, close the disagreement as unresolved and move to independent work. Report the last reviewed version, verdicts and remaining issues, including when a user limit applies.
 
 ## Report and close
 

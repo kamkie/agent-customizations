@@ -94,6 +94,7 @@ export async function review(state, run, save, sleep) {
     for (const [i, seat] of seats.entries()) {
       const slot = slots[i]
       if (slot.result || slot.attempts.length >= 3) continue
+      delete slot.skippedDiff
       const special = !i && config.primary === 'opus-or-codex'
       const names = special ? [slot.preferred, 'opus', 'astra', 'sol'] : seat.strict ? [seat.name] :
         [slot.preferred, seat.name, ...alternatives[seat.name], ...matrix.gemini, ...Object.keys(ids)]
@@ -107,6 +108,10 @@ export async function review(state, run, save, sleep) {
         for (const route of new Set([slot.via, ...routes])) {
           if (!routes.includes(route) || !providers[family(name)].includes(route) ||
               unavailable.includes(route) || unavailable.includes(pool(route, name))) continue
+          if (state.pending.diffError && (route === 'agy' || route === 'copilot')) {
+            slot.skippedDiff = state.pending.diffError
+            continue
+          }
           const tried = slot.attempts.filter(a => a.name === name && a.route === route && !a.restored)
           if (tried.length && (tried.length !== 1 || tried[0].kind !== 'transient')) continue
           next = {name, route, effort: seat.effort, delay: tried[0]?.delay || 0, kind: 'interrupted'}

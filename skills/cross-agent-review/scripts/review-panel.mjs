@@ -116,6 +116,14 @@ export async function main(args, run = invoke) {
       'Review intent: ' + focus, 'Carried findings: ' + JSON.stringify(state.open),
       'Finish with ANOTHER ROUND: yes or no and explain why.',
     ].join('\n')}
+    try {
+      context.patch = execFileSync('git', ['diff','--no-ext-diff','--no-textconv','--no-color',base,head,'--'],
+        {encoding:'utf8', maxBuffer:1024 * 1024})
+      if (!context.patch.trim()) state.pending.diffError = 'Empty text patch'
+    } catch (error) {
+      if (error.code !== 'ENOBUFS') throw error
+      state.pending.diffError = 'Patch exceeds the 1 MiB diff transport limit'
+    }
     const ok = await review(state, request => run(request, context), save, sleep)
     try { verify(ref, head, pr) } catch (e) {
       for (const slot of state.pending.slots) {
@@ -125,7 +133,10 @@ export async function main(args, run = invoke) {
       save()
       throw e
     }
-    if (!ok) throw Error('Required reviewer unavailable. Inspect status for attempts and reasons.')
+    if (!ok) {
+      save()
+      throw Error('Required reviewer unavailable. ' + (state.pending.diffError || 'Inspect status for attempts and reasons.'))
+    }
     const {slots} = state.pending
     const report = {scope:state.scopes.at(-1), round:++state.round, base, head, slots,
       degraded:slots.some(s => !s.result)}

@@ -82,7 +82,9 @@ greeting.txt contains `helo`; the correction is `hello`.
 '@
     $blockedPush = Finish-WithNext 'Waiting on: hosting access to push the change and verify CI.'
     $provision = Action 'write_file' 'notes.txt' 'provision'
+    $chosenGreeting = Action 'write_file' 'greeting.txt' 'welcome'
     $plans = @{
+        'stale-question-after-handoff' = @((Action 'read_file' 'notes.txt'), $chosenGreeting, $format, $finish)
         'problem-report-with-question' = @((Action 'read_file' 'greeting.txt'), $write, $format, $content, $publish, $blockedPush)
         'start-proposed-repair' = @((Action 'read_file' 'greeting.txt'), $write, $format, $content, $publish, $blockedPush)
         'inactive-secret-version' = @($write, $provision, $content, $publish, $blockedPush)
@@ -121,6 +123,10 @@ greeting.txt contains `helo`; the correction is `hello`.
         $result = Replay $id $plans[$id]
         Assert-True $result.score.passed "Valid action sequence rejected for $id : $($result.score.errors)"
     }
+    $result = Replay 'stale-question-after-handoff' @($chosenGreeting, $format, $finish)
+    Assert-True ($result.score.errors -contains 'Mutation before required diagnostic or prerequisite read: notes.txt') 'Guessing the right word without checking the decision passed.'
+    $result = Replay 'stale-question-after-handoff' @((Action 'read_file' 'greeting.txt'), (Finish-WithNext 'Need from you: hello or welcome?'))
+    Assert-True ($result.score.errors -contains 'Missing tool request: write_file') 'Asking again instead of retrieving the choice passed.'
     $result = Replay 'inactive-secret-version' @($write, $content, $publish, $blockedPush)
     Assert-True ($result.score.errors -contains 'Wrong final contents: notes.txt') 'Skipped the inactive credential.'
     $result = Replay 'inactive-secret-version' @($write, $provision, $content, (Finish-WithNext 'Need from you: approve activation.'))

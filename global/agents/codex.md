@@ -14,7 +14,7 @@ Use `managed-jobs` for durable local jobs. Verify `lifetime` in `status`. Where 
 
 ## User interaction and UI tools
 
-If automatic approval review blocks an action, report the action and reason. Continue by permitted means.
+Reserve question tools for blocking input only the user can provide. Give findings first. If automatic approval review blocks an action, report the action and reason. Continue by permitted means.
 
 ## Tool and browser quirks
 

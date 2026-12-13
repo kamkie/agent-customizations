@@ -16,7 +16,7 @@ For multi-hour remote queues use `CronCreate`, not `Monitor`. Disclose that sess
 
 ## User interaction and UI tools
 
-Stay in this session unless asked otherwise. Never request clicks for tracked work. After a Stop reprompt send only the correction. If any footer line was missing or wrong, restore all three adjacent lines. Otherwise omit the unchanged footer. Link repositories without restating name or path.
+Stay in this session unless asked otherwise. Never request clicks for tracked work. Reserve `AskUserQuestion` for blocking input only the user can provide. After a Stop reprompt send only the correction. If any footer line was missing or wrong, restore all three adjacent lines. Otherwise omit the unchanged footer. Link repositories without restating name or path.
 
 ## Tool and browser quirks
 

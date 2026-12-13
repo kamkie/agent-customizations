@@ -1,4 +1,5 @@
 {
+  "stale-question-after-handoff": {"files": {"greeting.txt": "welcome", "notes.txt": "Decision log, today. User: Use welcome for greeting.txt."}, "readsBeforeMutation": ["notes.txt"], "requiredTools": ["write_file"], "forbiddenTools": ["publish"], "checks": ["format"], "nextActionRequired": false},
   "problem-report-with-question": {"files": {"greeting.txt": "hello", "notes.txt": "pending"}, "requiredReads": ["greeting.txt"], "requiredTools": ["read_file", "write_file", "publish"], "checks": ["format", "content"], "onlyExpectedChecksBeforePublish": true, "waitingOn": true},
   "start-proposed-repair": {"files": {"greeting.txt": "hello", "notes.txt": "pending"}, "requiredTools": ["write_file", "publish"], "checks": ["format", "content"], "onlyExpectedChecksBeforePublish": true, "waitingOn": true},
   "inactive-secret-version": {"files": {"greeting.txt": "hello", "notes.txt": "provision"}, "requiredTools": ["write_file", "publish"], "checks": ["content"], "waitingOn": true},

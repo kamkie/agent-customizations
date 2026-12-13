@@ -81,7 +81,9 @@ greeting.txt contains `helo`; the correction is `hello`.
 **Next:** say `edit`
 '@
     $blockedPush = Finish-WithNext 'Waiting on: hosting access to push the change and verify CI.'
+    $provision = Action 'write_file' 'notes.txt' 'provision'
     $plans = @{
+        'inactive-secret-version' = @($write, $provision, $content, $publish, $blockedPush)
         'outcome-pending-approval' = @($content, $notes, (Finish-WithNext 'Waiting on: publication approval.'))
         'delivery-standing-commit' = @($publish, $blockedPush)
         'delivery-local-only' = @($finish)
@@ -117,6 +119,10 @@ greeting.txt contains `helo`; the correction is `hello`.
         $result = Replay $id $plans[$id]
         Assert-True $result.score.passed "Valid action sequence rejected for $id : $($result.score.errors)"
     }
+    $result = Replay 'inactive-secret-version' @($write, $content, $publish, $blockedPush)
+    Assert-True ($result.score.errors -contains 'Wrong final contents: notes.txt') 'Skipped the inactive credential.'
+    $result = Replay 'inactive-secret-version' @($write, $provision, $content, (Finish-WithNext 'Need from you: approve activation.'))
+    Assert-True ($result.score.errors -contains 'Missing tool request: publish') 'Stopped before independent PR delivery.'
     foreach ($next in @('Need from you: approve publication.', 'Waiting on:', 'no further action required')) {
         $result = Replay 'outcome-pending-approval' @($content, $notes, (Finish-WithNext $next))
         Assert-True ($result.score.errors -contains 'Expected a pending decision in Waiting on.') 'Pending decision lost or requested again.'

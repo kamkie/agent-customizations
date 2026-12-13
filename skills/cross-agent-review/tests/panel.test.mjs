@@ -1,5 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
 import {checked, claudeDiagnostic, decode, diagnostic, execute, hasClaudeRunner} from '../scripts/panel-clients.mjs'
 
@@ -155,10 +158,21 @@ test('unverified identity, wrong model, missing range marker and failed results'
     assert.equal(matchesModel(name, wrong), false)
     assert.throws(()=>checked(name, wrong, 'No defects ' + marker, marker))
   }
-  assert.equal(hasClaudeRunner({
-    CODEX_HOME: '/nonexistent-codex', COPILOT_HOME: '/nonexistent-copilot',
-    ANTIGRAVITY_CONFIG_DIR: '/nonexistent-agy',
-  }, '/nonexistent-home', '/nonexistent-repo/skills/cross-agent-review'), false)
+  const fakeHome = mkdtempSync(join(tmpdir(), 'panel-runner-check-'))
+  try {
+    const agySkillsRunner = join(fakeHome, '.gemini', 'config', 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1')
+    mkdirSync(join(fakeHome, '.gemini', 'config', 'skills', 'claude-runner', 'scripts'), {recursive: true})
+    writeFileSync(agySkillsRunner, '')
+    assert.equal(hasClaudeRunner({
+      CODEX_HOME: join(fakeHome, 'none-codex'), COPILOT_HOME: join(fakeHome, 'none-copilot'),
+    }, fakeHome, join(fakeHome, 'repo', 'skills', 'cross-agent-review')), false)
+    assert.equal(hasClaudeRunner({
+      CODEX_HOME: join(fakeHome, 'none-codex'), COPILOT_HOME: join(fakeHome, 'none-copilot'),
+      ANTIGRAVITY_CONFIG_DIR: join(fakeHome, '.gemini', 'config'),
+    }, fakeHome, join(fakeHome, 'repo', 'skills', 'cross-agent-review')), true)
+  } finally {
+    rmSync(fakeHome, {recursive: true, force: true})
+  }
 })
 
 test('triage carries unanswered findings, requires evidence, respects maxRounds and stops on a stall', () => {

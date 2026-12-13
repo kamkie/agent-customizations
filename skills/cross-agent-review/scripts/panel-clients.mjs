@@ -32,7 +32,8 @@ export function hasClaudeRunner(env = process.env, home = homedir(), skillDir = 
     join(codexHome, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
     join(copilotHome, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
     join(agyPluginHome, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
-    join(agyDir, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
+    ...(env.ANTIGRAVITY_CONFIG_DIR
+      ? [join(agyDir, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1')] : []),
   ]
   return candidates.some(candidate => existsSync(candidate))
 }

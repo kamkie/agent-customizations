@@ -81,7 +81,7 @@ export async function main(args, run = invoke) {
   const allowed = {
     plan: ['author','count','models','primary','round','max-rounds'],
     review: ['author','count','models','primary','focus','pr','mr','base','max-rounds','new-requirement'],
-    record: ['file','progress','head'], status: [], restore: ['pool','evidence'],
+    record: ['file','progress'], status: [], restore: ['pool','evidence'],
   }
   if (!Object.hasOwn(allowed, action)) throw Error('Expected plan, review, record, restore or status')
   const options = Object.fromEntries(allowed[action].map(key => [key,{type:'string'}]))
@@ -128,7 +128,7 @@ export async function main(args, run = invoke) {
       if (v.file) {
         decision = JSON.parse(read(v.file))
       } else if (v.progress) {
-        decision = {head: v.head || state.head, progress: v.progress, findings: state.open || []}
+        decision = {head: state.head, progress: v.progress, findings: state.open || []}
       } else {
         throw Error('Require --file or --progress')
       }
@@ -160,6 +160,7 @@ export async function main(args, run = invoke) {
         config: v.author ? config() : state?.config || config(), unavailable:[],
       }
     }
+    let autoAdvanced = false
     if (state.phase === 'triage') {
       if (head === state.head) {
         throw Error('Automatic review stopped: triage (commit repairs or run record)')
@@ -171,7 +172,15 @@ export async function main(args, run = invoke) {
         throw Error('Automatic review stopped: limit')
       }
       if (maxRounds !== undefined) state.maxRounds = maxRounds
+      const last = state.history.at(-1)
+      if (last && !last.decision) {
+        last.decision = {
+          head: state.head, progress: 'continue', autoAdvancedTo: head,
+          unrecordedTriage: true, findings: state.open || [],
+        }
+      }
       state.phase = 'ready'
+      autoAdvanced = true
     } else if (maxRounds !== undefined && (state.phase === 'ready' || state.phase === 'limit')) {
       if (maxRounds <= state.round) throw Error('Max rounds must exceed completed rounds')
       state.maxRounds = maxRounds
@@ -183,15 +192,27 @@ export async function main(args, run = invoke) {
       if (JSON.stringify(next) !== JSON.stringify(state.config)) {
         state.config = next
         delete state.previous
-        delete state.pending
+        if (state.pending) {
+          // Preserve charged attempt budgets while invalidating stale seat results.
+          for (const slot of state.pending.slots) {
+            if (slot.result) slot.attempts.at(-1).kind = 'transient'
+            delete slot.result
+            delete slot.preferred
+            delete slot.via
+          }
+        }
       }
     }
     state.pr = pr
     state.mr = mr
     if (v.base) state.baseRef = v.base
-    const base = state.head || resolveBase(v.base || state.baseRef, targetBranch, head)
+    const useFullRange = autoAdvanced || Boolean(state.history.at(-1)?.decision?.unrecordedTriage)
+    const base = (!state.head || useFullRange) ? resolveBase(v.base || state.baseRef, targetBranch, head) : state.head
     if (base === head) throw Error('No new committed range')
     git('merge-base','--is-ancestor',base,head)
+    let defaultBase
+    try { defaultBase = git('merge-base', 'refs/remotes/origin/HEAD', head) } catch { defaultBase = null }
+    const customBase = Boolean(v.base || state.baseRef || !defaultBase || base !== defaultBase)
     if (state.pending && (state.pending.head !== head || state.pending.base !== base ||
         state.pending.focus !== hash(focus))) {
       // Preserve charges after invalidation, never reuse stale responses.
@@ -201,10 +222,14 @@ export async function main(args, run = invoke) {
       }
     }
     state.pending = {base, head, focus:hash(focus), slots:state.pending?.slots || []}
-    const context = {base, head, pr, mr, first: !state.head, focus: [
+    const focusLines = [
       'Review intent: ' + focus, 'Carried findings: ' + JSON.stringify(state.open),
-      'Finish with ANOTHER ROUND: yes or no and explain why.',
-    ].join('\n')}
+    ]
+    if (useFullRange) {
+      focusLines.push('Prior round auto-advanced on a new commit without recorded triage; reviewing the full branch range.')
+    }
+    focusLines.push('Finish with ANOTHER ROUND: yes or no and explain why.')
+    const context = {base, head, pr, mr, first: !state.head, customBase, focus: focusLines.join('\n')}
     try {
       context.patch = execFileSync('git', ['diff','--no-ext-diff','--no-textconv','--no-color',base,head,'--'],
         {encoding:'utf8', maxBuffer:1024 * 1024})
@@ -226,7 +251,8 @@ export async function main(args, run = invoke) {
       save()
       throw Error('Required reviewer unavailable. ' + (state.pending.diffError || 'Inspect status for attempts and reasons.'))
     }
-    const {slots} = state.pending
+    const seatCount = plan(state.config, state.round + 1, state.maxRounds ?? DEFAULT_MAX_ROUNDS).length
+    const slots = state.pending.slots.slice(0, seatCount)
     const report = {scope:state.scopes.at(-1), round:++state.round, base, head, slots,
       degraded:slots.some(s => !s.result)}
     state.history.push(report)

@@ -15,23 +15,44 @@ export const ids = {
   neon: 'gemini-4-neon', carbon: 'gemini-4-carbon', hydrogen: 'gemini-4-hydrogen',
 }
 
-const modelPatterns = {
-  astra: /^gpt-\d+(?:-\d+)*-astra(?:-\d{8})?$/,
-  astra62: /^gpt-6-2-astra(?:-\d{8})?$/,
-  sol: /^gpt-\d+(?:-\d+)*-sol(?:-\d{8})?$/,
-  opus: /^claude-opus(?:-\d+(?:-\d+)*)?(?:-\d{8})?$/,
-  sonnet: /^claude-sonnet(?:-\d+(?:-\d+)*)?(?:-\d{8})?$/,
-  fable: /^claude-fable(?:-\d+(?:-\d+)*)?(?:-\d{8})?$/,
-  neon: /^gemini-\d+(?:-\d+)*-neon(?:-\d{8})?$/,
-  carbon: /^gemini-\d+(?:-\d+)*-carbon(?:-\d{8})?$/,
-  hydrogen: /^gemini-\d+(?:-\d+)*-hydrogen(?:-\d{8})?$/,
+const modelSpecs = {
+  astra:    {pattern: /^gpt-(\d{1,3}(?:-\d{1,3})*)-astra$/, min: [6, 3]},
+  astra62:  {pattern: /^gpt-(6-2)-astra$/, exact: [6, 2]},
+  sol:      {pattern: /^gpt-(\d{1,3}(?:-\d{1,3})*)-sol$/, min: [6, 2]},
+  opus:     {pattern: /^claude-opus-(\d{1,3}(?:-\d{1,3})*)$/, min: [5, 5]},
+  sonnet:   {pattern: /^claude-sonnet-(\d{1,3}(?:-\d{1,3})*)$/, min: [5, 5]},
+  fable:    {pattern: /^claude-fable-(\d{1,3}(?:-\d{1,3})*)$/, min: [5, 2]},
+  neon:     {pattern: /^gemini-(\d{1,3}(?:-\d{1,3})*)-neon$/, min: [4]},
+  carbon:   {pattern: /^gemini-(\d{1,3}(?:-\d{1,3})*)-carbon$/, min: [4]},
+  hydrogen: {pattern: /^gemini-(\d{1,3}(?:-\d{1,3})*)-hydrogen$/, min: [4]},
+}
+
+function versionAtLeast(observed, minimum) {
+  const len = Math.max(observed.length, minimum.length)
+  for (let i = 0; i < len; i++) {
+    const a = observed[i] ?? 0
+    const b = minimum[i] ?? 0
+    if (a !== b) return a > b
+  }
+  return true
 }
 
 export function matchesModel(name, observed) {
   if (!observed) return true
-  const clean = observed.trim().toLowerCase().replace(/-(low|medium|high|xhigh|max)$/, '').replace(/\./g, '-')
-  const pattern = modelPatterns[name]
-  return pattern ? pattern.test(clean) : clean === ids[name]?.replace(/\./g, '-')
+  const clean = observed.trim().toLowerCase()
+    .replace(/\[[^\]]+\]$/, '')
+    .replace(/-(low|medium|high|xhigh|max)$/, '')
+    .replace(/-\d{8}$/, '')
+    .replace(/\./g, '-')
+  const spec = modelSpecs[name]
+  if (!spec) return clean === ids[name]?.replace(/\./g, '-')
+  const match = spec.pattern.exec(clean)
+  if (!match) return false
+  const version = match[1].split('-').map(Number)
+  if (spec.exact) {
+    return version.length === spec.exact.length && version.every((n, i) => n === spec.exact[i])
+  }
+  return versionAtLeast(version, spec.min)
 }
 
 const alternatives = {
@@ -109,6 +130,7 @@ export async function review(state, run, save, sleep) {
   for (const [i, seat] of seats.entries()) {
     const prior = state.previous?.[i]
     const slot = slots[i] ??= {attempts: [], preferred: prior?.name || seat.name, via: prior?.route}
+    if (!slot.preferred) slot.preferred = prior?.name || seat.name
     if (slot.result) taken.add(slot.result.name)
   }
   for (;;) {
@@ -168,7 +190,7 @@ export async function review(state, run, save, sleep) {
     const failed = results.find(r => r.status === 'rejected')
     if (failed) throw failed.reason
   }
-  return slots.every((s,i) => s.result || (i && !seats[i].strict))
+  return seats.every((seat, i) => slots[i]?.result || (i && !seat.strict))
 }
 
 export function decide(state, decision) {
@@ -190,6 +212,6 @@ export function decide(state, decision) {
   state.history.at(-1).decision = decision
   state.open = open
   const maxRounds = state.maxRounds ?? DEFAULT_MAX_ROUNDS
-  state.phase = progress === 'close' ? 'closed' : state.round >= maxRounds ? 'limit' :
-    progress === 'stalled' ? 'stalled' : 'ready'
+  state.phase = progress === 'close' ? 'closed' : progress === 'stalled' ? 'stalled' :
+    state.round >= maxRounds ? 'limit' : 'ready'
 }

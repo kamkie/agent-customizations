@@ -105,6 +105,7 @@ const childHead1 = commit('stacked child commit 1')
 const stackedR1 = await main([...review,'--author','astra','--base','stacked-parent'], (req,ctx) => {
   assert.equal(ctx.base,parentHead)
   assert.equal(ctx.head,childHead1)
+  assert.equal(ctx.customBase,true)
   assert.equal(req.route,'claude')
   return {verdict:'Round 1 finding'}
 })
@@ -112,11 +113,12 @@ assert.equal(stackedR1.round,1)
 assert.deepEqual((await main(['status'])).unavailable,[])
 // Same HEAD still requires triage or a new commit
 await assert.rejects(main(review,unused),/triage/i)
-// Committing a repair auto-advances without requiring record, and allows changing panel mid-scope
+// Committing a repair auto-advances without requiring record, reviews full branch range, and allows changing panel mid-scope
 const childHead2 = commit('stacked child repair')
 const stackedR2 = await main([...review,'--count','2','--models','auto,sol'], (req,ctx) => {
-  assert.equal(ctx.base,childHead1)
+  assert.equal(ctx.base,parentHead)
   assert.equal(ctx.head,childHead2)
+  assert.match(ctx.focus,/full branch range/)
   return {verdict:'Clean'}
 })
 assert.equal(stackedR2.round,2)
@@ -124,6 +126,23 @@ assert.equal(stackedR2.slots.length,2)
 assert.deepEqual(stackedR2.slots.map(s=>s.result.name),['opus','sol'])
 // Lightweight record --progress without --file
 assert.equal((await main(['record','--progress','close'])).phase,'closed')
+
+// Mid-round panel change preserves charged attempts (cannot evade 3-attempt budget)
+git('switch','-qc','budget-preserve','main')
+commit('budget test')
+await assert.rejects(main([...review,'--author','opus','--models','!astra','--primary','codex'], () => {
+  throw Error('temporary failure')
+}), /Required reviewer/)
+const beforeChange = await main(['status'])
+assert.equal(beforeChange.pending.slots[0].attempts.length, 2)
+let secondRunCalls = 0
+await assert.rejects(main([...review,'--count','2','--models','sol,neon','--primary',''], req => {
+  if (req.index === 0) secondRunCalls++
+  throw Error('still failing')
+}), /Required reviewer/)
+const afterChange = await main(['status'])
+assert.equal(secondRunCalls, 1)
+assert.equal(afterChange.pending.slots[0].attempts.length, 3)
 
 git('switch','-qc','movement')
 writeFileSync('fixture.txt','dirty')

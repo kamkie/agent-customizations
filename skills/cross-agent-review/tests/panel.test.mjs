@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
-import {checked, claudeDiagnostic, decode, diagnostic, execute} from '../scripts/panel-clients.mjs'
+import {checked, claudeDiagnostic, decode, diagnostic, execute, hasClaudeRunner} from '../scripts/panel-clients.mjs'
 
 test('native diagnostics survive generic exit messages, even before a final result', () => {
   const wrapper = 'The reviewer exited with 1'
@@ -140,7 +140,7 @@ test('unverified identity, wrong model, missing range marker and failed results'
     '{"event":"result","result":{"status":"SUCCESS","response":"No defects. REVIEWED abc"}}'
   assert.equal(decode('agy','opus',agy,marker).observed,'claude-opus-5-5-high')
   for (const [name, observed] of [
-    ['opus','claude-opus-5-6'], ['opus','claude-opus-5-5-20260401'],
+    ['opus','claude-opus-5-6'], ['opus','claude-opus-5-5-20260401'], ['opus','claude-opus-5-5[1m]'],
     ['astra','gpt-6.4-astra-20260501'], ['sol','gpt-6.3-sol-medium'],
     ['neon','gemini-5-neon-high'], ['astra62','gpt-6.2-astra-20260301'],
   ]) {
@@ -148,11 +148,17 @@ test('unverified identity, wrong model, missing range marker and failed results'
     assert.equal(checked(name, observed, 'No defects ' + marker, marker).observed, observed)
   }
   for (const [name, wrong] of [
-    ['opus','claude-sonnet-5-5'], ['astra62','gpt-6.3-astra'], ['neon','gemini-4-carbon'],
+    ['opus','claude-sonnet-5-5'], ['opus','claude-opus-4-1'], ['opus','claude-opus'],
+    ['opus','claude-opus-20260401'], ['astra','gpt-6.2-astra'], ['astra62','gpt-6.3-astra'],
+    ['sol','gpt-6.1-sol'], ['neon','gemini-3-8-neon'], ['neon','gemini-4-carbon'],
   ]) {
     assert.equal(matchesModel(name, wrong), false)
     assert.throws(()=>checked(name, wrong, 'No defects ' + marker, marker))
   }
+  assert.equal(hasClaudeRunner({
+    CODEX_HOME: '/nonexistent-codex', COPILOT_HOME: '/nonexistent-copilot',
+    ANTIGRAVITY_CONFIG_DIR: '/nonexistent-agy',
+  }, '/nonexistent-home', '/nonexistent-repo/skills/cross-agent-review'), false)
 })
 
 test('triage carries unanswered findings, requires evidence, respects maxRounds and stops on a stall', () => {
@@ -164,6 +170,10 @@ test('triage carries unanswered findings, requires evidence, respects maxRounds 
   extended.round = 6
   decide(extended,{head:'a',progress:'continue',findings:[issue]})
   assert.equal(extended.phase,'limit')
+
+  const stalledAtLimit = {phase:'triage',head:'a',round:5,maxRounds:5,history:[{}],open:[issue]}
+  decide(stalledAtLimit,{head:'a',progress:'stalled',findings:[issue]})
+  assert.equal(stalledAtLimit.phase,'stalled')
 
   const s = {phase:'triage',head:'a',round:4,history:[{}],open:[issue]}
   const record = {head:'a', progress:'stalled', findings:[issue]}

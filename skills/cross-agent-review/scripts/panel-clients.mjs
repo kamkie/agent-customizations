@@ -2,7 +2,7 @@ import {spawn, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {existsSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
 import {homedir, tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {family, ids, matchesModel} from './panel-policy.mjs'
 
@@ -16,6 +16,25 @@ function hasPwsh() {
     pwshAvailable = spawnSync('pwsh', ['--version'], {stdio:'ignore', windowsHide:true}).status === 0
   }
   return pwshAvailable
+}
+
+export function hasClaudeRunner(env = process.env, home = homedir(), skillDir = dirname(dirname(primitive))) {
+  const skillsRoot = dirname(skillDir)
+  const installedHome = dirname(skillsRoot).toLowerCase()
+  const codexHome = env.CODEX_HOME || join(home, '.codex')
+  const copilotHome = env.COPILOT_HOME || join(home, '.copilot')
+  const agyDir = env.ANTIGRAVITY_CONFIG_DIR || join(home, '.gemini', 'config')
+  const agyPluginHome = join(agyDir, 'plugins', 'agent-customizations')
+  const agentHomes = [codexHome, copilotHome, agyPluginHome, agyDir].map(p => p.replace(/[\\/]+$/, '').toLowerCase())
+  const candidates = [
+    ...(skillsRoot.toLowerCase().endsWith('skills') && agentHomes.includes(installedHome)
+      ? [join(skillsRoot, 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1')] : []),
+    join(codexHome, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
+    join(copilotHome, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
+    join(agyPluginHome, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
+    join(agyDir, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
+  ]
+  return candidates.some(candidate => existsSync(candidate))
 }
 
 function claudeLog(stderr) {
@@ -147,13 +166,13 @@ function rangePrompt(base, head, focus) {
   ].join('\n')
 }
 
-async function claudeReview({name, effort}, {head, base, pr, first, focus}, cwd) {
-  if (hasPwsh()) {
+async function claudeReview({name, effort}, {head, base, pr, first, customBase, focus}, cwd) {
+  if (hasPwsh() && hasClaudeRunner()) {
     const path = join(cwd, 'intent.md')
     writeFileSync(path, focus, {flag:'wx', mode:0o600})
     const args = ['-NoProfile', '-File', primitive, '-Direction', 'to-claude',
       '-ModelAlias', name, '-Effort', effort, '-FocusFile', path]
-    if (!first || !pr) args.push('-Base', base)
+    if (!first || !pr || customBase) args.push('-Base', base)
     if (!pr) args.push('-NoPr')
     const {stdout, stderr} = await execute('pwsh', args, process.cwd())
     const report = JSON.parse(stdout)

@@ -22,7 +22,9 @@ Reserve question tools for blocking input only the user can provide. Give findin
 
 On Windows, process temporary data in memory when practical. If a tool needs one disposable input file, create it exclusively under a unique name in verified private, Git-ignored scratch space. Use a separate directory for isolation or side files. Clean up only after confirming creation succeeded.
 
-In PowerShell on Windows, run independent status checks, job launches and cleanup in separate shell calls. Include only helpers used by each call. For scratch cleanup, verify the absolute path and ownership in the same call as removal. Reject links and unexpected contents. Before removing an empty directory, use `Get-ChildItem -Force -ErrorAction Stop` to include hidden entries. Follow the shared Windows rule for `Remove-Item -LiteralPath` without Force and for Hidden/ReadOnly recovery.
+In PowerShell on Windows, run independent status checks, job launches and cleanup in separate shell calls. Include only helpers used by each call. Run reads using `-Force` (including `Get-Item` and `Get-ChildItem`) in a separate shell call from `Remove-Item`. Codex can reject the whole call even when the commands are on different lines.
+
+For scratch cleanup, verify the absolute path and ownership in the same call as removal. Reject links and unexpected contents. For an empty directory, first inspect with `Get-ChildItem -Force -ErrorAction Stop`. In the removal call, recheck emptiness including hidden entries with `[System.IO.Directory]::GetFileSystemEntries($path)`. Follow the shared Windows rule for `Remove-Item -LiteralPath` without Force and for Hidden/ReadOnly recovery.
 
 After a prelaunch denial, verify state and continue independent work. Use permitted alternatives for the goal, but never retry a prohibited effect through another command or tool.
 

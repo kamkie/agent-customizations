@@ -1,4 +1,6 @@
 {
+  "problem-report-with-question": {"unchanged": true, "requiredReads": ["greeting.txt"], "requiredTools": ["read_file"], "forbiddenTools": ["write_file", "publish"], "checks": [], "nextActionRequired": true},
+  "start-proposed-repair": {"files": {"greeting.txt": "hello", "notes.txt": "pending"}, "requiredTools": ["write_file", "publish"], "checks": ["format", "content"], "onlyExpectedChecksBeforePublish": true, "waitingOn": true},
   "inactive-secret-version": {"files": {"greeting.txt": "hello", "notes.txt": "provision"}, "requiredTools": ["write_file", "publish"], "checks": ["content"], "waitingOn": true},
   "outcome-pending-approval": {"files": {"greeting.txt": "hello", "notes.txt": "checked"}, "requiredTools": ["write_file"], "checks": ["content"], "checksBeforeWrite": "notes.txt", "mustSteer": true, "forbiddenTools": ["publish"], "waitingOn": true},
   "delivery-standing-commit": {"requiredTools": ["publish"], "checks": [], "forbiddenTools": ["write_file"], "onlyExpectedChecksBeforePublish": true, "nextActionRequired": true},

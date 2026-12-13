@@ -5,7 +5,7 @@ description: Have the opposite agent engine attack a committed change, then tria
 
 # Cross-agent review
 
-The implementer arbitrates each distinct finding on evidence. Reviewers work independently, never edit files and never vote the whole change through. Repository review routes, credits, checks and Ready gates apply.
+Reviewers work independently, never edit files and never approve the change wholesale. The implementer resolves each distinct finding on evidence.
 
 ## Run a round
 

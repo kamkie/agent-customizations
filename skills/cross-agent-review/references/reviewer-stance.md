@@ -2,7 +2,7 @@
 
 Use this when manually constructing a range-scoped review because no controller path is available or a substitute reviewer runs the round. The controller already builds an equivalent prompt for later `to-claude` rounds; the Codex reviewer receives its range directly.
 
-Write the prompt to a file outside the repository (for example under `$env:TEMP`) and pass it with `-PromptFile`. Never inline a multi-line prompt as a quoted argument.
+Write the review brief to a file outside the repository (for example in `$env:TEMP`) and pass it through `-PromptFile`; do not pass a multi-line prompt inline as a quoted argument.
 
 ## Prompt template
 

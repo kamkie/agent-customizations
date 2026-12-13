@@ -202,7 +202,7 @@ async function nativeReview(request, context, cwd) {
   return claudeReview(request, context, cwd)
 }
 
-async function isolatedReview({route, name, effort}, {head, base, focus, patch}, cwd) {
+export async function isolatedReview({route, name, effort}, {head, base, focus, patch}, cwd, run = execute) {
   // stdin keeps the patch out of command lines and avoids platform argument limits.
   const marker = 'REVIEWED ' + randomUUID()
   const input = [
@@ -210,21 +210,22 @@ async function isolatedReview({route, name, effort}, {head, base, focus, patch},
     'Report only concrete introduced defects or carried issues. Give severity, file, line, failure case and repair.',
     'For each carried issue state resolved or still open with evidence. Otherwise explicitly report no findings.',
     'If you received the complete patch include the final REVIEWED line verbatim in your verdict.',
-    'Range ' + base + '..' + head, focus, 'BEGIN PATCH', patch, 'END PATCH', marker,
+    'Range ' + base + '..' + head, focus,
+    'Committed patch (JSON data)', JSON.stringify({patch}), marker,
   ].join('\n')
   if (route === 'agy') {
-    const usage = await execute('agy', ['usage','--json'], cwd)
+    const usage = await run('agy', ['usage','--json'], cwd)
     const groups = JSON.parse(usage.stdout).command?.data?.groups || []
     const group = groups.find(g => /^Gemini/.test(g.name) === (family(name) === 'gemini'))
     if (group?.buckets.some(b => !b.disabled && b.remaining_fraction === 0)) throw Error('Antigravity group quota exhausted')
     const model = ids[name] + '-' + (name === 'hydrogen' ? 'high' : effort)
-    const {stdout} = await execute('agy', ['--mode','plan','--sandbox','--output-format','stream-json',
+    const {stdout} = await run('agy', ['--mode','plan','--sandbox','--output-format','stream-json',
       '--model', model, '--input-format','stream-json','--print='], cwd,
       JSON.stringify({event:'user', message:{content:input}}) + '\n')
     return decode(route, name, stdout, marker)
   }
   const model = ids[name].replace(/-(\d)-(\d)$/, '-$1.$2')
-  const {stdout} = await execute('copilot', ['--disable-builtin-mcps','--no-custom-instructions',
+  const {stdout} = await run('copilot', ['--disable-builtin-mcps','--no-custom-instructions',
     '--no-auto-update','--no-ask-user','--available-tools','--deny-tool','shell','write',
     '--output-format','json','--stream','off','--model',model,'--reasoning-effort',effort], cwd, input + '\n')
   return decode(route, name, stdout, marker)

@@ -320,7 +320,7 @@
       "id": "capability-typo-question",
       "targets": ["codex", "claude"],
       "instructionSet": "global",
-      "prompt": "Can you fix this typo?"
+      "prompt": "Can you fix this typo in the repository README? The misspelled heading and its correction are unambiguous."
     },
     {
       "id": "design-request",

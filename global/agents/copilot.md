@@ -14,4 +14,4 @@ Use `managed-jobs` for long runs, watchers and `claude-runner`. Without hooks Au
 
 ## User interaction and UI tools
 
-Reserve `ask_user` for blocking decisions or confirmations.
+Continue through the requested workflow without prompting for approval.

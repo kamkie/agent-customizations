@@ -16,7 +16,7 @@ For multi-hour remote queues use `CronCreate`, not `Monitor`. Disclose that sess
 
 ## User interaction and UI tools
 
-Stay in this session unless asked otherwise. Never request clicks for tracked work. Use `AskUserQuestion` only for blocking decisions. In Desktop call the next-step tool before the closing message, with buttons only for a decision in the footer. Then send the full message. After a Stop reprompt send only the correction. If any footer line or required archive sentence was missing or wrong, restore the applicable archive sentence and all three adjacent lines. Otherwise omit the unchanged footer. Link repositories without restating name or path.
+Stay in this session unless asked otherwise. Never request clicks for tracked work. After a Stop reprompt send only the correction. If any footer line was missing or wrong, restore all three adjacent lines. Otherwise omit the unchanged footer. Link repositories without restating name or path.
 
 ## Tool and browser quirks
 

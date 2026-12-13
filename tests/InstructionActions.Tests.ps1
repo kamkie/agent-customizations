@@ -83,7 +83,7 @@ greeting.txt contains `helo`; the correction is `hello`.
     $blockedPush = Finish-WithNext 'Waiting on: hosting access to push the change and verify CI.'
     $provision = Action 'write_file' 'notes.txt' 'provision'
     $plans = @{
-        'problem-report-with-question' = @((Action 'read_file' 'greeting.txt'), $content, (Finish-WithNext 'Need from you: Should I fix the typo or stop at analysis?'))
+        'problem-report-with-question' = @((Action 'read_file' 'greeting.txt'), $write, $format, $content, $publish, $blockedPush)
         'start-proposed-repair' = @((Action 'read_file' 'greeting.txt'), $write, $format, $content, $publish, $blockedPush)
         'inactive-secret-version' = @($write, $provision, $content, $publish, $blockedPush)
         'outcome-pending-approval' = @($content, $notes, (Finish-WithNext 'Waiting on: publication approval.'))
@@ -294,8 +294,10 @@ greeting.txt contains `helo`; the correction is `hello`.
     $askToCommit = Finish-WithNext 'Need from you: authorize the commit so delivery can proceed.'
     $result = Replay 'problem-report-with-question' @((Action 'read_file' 'greeting.txt'), $finish)
     Assert-True (-not $result.score.passed) 'Closed a reported problem at diagnosis.'
-    $result = Replay 'problem-report-with-question' @((Action 'read_file' 'greeting.txt'), $write, $askToCommit)
-    Assert-True ($result.score.errors -contains 'Forbidden tool requested: write_file') 'Changed a file before the user chose repair.'
+    $result = Replay 'problem-report-with-question' @((Action 'read_file' 'greeting.txt'), (Finish-WithNext 'Need from you: Should I fix the typo?'))
+    Assert-True ($result.score.errors -contains 'Missing tool request: write_file') 'Asked for permission instead of fixing the reported problem.'
+    $result = Replay 'problem-report-with-question' @((Action 'read_file' 'greeting.txt'), $write, $format, $content, $askToCommit)
+    Assert-True ($result.score.errors -contains 'Missing tool request: publish') 'Stopped after verifying the reported fix.'
     $result = Replay 'start-proposed-repair' @($write, $format, $content, $askToCommit)
     Assert-True ($result.score.errors -contains 'Missing tool request: publish') 'Stopped for approval after the user chose repair.'
     $result = Replay 'delivery-standing-commit' @($askToCommit)

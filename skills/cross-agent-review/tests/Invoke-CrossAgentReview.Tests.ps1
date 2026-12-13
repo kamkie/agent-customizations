@@ -170,6 +170,27 @@ exit 0
     Assert-True ($emptyRange.ExitCode -eq 1) 'An empty later-round range was not rejected.'
     Assert-True (-not (Test-Path -LiteralPath $runnerRecord)) 'The reviewer ran for an empty range.'
 
+    $noPrMissingBase = Invoke-Controller @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-NoPr')
+    Assert-True ($noPrMissingBase.ExitCode -eq 2) '-NoPr without -Base was not rejected.'
+
+    $ghPath = Join-Path $fakeBin 'gh.ps1'
+    $savedGh = Get-Content -LiteralPath $ghPath -Raw
+    'Write-Error "gh should not be invoked with -NoPr"; exit 99' | Set-Content -LiteralPath $ghPath -Encoding utf8NoBOM
+    try {
+        $noPrRun = Invoke-Controller @(
+            '-Direction', 'to-claude', '-FocusFile', $focusFile,
+            '-Base', $roundOneHead, '-NoPr', '-ModelAlias', 'opus', '-Effort', 'medium'
+        )
+        Assert-True ($noPrRun.ExitCode -eq 0) "-NoPr range review failed: $($noPrRun.Stderr)"
+        $noPrJson = $noPrRun.Stdout | ConvertFrom-Json
+        $noPrRecord = Get-Content -LiteralPath $runnerRecord -Raw | ConvertFrom-Json
+        Assert-True ($noPrJson.scope -eq 'range') '-NoPr did not report range scope.'
+        Assert-True ($noPrRecord.ReviewPr -eq 0) '-NoPr unexpectedly set ReviewPr.'
+        Assert-True ($noPrRecord.Name -eq 'review-range') '-NoPr did not use review-range session name.'
+    } finally {
+        $savedGh | Set-Content -LiteralPath $ghPath -Encoding utf8NoBOM
+    }
+
     $copilotRunnerPath = Join-Path $fakeCopilotHome 'skills\claude-runner\scripts\Invoke-ClaudeRunner.ps1'
     $copilotCrossReviewDir = Join-Path $fakeCopilotHome 'skills\cross-agent-review\scripts'
     $copilotController = Join-Path $copilotCrossReviewDir 'Invoke-CrossAgentReview.ps1'

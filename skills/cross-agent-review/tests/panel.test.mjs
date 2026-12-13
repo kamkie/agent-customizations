@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {configure, decide, family, failure, plan, review} from '../scripts/panel-policy.mjs'
+import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
 import {checked, claudeDiagnostic, decode, diagnostic, execute} from '../scripts/panel-clients.mjs'
 
 test('native diagnostics survive generic exit messages, even before a final result', () => {
@@ -8,6 +8,8 @@ test('native diagnostics survive generic exit messages, even before a final resu
   for (const [cause,kind] of [['429 quota exceeded','quota'],['not logged in','access'],['HTTP 503','transient']]) {
     const report = JSON.stringify({transportError:cause})
     assert.equal(failure(diagnostic('pwsh',1,report,cause+'\n'+wrapper)).kind,kind)
+    assert.equal(failure(diagnostic('claude',1,JSON.stringify({type:'result',is_error:true,result:cause}),'')).kind,kind)
+    assert.equal(failure(diagnostic('node',1,'',`[codex] Codex error: ${cause}\n${wrapper}`)).kind,kind)
     assert.equal(failure(claudeDiagnostic(cause)).kind,kind)
     assert.equal(failure(claudeDiagnostic(JSON.stringify({type:'error',error:{message:cause}}))).kind,kind)
     assert.equal(claudeDiagnostic(JSON.stringify({type:'assistant',message:cause})),undefined)
@@ -52,6 +54,7 @@ test('approved order, expansion, effort and model identity', () => {
     }
   }
   assert.throws(()=>plan(configure('astra'),6))
+  assert.deepEqual(plan(configure('astra'),6,6).map(s=>s.name),['opus','neon'])
   for (const model of ['neon','carbon','hydrogen']) {
     assert.throws(()=>configure('gemini',2,'auto,'+model))
     assert.throws(()=>configure(model,2,'auto,'+model))
@@ -136,10 +139,32 @@ test('unverified identity, wrong model, missing range marker and failed results'
   const agy = '{"event":"init","init":{"model":"claude-opus-5-5-high"}}\n' +
     '{"event":"result","result":{"status":"SUCCESS","response":"No defects. REVIEWED abc"}}'
   assert.equal(decode('agy','opus',agy,marker).observed,'claude-opus-5-5-high')
+  for (const [name, observed] of [
+    ['opus','claude-opus-5-6'], ['opus','claude-opus-5-5-20260401'],
+    ['astra','gpt-6.4-astra-20260501'], ['sol','gpt-6.3-sol-medium'],
+    ['neon','gemini-5-neon-high'], ['astra62','gpt-6.2-astra-20260301'],
+  ]) {
+    assert.equal(matchesModel(name, observed), true)
+    assert.equal(checked(name, observed, 'No defects ' + marker, marker).observed, observed)
+  }
+  for (const [name, wrong] of [
+    ['opus','claude-sonnet-5-5'], ['astra62','gpt-6.3-astra'], ['neon','gemini-4-carbon'],
+  ]) {
+    assert.equal(matchesModel(name, wrong), false)
+    assert.throws(()=>checked(name, wrong, 'No defects ' + marker, marker))
+  }
 })
 
-test('triage carries unanswered findings, requires evidence and stops on a stall', () => {
+test('triage carries unanswered findings, requires evidence, respects maxRounds and stops on a stall', () => {
   const issue = {id:'F1',status:'open',evidence:'same failing input'}
+  const extended = {phase:'triage',head:'a',round:5,maxRounds:6,history:[{}],open:[issue]}
+  decide(extended,{head:'a',progress:'continue',findings:[issue]})
+  assert.equal(extended.phase,'ready')
+  extended.phase = 'triage'
+  extended.round = 6
+  decide(extended,{head:'a',progress:'continue',findings:[issue]})
+  assert.equal(extended.phase,'limit')
+
   const s = {phase:'triage',head:'a',round:4,history:[{}],open:[issue]}
   const record = {head:'a', progress:'stalled', findings:[issue]}
   for (const wrong of [{head:'b'}, {progress:'close'}, {findings:[]}, {findings:[issue,issue]},

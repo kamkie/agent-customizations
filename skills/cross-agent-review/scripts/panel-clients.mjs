@@ -1,15 +1,22 @@
-import {spawn} from 'node:child_process'
+import {spawn, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
-import {tmpdir} from 'node:os'
+import {existsSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
+import {homedir, tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {family, ids} from './panel-policy.mjs'
+import {family, ids, matchesModel} from './panel-policy.mjs'
 
 const primitive = fileURLToPath(new URL('./Invoke-CrossAgentReview.ps1', import.meta.url))
 const lines = text => text.split(/\r?\n/).flatMap(line => {
   try { return [JSON.parse(line)] } catch { return [] }
 })
+let pwshAvailable
+function hasPwsh() {
+  if (pwshAvailable === undefined) {
+    pwshAvailable = spawnSync('pwsh', ['--version'], {stdio:'ignore', windowsHide:true}).status === 0
+  }
+  return pwshAvailable
+}
 
 function claudeLog(stderr) {
   const log = /^\[claude-runner\] diagnostic log: (.+)$/m.exec(stderr)?.[1]?.trim()
@@ -33,12 +40,18 @@ export function diagnostic(file, code, stdout, stderr) {
   if (file === 'pwsh' && events.at(-1)?.transportError) return events.at(-1).transportError
   const error = events.findLast(e => e.type === 'session.error' || e.event === 'result' && e.result?.error)
   if (error) return error.result?.error || error.data?.message || 'Client error'
+  if (file === 'claude') {
+    const cause = claudeDiagnostic(stdout)
+    if (cause) return cause
+  }
   if (file === 'pwsh' && stderr.includes('[claude-runner] diagnostic log:')) {
     try {
       const cause = claudeDiagnostic(claudeLog(stderr))
       if (cause) return cause
     } catch { /* The wrapper's own diagnostic is still available. */ }
   }
+  const codexError = /^\[codex\]\s*Codex error:\s*(.+)$/m.exec(stderr)?.[1]?.trim()
+  if (codexError) return codexError
   return stderr.trim().split(/\r?\n/).at(-1) || file + ' exited ' + code
 }
 
@@ -46,7 +59,7 @@ export function execute(file, args, cwd, input = '') {
   return new Promise((resolve, reject) => {
     // The Windows companion spawns every Git probe through SHELL. Avoid
     // repeatedly starting an interactive PowerShell profile in this child.
-    const env = process.platform === 'win32' && args.includes('to-codex')
+    const env = process.platform === 'win32' && (args.includes('to-codex') || args.includes('adversarial-review'))
       ? {...process.env, SHELL: process.env.ComSpec} : process.env
     const child = spawn(file, args, {cwd, env, windowsHide: true})
     let stdout = '', stderr = ''
@@ -77,8 +90,7 @@ export function execute(file, args, cwd, input = '') {
 }
 
 export function checked(name, observed, verdict, marker = '') {
-  const clean = observed?.replace(/-(low|medium|high|xhigh|max)$/, '').replace(/\./g, '-')
-  if (clean && clean !== ids[name].replace(/\./g, '-')) throw Error('Unexpected reviewer model: ' + observed)
+  if (!matchesModel(name, observed)) throw Error('Unexpected reviewer model: ' + observed)
   if (typeof verdict !== 'string' || !verdict.replace(marker,'').trim() || !verdict.includes(marker))
     throw Error('No verdict for the supplied range')
   return {observed: observed || null, verdict}
@@ -97,21 +109,77 @@ export function decode(route, name, stdout, marker) {
   return checked(name, answer?.model, answer?.content, marker)
 }
 
-async function nativeReview({route, name, effort}, {head, base, pr, first, focus}, cwd) {
-  const path = join(cwd, 'intent.md')
-  writeFileSync(path, focus, {flag:'wx', mode:0o600})
-  const args = ['-NoProfile', '-File', primitive, '-Direction', 'to-' + route,
-    '-ExactModel', ids[name], '-Effort', effort, '-FocusFile', path]
-  if (!first || route !== 'claude' || !pr) args.push('-Base', base)
-  const {stdout, stderr} = await execute('pwsh', args, process.cwd())
-  const report = JSON.parse(stdout)
-  if (report.result !== 'reviewed' || report.head !== head || report.base !== base ||
-      (route === 'claude' && pr && report.pullRequest !== pr)) throw Error('Reviewer range or PR mismatch')
-  if (route === 'codex') return checked(name, null, report.verdict)
-  const events = lines(claudeLog(stderr))
+function codexCompanion() {
+  const claudeHome = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+  const registryPath = join(claudeHome, 'plugins', 'installed_plugins.json')
+  if (!existsSync(registryPath)) throw Error('Install the Codex plugin for Claude Code before reviewing with Codex')
+  const registry = JSON.parse(readFileSync(registryPath, 'utf8'))
+  const entries = registry?.plugins?.['codex@openai-codex']
+  if (!Array.isArray(entries) || entries.length !== 1 || !entries[0]?.installPath) {
+    throw Error('Expected a single codex@openai-codex plugin installation')
+  }
+  const companion = join(entries[0].installPath, 'scripts', 'codex-companion.mjs')
+  if (!existsSync(companion)) throw Error('Codex companion script not found at ' + companion)
+  return companion
+}
+
+async function codexReview({name}, {base, focus}) {
+  const companion = codexCompanion()
+  const args = [companion, 'adversarial-review', '--wait', '--scope', 'branch', '--base', base,
+    '--model', ids[name], focus]
+  const {stdout} = await execute(process.execPath, args, process.cwd())
+  const verdict = stdout.split(/\r?\nReasoning:\s*(?:\r?\n|$)/)[0].trim()
+  if (!/^Target: .+\r?\nVerdict: \S+/m.test(verdict) ||
+      /^Codex (did not return valid|returned JSON with an unexpected)/m.test(verdict)) {
+    throw Error('Codex did not return a valid structured review verdict')
+  }
+  return checked(name, null, verdict)
+}
+
+function rangePrompt(base, head, focus) {
+  return [
+    `Review the committed range ${base}..${head} in this repository.`,
+    'You are read-only: inspect the diff with git diff/show/log and read repository files as needed, never edit files.',
+    'Report only concrete introduced defects or carried issues with severity, file, line, failure case, and repair.',
+    'For each carried issue state resolved or still open with evidence. Otherwise explicitly report no findings.',
+    '',
+    focus,
+  ].join('\n')
+}
+
+async function claudeReview({name, effort}, {head, base, pr, first, focus}, cwd) {
+  if (hasPwsh()) {
+    const path = join(cwd, 'intent.md')
+    writeFileSync(path, focus, {flag:'wx', mode:0o600})
+    const args = ['-NoProfile', '-File', primitive, '-Direction', 'to-claude',
+      '-ModelAlias', name, '-Effort', effort, '-FocusFile', path]
+    if (!first || !pr) args.push('-Base', base)
+    if (!pr) args.push('-NoPr')
+    const {stdout, stderr} = await execute('pwsh', args, process.cwd())
+    const report = JSON.parse(stdout)
+    if (report.result !== 'reviewed' || report.head !== head || report.base !== base ||
+        (pr && report.pullRequest !== pr)) throw Error('Reviewer range or PR mismatch')
+    const events = lines(claudeLog(stderr))
+    const result = events.findLast(e => e.type === 'result')
+    if (result?.is_error) throw Error(result.result)
+    return checked(name, events.find(e => e.type === 'system' && e.subtype === 'init')?.model, result?.result)
+  }
+  const allowedTools = [
+    'Read', 'Glob', 'Grep',
+    'Bash(git diff *)', 'Bash(git log *)', 'Bash(git rev-parse *)', 'Bash(git show *)', 'Bash(git status *)',
+  ]
+  const args = ['-p', '--model', name, '--effort', effort, '--permission-mode', 'dontAsk',
+    '--output-format', 'stream-json', '--verbose', '--allowedTools', ...allowedTools]
+  const {stdout} = await execute('claude', args, process.cwd(), rangePrompt(base, head, focus) + '\n')
+  const events = lines(stdout)
   const result = events.findLast(e => e.type === 'result')
   if (result?.is_error) throw Error(result.result)
   return checked(name, events.find(e => e.type === 'system' && e.subtype === 'init')?.model, result?.result)
+}
+
+async function nativeReview(request, context, cwd) {
+  if (request.route === 'codex') return codexReview(request, context)
+  return claudeReview(request, context, cwd)
 }
 
 async function isolatedReview({route, name, effort}, {head, base, focus, patch}, cwd) {

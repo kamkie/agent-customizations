@@ -67,7 +67,20 @@ for (let round=1; round<=5; round++) {
   previous = head
 }
 
-const head = commit('new requirement')
+const head = commit('round 6 authorized')
+await assert.rejects(main(review,unused), /limit/)
+const round6 = await main([...review,'--max-rounds','6'], (req,ctx) => {
+  assert.equal(ctx.base,previous)
+  assert.equal(ctx.head,head)
+  return {verdict:'Round 6 reviewed'}
+})
+assert.equal(round6.round,6)
+assert.equal(round6.slots.length,2)
+writeFileSync(decision,JSON.stringify({head,progress:'continue',findings:[issue]}))
+assert.equal((await main(record)).phase,'limit')
+previous = head
+
+const nextHead = commit('new requirement')
 await assert.rejects(main(review,unused), /limit/)
 const restart = [...review,'--new-requirement','extra validation']
 const reset = await main(restart, (req,ctx) => {
@@ -78,11 +91,40 @@ const reset = await main(restart, (req,ctx) => {
 })
 assert.equal(reset.round,1)
 assert.equal(reset.slots.length,1)
-writeFileSync(decision,JSON.stringify({head,progress:'close',findings:[{...issue,status:'resolved'}]}))
+writeFileSync(decision,JSON.stringify({head:nextHead,progress:'close',findings:[{...issue,status:'resolved'}]}))
 assert.equal((await main(record)).phase,'closed')
-assert.equal((await main(['status'])).history.length,6)
+assert.equal((await main(['status'])).history.length,7)
 commit('follow-up')
 await assert.rejects(main(restart,unused), /new user requirement/)
+
+// Mid-scope panel changes, optional record auto-advance, explicit --base (stacked branch), and claude without --pr
+git('switch','-qc','stacked-parent','main')
+const parentHead = commit('stacked parent commit')
+git('switch','-qc','stacked-child')
+const childHead1 = commit('stacked child commit 1')
+const stackedR1 = await main([...review,'--author','astra','--base','stacked-parent'], (req,ctx) => {
+  assert.equal(ctx.base,parentHead)
+  assert.equal(ctx.head,childHead1)
+  assert.equal(req.route,'claude')
+  return {verdict:'Round 1 finding'}
+})
+assert.equal(stackedR1.round,1)
+assert.deepEqual((await main(['status'])).unavailable,[])
+// Same HEAD still requires triage or a new commit
+await assert.rejects(main(review,unused),/triage/i)
+// Committing a repair auto-advances without requiring record, and allows changing panel mid-scope
+const childHead2 = commit('stacked child repair')
+const stackedR2 = await main([...review,'--count','2','--models','auto,sol'], (req,ctx) => {
+  assert.equal(ctx.base,childHead1)
+  assert.equal(ctx.head,childHead2)
+  return {verdict:'Clean'}
+})
+assert.equal(stackedR2.round,2)
+assert.equal(stackedR2.slots.length,2)
+assert.deepEqual(stackedR2.slots.map(s=>s.result.name),['opus','sol'])
+// Lightweight record --progress without --file
+assert.equal((await main(['record','--progress','close'])).phase,'closed')
+
 git('switch','-qc','movement')
 writeFileSync('fixture.txt','dirty')
 await assert.rejects(main(first,unused),/clean branch/)
@@ -96,8 +138,8 @@ await assert.rejects(main(failed,unused),/Required reviewer/)
 const state = await main(['status'])
 assert.equal(state.pending.slots[0].attempts.length,1)
 assert.equal(state.round,0)
-await assert.rejects(main(['restore','--pool','codex']),/evidence/)
-await main(['restore','--pool','codex','--evidence','verified quota refresh'])
+// Lightweight restore works without --evidence and also supports --pool all
+assert.deepEqual((await main(['restore','--pool','codex'])).unavailable,[])
 assert.equal((await main(failed,()=>({verdict:'reviewed'}))).round,1)
 git('switch','-qc','oversize')
 writeFileSync('large.txt','X'.repeat(1024 * 1024))

@@ -30,9 +30,7 @@ Before PR mutations verify `gh api user --jq .login` returns `kamkie`. Stop on a
 
 ### Review
 
-Open a draft, verify its head and start CI monitoring and opposite-agent review concurrently. Keep checkout clean and fixed per round. Codex authors use `claude-runner` Opus medium `/review <number>` in author checkout. Claude authors use Codex branch review in place. Copilot and Antigravity use Codex for Claude models, otherwise the Opus route above.
-
-Use the installed cross-review panel with the PR number. Pin the primary with `--models '!opus' --primary claude` for OpenAI authors and `--primary codex` for Claude authors. For Gemini authors use `--primary opus-or-codex` to fall back to Codex immediately on Claude access/quota failure or after one retry for other failures. These constraints apply to the primary only. Use the skill's automatic expansion for additional reviewers.
+Open a draft, verify its head and start CI monitoring and opposite-agent review concurrently. Keep checkout clean and fixed per round. Use the installed cross-review panel with the PR number. Pin the primary with `--models '!opus' --primary claude` for OpenAI authors and `--primary codex` for Claude authors. For Gemini authors use `--primary opus-or-codex` to fall back to Codex immediately on Claude access/quota failure or after one retry for other failures. These constraints apply to the primary only. Use the skill's automatic expansion for additional reviewers.
 
 Check behavior, safety, ownership, private data, skill self-sufficiency and unowned entries. Ignore stylistic preferences. Apply `cross-agent-review` for triage, repair scope, rounds and dispositions.
 

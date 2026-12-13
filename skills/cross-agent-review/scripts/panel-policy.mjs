@@ -1,3 +1,5 @@
+export const DEFAULT_MAX_ROUNDS = 5
+
 export const matrix = {
   astra: ['opus', 'neon', 'sol'],
   sol: ['opus', 'neon', 'astra'],
@@ -11,6 +13,25 @@ export const ids = {
   astra: 'gpt-6.3-astra', sol: 'gpt-6.2-sol', astra62: 'gpt-6.2-astra',
   opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', fable: 'claude-fable-5-2',
   neon: 'gemini-4-neon', carbon: 'gemini-4-carbon', hydrogen: 'gemini-4-hydrogen',
+}
+
+const modelPatterns = {
+  astra: /^gpt-\d+(?:-\d+)*-astra(?:-\d{8})?$/,
+  astra62: /^gpt-6-2-astra(?:-\d{8})?$/,
+  sol: /^gpt-\d+(?:-\d+)*-sol(?:-\d{8})?$/,
+  opus: /^claude-opus(?:-\d+(?:-\d+)*)?(?:-\d{8})?$/,
+  sonnet: /^claude-sonnet(?:-\d+(?:-\d+)*)?(?:-\d{8})?$/,
+  fable: /^claude-fable(?:-\d+(?:-\d+)*)?(?:-\d{8})?$/,
+  neon: /^gemini-\d+(?:-\d+)*-neon(?:-\d{8})?$/,
+  carbon: /^gemini-\d+(?:-\d+)*-carbon(?:-\d{8})?$/,
+  hydrogen: /^gemini-\d+(?:-\d+)*-hydrogen(?:-\d{8})?$/,
+}
+
+export function matchesModel(name, observed) {
+  if (!observed) return true
+  const clean = observed.trim().toLowerCase().replace(/-(low|medium|high|xhigh|max)$/, '').replace(/\./g, '-')
+  const pattern = modelPatterns[name]
+  return pattern ? pattern.test(clean) : clean === ids[name]?.replace(/\./g, '-')
 }
 
 const alternatives = {
@@ -55,11 +76,12 @@ export function configure(author, count = 1, models = '', primary = '') {
     if (family(author) !== 'gemini' || seats[0].name !== 'opus' || seats[0].strict)
       throw Error('Opus with Codex fallback requires a Gemini author and unpinned Opus')
   } else if (primary && !providers[family(seats[0].name)].includes(primary)) throw Error('Invalid primary route')
-  return {author, count, seats, primary}
+  return {author, count, models, seats, primary}
 }
 
-export function plan(config, round) {
-  if (!Number.isInteger(round) || round < 1 || round > 5) throw Error('Round must be 1–5')
+export function plan(config, round, maxRounds = DEFAULT_MAX_ROUNDS) {
+  if (!Number.isInteger(maxRounds) || maxRounds < 1) throw Error('Max rounds must be a positive integer')
+  if (!Number.isInteger(round) || round < 1 || round > maxRounds) throw Error('Round must be 1–' + maxRounds)
   return config.seats.slice(0, config.count + (round >= 4 ? 1 : 0))
 }
 
@@ -81,7 +103,7 @@ export function failure(message) {
 // launch and individual answers on arrival, including partial rounds.
 export async function review(state, run, save, sleep) {
   const {config, round, unavailable} = state
-  const seats = plan(config, round + 1)
+  const seats = plan(config, round + 1, state.maxRounds ?? DEFAULT_MAX_ROUNDS)
   const slots = state.pending.slots
   const taken = excluded(config.author)
   for (const [i, seat] of seats.entries()) {
@@ -167,6 +189,7 @@ export function decide(state, decision) {
   if (progress === 'close' && open.length) throw Error('Unresolved findings remain')
   state.history.at(-1).decision = decision
   state.open = open
-  state.phase = progress === 'close' ? 'closed' : state.round === 5 ? 'limit' :
+  const maxRounds = state.maxRounds ?? DEFAULT_MAX_ROUNDS
+  state.phase = progress === 'close' ? 'closed' : state.round >= maxRounds ? 'limit' :
     progress === 'stalled' ? 'stalled' : 'ready'
 }

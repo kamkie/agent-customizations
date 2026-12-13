@@ -27,11 +27,15 @@ export function family(name) {
   return ids[name].split('-')[0]
 }
 
+function excluded(author) {
+  return new Set(author === 'gemini' ? Object.keys(ids).filter(n => family(n) === author) : [author])
+}
+
 export function configure(author, count = 1, models = '', primary = '') {
   const row = matrix[family(author) === 'gemini' ? 'gemini' : author === 'astra62' ? 'astra' : author]
   const overrides = models ? models.split(',') : []
   if (![1,2,3].includes(count) || overrides.length > count) throw Error('Specify 1–3 seats including overrides')
-  const used = new Set([author])
+  const used = excluded(author)
   const requested = overrides.map((item, index) => {
     if (item === 'auto') return
     const name = item.replace(/^!/, '')
@@ -79,7 +83,7 @@ export async function review(state, run, save, sleep) {
   const {config, round, unavailable} = state
   const seats = plan(config, round + 1)
   const slots = state.pending.slots
-  const taken = new Set([config.author])
+  const taken = excluded(config.author)
   for (const [i, seat] of seats.entries()) {
     const prior = state.previous?.[i]
     const slot = slots[i] ??= {attempts: [], preferred: prior?.name || seat.name, via: prior?.route}

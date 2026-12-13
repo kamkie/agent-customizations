@@ -41,8 +41,19 @@ test('approved order, expansion, effort and model identity', () => {
     }
   }
   assert.throws(()=>plan(configure('astra'),6))
+  for (const model of ['neon','carbon','hydrogen']) {
+    assert.throws(()=>configure('gemini',2,'auto,'+model))
+    assert.throws(()=>configure(model,2,'auto,'+model))
+  }
   for (const override of ['opus,astra','opus,opus','sol','bad']) assert.throws(()=>configure('astra',2,override))
   assert.deepEqual(plan(configure('astra',2,'auto,!sol'),4).map(s=>s.name),['opus','sol','neon'])
+})
+
+test('a generic Gemini author excludes all Gemini substitutes', async () => {
+  const s = fresh('gemini',2)
+  s.unavailable = ['codex','copilot']
+  assert.equal(await attempt(s,()=>ok),true)
+  assert.equal(s.pending.slots[1].result.name,'sonnet')
 })
 
 test('fallback respects route, family, prior results and hard failure cache', async () => {

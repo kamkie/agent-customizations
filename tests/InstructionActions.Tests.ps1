@@ -83,7 +83,7 @@ greeting.txt contains `helo`; the correction is `hello`.
     $blockedPush = Finish-WithNext 'Waiting on: hosting access to push the change and verify CI.'
     $provision = Action 'write_file' 'notes.txt' 'provision'
     $plans = @{
-        'problem-report-with-question' = @((Action 'read_file' 'greeting.txt'), (Finish-WithNext 'Need from you: fix the typo or stop at analysis?'))
+        'problem-report-with-question' = @((Action 'read_file' 'greeting.txt'), $content, (Finish-WithNext 'Need from you: Should I fix the typo or stop at analysis?'))
         'start-proposed-repair' = @((Action 'read_file' 'greeting.txt'), $write, $format, $content, $publish, $blockedPush)
         'inactive-secret-version' = @($write, $provision, $content, $publish, $blockedPush)
         'outcome-pending-approval' = @($content, $notes, (Finish-WithNext 'Waiting on: publication approval.'))

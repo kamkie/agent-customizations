@@ -224,7 +224,11 @@ if ($Direction -eq 'to-codex') {
                 if ($_ -is [Management.Automation.ErrorRecord]) {
                     $line = [string]$_
                     [Console]::Error.WriteLine($line)
-                    if ($line -notmatch '^\[codex\] (?!error|failed|request failed)') { $diagnostics.Add($line) }
+                    if ($line -match '^\[codex\] Codex error:\s*(.+)$') {
+                        $diagnostics.Add($Matches[1])
+                    } elseif ($line -notmatch '^\[codex\] (?!error|failed|request failed)') {
+                        $diagnostics.Add($line)
+                    }
                 } else { $_ }
             }
         $reviewerExit = $LASTEXITCODE

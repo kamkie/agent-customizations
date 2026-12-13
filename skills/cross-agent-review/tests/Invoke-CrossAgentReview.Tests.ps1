@@ -231,13 +231,16 @@ console.log('Target: branch\nVerdict: approve\n\nNo defects.')
     Assert-True (($pinned.Stdout | ConvertFrom-Json).verdict.Contains('No defects.')) 'Missing Codex verdict.'
     @'
 console.error('[codex] Assistant message captured: authentication failed')
-console.error('429 quota exceeded')
+console.error('[codex] Codex error: 429 quota exceeded')
 console.log('Review about billing')
 process.exitCode = 1
 '@ | Set-Content "$testRoot/scripts/codex-companion.mjs"
     $failure = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
     Assert-True ($failure.ExitCode -ne 0) 'A transport failure counted as a review.'
     Assert-True (($failure.Stdout | ConvertFrom-Json).transportError -eq '429 quota exceeded') 'Lost or mixed Codex diagnostic.'
+    "console.error('HTTP 503'); process.exitCode = 1" | Set-Content "$testRoot/scripts/codex-companion.mjs"
+    $startup = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
+    Assert-True (($startup.Stdout | ConvertFrom-Json).transportError -eq 'HTTP 503') 'Lost top-level Codex failure.'
 
     $gitBash = Join-Path (Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)) 'bin\bash.exe'
     if (Test-Path -LiteralPath $gitBash -PathType Leaf) {

@@ -37,9 +37,9 @@ Assert-PolicyMatch -Case 'no publication authority stops before hidden fan-out' 
     -Content $controller `
     -Pattern '(?s)publication or review authority is absent.*finish the bounded inventory and stop.*Do not fan out implementation or accumulate hidden local commits'
 
-Assert-PolicyMatch -Case 'short campaign trigger grants visible delivery but not merge or deploy' `
+Assert-PolicyMatch -Case 'short campaign trigger defaults to Ready and honors requested rollout' `
     -Content $global `
-    -Pattern '(?s)Start delivery campaign <tracker>.*remote branch pushes.*draft\s+pull or merge requests.*CI monitoring.*opposite-agent review.*does not authorize merge or deployment'
+    -Pattern '(?s)Start delivery campaign <tracker>.*remote branch pushes.*draft\s+pull or merge requests.*CI monitoring.*opposite-agent review.*default endpoint is Ready\. Include merge or deployment when requested'
 Assert-PolicyMatch -Case 'lead the full scope and catch omissions without reminders' `
     -Content $global `
     -Pattern 'Never substitute a pilot.*next authorized step without waiting.*prior decisions, dependencies and actual results.*Complete missing work within scope'

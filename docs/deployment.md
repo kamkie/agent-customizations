@@ -4,7 +4,7 @@ This guide owns validation, live-drift inspection, and activation of the reviewe
 
 ## Authorization boundary
 
-Deployment writes to live agent configuration directories and requires a separate, explicit instruction to activate reviewed changes, or the owner's merge report as [`AGENTS.md`](../AGENTS.md#request-authority) defines it. Authorization to edit, validate, commit, push, or open a pull request does not authorize `scripts/install.ps1`.
+Deploy when requested or triggered by the owner’s merge report under [the repository workflow](../AGENTS.md#request-authority). Apply the reviewed change without another permission prompt.
 
 Edit the reviewed sources in this repository, not their installed copies. Verification, tests, and status inspection do not deploy changes.
 
@@ -53,7 +53,7 @@ The status command reports managed files as in sync, missing, different, or extr
 
 For Codex upgrades, also [check the local model prompt setting](#switch-to-stock-codex-prompts). A clean status can coexist with an active Sol 6.1 override.
 
-Before activation, review the content differences in each drifted instruction file, not only the drift count. Account for live-only guidance in the reviewed sources or obtain explicit authority to discard it before replacing that file. A backup preserves recovery data; it does not make an unreviewed loss acceptable.
+Before activation, review the content differences in each drifted instruction file. Reconcile live-only guidance with the reviewed sources before replacing the file. Keep backups for recovery.
 
 Compare the composed global instructions from the repository root (diff exit code 1 means differences were found):
 
@@ -103,7 +103,7 @@ The installer runs repository verification and its clean-`main` safeguards befor
 
 ## Activate reviewed changes
 
-Activation requires authorization under the [boundary above](#authorization-boundary). Deploy from a clean, current `main` checkout:
+Deploy from a clean, current `main` checkout:
 
 ```powershell
 git switch main
@@ -130,7 +130,7 @@ Install only one target:
     -ExpectedInstructionHashes @{ antigravity = $reviewedHashes.antigravity }
 ```
 
-The installer verifies the repository before writing and refuses dirty, detached, or non-`main` checkouts by default. `-AllowDirty` and `-AllowNonMain` are explicit safeguards for exceptional use; they do not grant deployment authorization.
+The installer verifies the repository before writing and refuses dirty, detached, or non-`main` checkouts by default. `-AllowDirty` and `-AllowNonMain` are explicit safeguards for exceptional use.
 
 Only drifted managed files are replaced. The installer composes `global/shared.md` with each target's `global/agents/<target>.md` into its destination file (`verify.ps1` enforces Codex 0.172.0's 32,768 UTF-8 byte limit independently on the global Codex `AGENTS.md` and on the repository `AGENTS.md` while reporting `combinedCodexInstructionBytes` as informational telemetry, and enforces Antigravity's 24,000 UTF-8 byte per-file rule cap). For each deployed skill, the installer copies shared files plus only the matching target's `agents/<target>.md` and `agents/<target>-references/`, excluding `tests/` and other targets' overlay files. Existing files are backed up under a timestamped `customization-backups` directory in the selected target home, and the installer checks for remaining drift before it succeeds. Backups rename directories within the same volume; cross-volume directory junctions are not supported.
 

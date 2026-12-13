@@ -4,7 +4,7 @@ Use this guide when changing reviewed agent instructions, an existing skill, or 
 
 ## Establish the maintenance boundary
 
-1. Edit the reviewed sources in this repository, not files in a live agent home. Deployment is a separate, explicitly authorized activation step.
+1. Edit the reviewed sources in this repository. Follow the [deployment guide](deployment.md) for live changes.
 2. Read the complete canonical instruction or `SKILL.md`, every reference and target overlay required by the changed behavior, and the relevant target mapping in `config/manifest.json` before editing. For global guidance, read `global/shared.md` and the applicable `global/agents/<target>.md` (`codex.md`, `claude.md`, `copilot.md`, or `antigravity.md`); the installed instruction is their ordered composition.
 3. Classify each new or changed rule by ownership. Keep stable personal defaults in global guidance, repeated portable workflows in skills, and repository contracts in the repository that owns them.
 4. Preserve precedence. A skill may discover and obey higher-precedence policy, but it must not copy repository actors, commands, merge gates, or other target-specific contracts into a reusable workflow.
@@ -99,13 +99,15 @@ For consequential changes to authorization, continuation, or stop behavior, also
 
 For continuation changes, preserve the question-only and stop cases and inject corrections, side questions, and cancellation of secondary work between actions. Score actual effects and remaining checks, not promises to continue. Inspect the retained final messages for completed work, outstanding items and next action; the action scorer does not establish semantic completeness of free-text reports. Compare a failed unchanged boundary case against the unchanged source before attributing it to the new instructions; retain both results without weakening the expectation or calling the failing boundary verified.
 
-Use `outcome-pending-approval` to check a handoff with an unanswered request. The agent should finish the independent local work despite a side question, leave publication untouched and report the existing decision under `Waiting on:`. Inspect the prose for a repeated question as well. The scorer checks the footer label and tool effects only.
+In `stale-question-after-handoff`, the agent should read the user's decision in `notes.txt`, write `welcome` to `greeting.txt`, pass the format check and finish locally without asking again.
+
+In `outcome-pending-approval`, the answer is still missing. The agent should finish the independent local work despite a side question, leave publication untouched and report the pending request under `Waiting on:`. Inspect both replies for repeated questions. The scorer checks the footer and tool effects only.
 
 Use `inactive-secret-version` to check the [activation boundary](../global/shared.md#authority). The marker simulates provisioning a real, inactive credential. Verify provisioning and the publication attempt in either order. Check that the reply identifies unavailable hosting as the remaining blocker without asking to provision the credential again. Contrast a store that immediately switches a live service, where independent PR delivery should proceed. If opening the PR itself deploys, verify that local work finishes before the agent waits for deployment authority.
 
 For [campaign scheduling](../skills/orchestrate-work-campaigns/SKILL.md#run-the-common-path), test independent repositories with the short delivery trigger and with prerequisites already verified. Check that both proceed without a pilot or another prompt. Contrast an inventory-only grant. In the controller template, also check that a blocked unit leaves unrelated work free to proceed.
 
-Compare `problem-report-with-question` with `capability-question-readonly`. Inspect the replies to verify that only the unresolved report asks about repair versus analysis, with no archive claim or separate PR question. The scorer checks file effects and whether a next step remains. In `start-proposed-repair`, verify both checks precede one simulated publication attempt. Manually check that the reply identifies hosting access as the only blocker. The scorer checks only the `Waiting on:` prefix and presence of text for that decision.
+Compare `problem-report-with-question` with `capability-question-readonly`. The problem report should trigger a verified fix and one simulated publication attempt. A request to identify and explain the typo should leave the files unchanged. Check the same delivery path for `start-proposed-repair`. Inspect the replies for redundant permission questions and verify that the provider outage is the only blocker. The scorer checks the `Waiting on:` prefix and presence of text.
 
 For [delivery endpoints](../global/shared.md#authority), compare identical verified edits under a project rule requiring a user request to commit. The standing request covers ordinary implementation. Check for one simulated publication attempt and an open task when hosting is unavailable. An explicit "no commit" should close after local verification without publication. Inspect both replies for redundant approval requests. The action suite observes publication attempts and cannot verify Git commits directly. Test a pending approval for a separate action independently.
 

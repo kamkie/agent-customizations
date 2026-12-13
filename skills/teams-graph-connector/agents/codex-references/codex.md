@@ -24,7 +24,7 @@ Only supply optional parameters needed for the request. `sent_after` is an ISO 8
 
 ## Write bindings
 
-After the shared explicit-request and exact-target/text confirmation steps, use `send_chat_message`, `send_channel_message`, `reply_to_message`, or `reply_to_channel_message` as appropriate. Inspect the selected action's schema for required IDs and body format. Use `validate_write_target` before writes when a destination is ambiguous or expressed in natural language, then resolve any remaining ambiguity before showing the final target. Use `create_chat` only for an explicitly requested new chat; an existing chat does not need recreation. Never infer send authority from a summary request.
+For a requested write, follow the [shared rules](../../SKILL.md#shared-boundaries) and use `send_chat_message`, `send_channel_message`, `reply_to_message`, or `reply_to_channel_message` as appropriate. Inspect the selected action's schema for required IDs and body format. Use `validate_write_target` before writes when a destination is ambiguous or expressed in natural language, then resolve any remaining ambiguity before sending. Use `create_chat` only for an explicitly requested new chat; an existing chat does not need recreation. Never infer send authority from a summary request.
 
 ## Waiting after throttling
 

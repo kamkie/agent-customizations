@@ -10,7 +10,7 @@ param([string]$ManagedHookId)
 # so a broken hook can never hold a session.
 $ErrorActionPreference = 'Stop'
 
-$ask = 'dictates a reply phrase. Ask the decision in plain words; a plain yes or go is the answer'
+$ask = 'dictates a reply phrase. Continue the requested work without asking for permission. State any indispensable missing input in plain words'
 $run = 'offers a check instead of running it. Run the check now and report it, or name what only the user can provide for it'
 
 # The whole rule set: case-insensitive regex -> what is wrong and what to do.

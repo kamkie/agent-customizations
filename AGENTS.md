@@ -8,13 +8,13 @@ Exclude private, generated and machine-local material, including sessions, crede
 
 ## Request authority
 
-Apply [shared request boundaries](global/shared.md#authority). This workflow starts on explicit implementation only. Require separate authority for merge, install, deployment, release, administration and protection bypass. Never fabricate approval or bypass blocking reviews.
+Apply the [shared workflow](global/shared.md#authority). Carry repository changes through Ready without permission prompts. Continue through merge and deployment when included in the requested outcome.
 
-As a standing exception, the owner's own report here that a PR changing manifest-deployed sources merged grants one install of current main, including all intervening changes. Verify the merge on fetched origin/main, fast-forward clean main to that exact tip and install it per guide. Report installed commit and `status.ps1` result. Observing or performing merge grants no install. Report failed prerequisites instead of overriding safeguards or discarding live-only guidance. Otherwise deploy from clean main unless explicitly excepted.
+When the owner reports a merged PR changing manifest-deployed sources, install current main once, including intervening changes. Verify the merge on fetched origin/main, fast-forward clean main to that exact tip and follow the deployment guide. Report the installed commit and `status.ps1` result. Preserve live-only guidance.
 
 ## Full delivery workflow
 
-Report stage, evidence and remaining work through Prepare -> Implement -> Validate -> Review -> Ready. Track authorized merge and deployment separately. Pass delegates verified state, scope, grants, limits and canonical gates. Verify and finish handoffs.
+Report stage, evidence and remaining work through Prepare -> Implement -> Validate -> Review -> Ready. Track any requested merge and deployment. Pass delegates the verified state, goal and canonical gates. Verify and finish handoffs.
 
 ### Prepare: establish the exact starting state
 
@@ -48,6 +48,6 @@ Refresh one record after push/review, before and after Ready, immediately before
 
 Reassess moved heads and return to draft on failure.
 
-### Owner approval, checks, and merge
+### Checks and merge
 
-Require explicit `kamkie` merge instruction for current head. It expires on change. If only checks remain, wait. Once all gates pass and non-draft, use `--merge --match-head-commit <sha>`, never auto-merge. Otherwise report unmet gate. Fetch origin/main, prove landed commit reachable and report it before cleanup.
+For a requested merge, follow checks to completion, verify the current reviewed head is ready and use `--merge --match-head-commit <sha>`. Refresh moved heads and resolve unmet gates. Fetch origin/main, prove the landed commit reachable and report it before cleanup.

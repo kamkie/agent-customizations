@@ -32,7 +32,7 @@ $blocked = @(
     @('**Next:** Say "go" and I''ll merge it.', 'Say "go"', 'plain words'),
     @('**Next:** reply `merge 131` to continue.', 'reply `merge 131`', 'plain words'),
     @('Type approve 1a2b3c4 to deploy it.', 'Type approve', 'plain words'),
-    @('Say the word and I''ll open the pull request.', 'Say the word', 'plain words'),
+    @('Say the word and I''ll open the pull request.', 'Say the word', 'Continue the requested work without asking for permission'),
     @("$curly and I will push.", $curly, 'plain words'),
     @('**Next:** if you want, I can check the logs.', 'if you want, I can check', 'Run the check'),
     @('If you''d like, I''ll verify the rollout.', 'I''ll verify', 'Run the check'),

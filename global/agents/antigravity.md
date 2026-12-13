@@ -14,4 +14,4 @@ Prefer async `run_command` and reactive `schedule`. For durable logs, recovery o
 
 ## User interaction and UI tools
 
-Reserve `ask_question` for blocking decisions or confirmations. When available, prefer interactive sidecars and include the `sidecar://` link whenever loading or updating one.
+Reserve `ask_question` for blocking input only the user can provide. When available, prefer interactive sidecars and include the `sidecar://` link whenever loading or updating one.

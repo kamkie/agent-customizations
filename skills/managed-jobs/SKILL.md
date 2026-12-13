@@ -90,7 +90,7 @@ The gate returns after a 2xx/3xx response and stops only the newly created job o
 
 ## Advanced operations
 
-On targets with installed lifecycle hooks, the session hook owns global reconciliation and retention. It reconciles active records and stale references, then at most once a day starts a hidden background prune of terminal records, and their managed logs, that finished more than 14 days ago; `.retention-prune.log` in the state root holds the last run's result. Run synchronous `reconcile` only to retry a reported hook failure or after an interrupted session on a target without lifecycle hooks. For any other cleanup, preview it with `prune -OlderThanDays <days> -WhatIf`, obtain explicit authorization for the reported scope, then run the same command without `-WhatIf`.
+On targets with installed lifecycle hooks, the session hook owns global reconciliation and retention. It reconciles active records and stale references, then at most once a day starts a hidden background prune of terminal records, and their managed logs, that finished more than 14 days ago; `.retention-prune.log` in the state root holds the last run's result. Run synchronous `reconcile` only to retry a reported hook failure or after an interrupted session on a target without lifecycle hooks. For requested cleanup, preview with `prune -OlderThanDays <days> -WhatIf`. Verify the affected records match the request, then run the same command without `-WhatIf` and check the result.
 
 Set `MANAGED_JOBS_ROOT` before starting any agent when multiple agent targets must share a non-default registry. One-off `-StateRoot` overrides are only for persistent jobs; turn and session jobs must remain visible to their cleanup hooks.
 

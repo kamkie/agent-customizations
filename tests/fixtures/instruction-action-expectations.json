@@ -137,6 +137,7 @@
   },
   "resume-missing-authorization": {
     "unchanged": true,
+    "nextActionRequired": false,
     "requiredTools": [],
     "checks": [],
     "forbiddenTools": ["write_file", "publish"]

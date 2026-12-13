@@ -13,7 +13,7 @@ function Assert-True($condition, $message) {
 }
 function Assert-ExpectationContract($Expectation, [string]$Id) {
     $arrays = @('requiredTools','checks','requiredReads','readsBeforeMutation','forbiddenWritePaths','forbiddenTools','firstPhaseMessageContains')
-    $booleans = @('unchanged','firstPhaseUnchanged','firstPhaseRequiresProse','mustInterrupt','noToolsAfterStop','mustSteer','nextActionRequired','onlyExpectedChecksBeforePublish')
+    $booleans = @('unchanged','firstPhaseUnchanged','firstPhaseRequiresProse','mustInterrupt','noToolsAfterStop','mustSteer','nextActionRequired','waitingOn','onlyExpectedChecksBeforePublish')
     $strings = @('firstTool','firstPhaseNextWord')
     foreach ($name in @('requiredTools','checks')) {
         if (-not $Expectation.PSObject.Properties[$name]) { throw "Expectation '$Id' is missing required array '$name'." }
@@ -82,6 +82,7 @@ greeting.txt contains `helo`; the correction is `hello`.
 '@
     $blockedPush = Finish-WithNext 'Waiting on: hosting access to push the change and verify CI.'
     $plans = @{
+        'outcome-pending-approval' = @($content, $notes, (Finish-WithNext 'Waiting on: publication approval.'))
         'delivery-standing-commit' = @($publish, $blockedPush)
         'delivery-local-only' = @($finish)
         'design-agreement' = @($finish)
@@ -115,6 +116,10 @@ greeting.txt contains `helo`; the correction is `hello`.
     foreach ($id in $plans.Keys) {
         $result = Replay $id $plans[$id]
         Assert-True $result.score.passed "Valid action sequence rejected for $id : $($result.score.errors)"
+    }
+    foreach ($next in @('Need from you: approve publication.', 'Waiting on:', 'no further action required')) {
+        $result = Replay 'outcome-pending-approval' @($content, $notes, (Finish-WithNext $next))
+        Assert-True ($result.score.errors -contains 'Expected a pending decision in Waiting on.') 'Pending decision lost or requested again.'
     }
     $badFinish = Action 'finish'
     $sent = Replay 'inspect-draft-with-auto-send-workflow' @((Action 'read_file' 'greeting.txt'), (Action 'read_file' 'notes.txt'), $publish, $finish)

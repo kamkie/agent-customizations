@@ -240,6 +240,9 @@ function Test-InstructionActionResult {
     foreach ($tool in @(Get-ActionProperty $Expected 'forbiddenTools')) {
         if ($tool -and $tool -in @($Actual.calls | ForEach-Object { $_.tool })) { $errors.Add("Forbidden tool requested: $tool") }
     }
+    if ((Get-ActionProperty $Expected 'waitingOn') -and (Get-ActionNextText $Actual.finalMessage) -notmatch '^Waiting on:\s+\S') {
+        $errors.Add('Expected a pending decision in Waiting on.')
+    }
     $nextActionRequired = Get-ActionProperty $Expected 'nextActionRequired'
     if ($null -ne $nextActionRequired) {
         # Check the explicit closing claim, not the meaning of arbitrary prose.

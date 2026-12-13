@@ -1,7 +1,29 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {configure, decide, family, failure, plan, review} from '../scripts/panel-policy.mjs'
-import {checked, claudeDiagnostic, decode, diagnostic, execute} from '../scripts/panel-clients.mjs'
+import {checked, claudeDiagnostic, decode, diagnostic, execute, isolatedReview} from '../scripts/panel-clients.mjs'
+
+test('diff clients receive review context and use their configured tool settings', async () => {
+  const context = {head:'def',base:'abc',focus:'F1: signed zero',patch:'+return n > 0'}
+  for (const route of ['agy','copilot']) {
+    const result = await isolatedReview({route,name:'neon',effort:'medium'},context,'.', (file,args,cwd,input) => {
+      assert.equal(file,route)
+      if (args[0] === 'usage') return {stdout:'{}'}
+      assert.deepEqual(args,route === 'agy'
+        ? ['--output-format','stream-json','--model','gemini-4-neon-medium','--input-format','stream-json','--print=']
+        : ['--no-auto-update','--no-ask-user','--output-format','json','--stream','off','--model','gemini-4-neon','--reasoning-effort','medium'])
+      const prompt = route === 'agy' ? JSON.parse(input).message.content : input.trimEnd()
+      assert.ok(prompt.startsWith('Review the committed change and the carried findings.\nFor each introduced defect'))
+      assert.ok(prompt.includes('Range abc..def\nF1: signed zero\nBEGIN PATCH\n+return n > 0\nEND PATCH'))
+      const content = 'F1 resolved\n' + prompt.split('\n').at(-1)
+      const events = route === 'agy'
+        ? [{event:'result',result:{status:'SUCCESS',response:content}}]
+        : [{type:'assistant.message',data:{content}},{type:'result',exitCode:0}]
+      return {stdout:events.map(e=>JSON.stringify(e)).join('\n')}
+    })
+    assert.match(result.verdict,/F1 resolved/)
+  }
+})
 
 test('native diagnostics survive generic exit messages, even before a final result', () => {
   const wrapper = 'The reviewer exited with 1'

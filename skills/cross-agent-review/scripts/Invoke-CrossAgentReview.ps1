@@ -79,23 +79,14 @@ function New-ClaudeRangeReviewPrompt {
     $prompt = @"
 You are performing an adversarial review of one committed repair range.
 
-Review only: $ReviewBase..$ReviewHead
+Review the changes in $ReviewBase..$ReviewHead.
 
 Intent and carried findings:
 $Focus
 
-Scope rules:
-- Start with `git diff --find-renames --unified=80 $ReviewBase..$ReviewHead`.
-- Read unchanged code only as context for the changed range.
-- Report a new finding only when the defect is introduced by this range.
-- If the reported file:line is unchanged, name the exact changed line that causes the defect.
-- You may discuss an older finding only when it is explicitly carried above.
-- Do not re-review the pull request, earlier commits, or unrelated pre-existing behavior.
-- If the range introduces no defensible defect, report no findings.
-- Do not report formatting, style, or speculative wording interpretations without a concrete behavioral failure.
-- Recommend another round only for behavior changes or meaningful risk introduced by repairs.
-
-You are review-only. Do not modify files.
+For each carried finding, report resolved or still open with evidence.
+Identify defects introduced by this range and trace each to the changed line that causes it.
+If the range introduces no defects, report no new findings.
 
 For each finding give:
 1. file:line

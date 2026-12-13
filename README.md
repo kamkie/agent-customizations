@@ -27,10 +27,10 @@ deployment targets.
     `codex app-server` with persisted threads visible in Codex Desktop, shared
     by Claude Code, GitHub Copilot, and Antigravity.
   - `skills/convene-model-panel` — a panel of named models that propose or
-    review in rounds, with version-bound approval and a round limit,
+    review in rounds, with version-bound approval,
     coordinated from Claude Code.
   - `skills/cross-agent-review` — opposite-engine adversarial review with
-    triage, credited fix commits, and bounded rounds, shared by Codex, Claude
+    triage, credited fix commits, and scoped follow-up reviews, shared by Codex, Claude
     Code, GitHub Copilot, and Antigravity.
   - `skills/deep-research` — Codex-specific, evidence-driven research with
     independent source collection, contradiction checks, and citation auditing.
@@ -65,7 +65,7 @@ deployment targets.
     through chat, shared by Codex, Claude Code, GitHub Copilot, and
     Antigravity.
   - `skills/teams-graph-connector` — shared Teams reading, history coverage,
-    and send-confirmation guidance, with separate Codex Teams app and Claude
+    and message delivery guidance, with separate Codex Teams app and Claude
     Microsoft 365 (Graph) MCP connector customizations.
   - `skills/ux-review` — Codex-specific browser walkthroughs with
     evidence-backed, acceptance-testable UX findings.
@@ -136,12 +136,10 @@ activating it.
 
 ## Quick start
 
-An explicit request to implement a repository change defaults to the complete
-branch-to-PR delivery workflow in [`AGENTS.md`](AGENTS.md): validate, commit,
-push, open an agent-authored draft PR, run CI and opposite-agent review in
-parallel, triage findings, and mark the PR ready when its gates pass. For a
-separately authorized merge, follow the
-[current-head merge rules](AGENTS.md#owner-approval-checks-and-merge).
+Repository changes follow the [delivery workflow](AGENTS.md). Validate, commit,
+push, open a draft PR, run CI and opposite-agent review in parallel, triage
+findings and mark the PR ready when its gates pass. For a requested merge,
+follow the [current-head merge rules](AGENTS.md#checks-and-merge).
 
 Validate the repository:
 
@@ -205,8 +203,8 @@ Compare live installations:
 pwsh ./scripts/status.ps1
 ```
 
-Deployment to live agent homes is a separate, explicitly authorized activation
-step. Do not run `scripts/install.ps1` for validation or status inspection. See
+Deploy live guidance when requested or when the owner reports a merged
+change to managed sources. Use `scripts/status.ps1` for inspection. See
 the [deployment guide](docs/deployment.md) for previews, target selection,
 activation, backups, and post-install hook requirements.
 

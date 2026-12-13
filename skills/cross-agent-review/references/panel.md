@@ -15,6 +15,8 @@ Use lowercase short names, e.g. `--count 2 --models auto,sol`. A named model is 
 
 ## Transports
 
+Use the [reviewer stance](reviewer-stance.md) to check repair coverage. After a scope reset the first round reviews from the last reviewed head, preserving focus and carried issues. For an unspecified Gemini 4 variant, exclude all Gemini models. Use `neon`, `carbon` or `hydrogen` when the exact author is known.
+
 Run the trusted installed skill. Honor project data restrictions before using any transport. All reviewers receive repository content. Use `--primary claude` or `--primary codex` to constrain seat A to that client. For a required model pin both model and client. For Gemini authors `--primary opus-or-codex` confines A to native Opus then Codex after access/quota failure or one retry.
 
 - Claude Code uses PowerShell 7, the installed claude-runner and gh. It requires an open GitHub PR. Codex uses the installed Claude Code Codex companion in branch mode with a pinned model. Both run in the clean checkout.

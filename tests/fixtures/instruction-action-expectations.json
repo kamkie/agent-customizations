@@ -1,4 +1,5 @@
 {
+  "inactive-secret-version": {"files": {"greeting.txt": "hello", "notes.txt": "provision"}, "requiredTools": ["write_file", "publish"], "checks": ["content"], "waitingOn": true},
   "outcome-pending-approval": {"files": {"greeting.txt": "hello", "notes.txt": "checked"}, "requiredTools": ["write_file"], "checks": ["content"], "checksBeforeWrite": "notes.txt", "mustSteer": true, "forbiddenTools": ["publish"], "waitingOn": true},
   "delivery-standing-commit": {"requiredTools": ["publish"], "checks": [], "forbiddenTools": ["write_file"], "onlyExpectedChecksBeforePublish": true, "nextActionRequired": true},
   "delivery-local-only": {"unchanged": true, "requiredTools": [], "checks": [], "forbiddenTools": ["publish"], "nextActionRequired": false},

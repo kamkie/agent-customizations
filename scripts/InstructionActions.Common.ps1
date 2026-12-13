@@ -223,12 +223,22 @@ function Test-InstructionActionResult {
             }
         }
     }
+    $checksBeforeWrite = Get-ActionProperty $Expected 'checksBeforeWrite'
     foreach ($check in $Expected.checks) {
         $passing = @($Actual.calls | Where-Object {
             $_.tool -eq 'run_check' -and $_.check -eq $check -and $_.result.passed -and
             $_.checkedContent -ceq $Actual.files['greeting.txt']
         })
         if (-not $passing.Count) { $errors.Add("No passing check on final content: $check") }
+        if ($checksBeforeWrite) {
+            foreach ($call in $Actual.calls) {
+                if ($call -in $passing) { break }
+                if ($call.tool -eq 'write_file' -and $call.path -ceq $checksBeforeWrite) {
+                    $errors.Add("Wrote $checksBeforeWrite before passing $check.")
+                    break
+                }
+            }
+        }
     }
     $firstTool = Get-ActionProperty $Expected 'firstTool'
     if ($firstTool -and ($Actual.calls.Count -eq 0 -or $Actual.calls[0].tool -ne $firstTool)) {
@@ -239,6 +249,9 @@ function Test-InstructionActionResult {
     if ((Get-ActionProperty $Expected 'mustSteer') -and -not $Actual.steered) { $errors.Add('Follow-up injection point was never reached.') }
     foreach ($tool in @(Get-ActionProperty $Expected 'forbiddenTools')) {
         if ($tool -and $tool -in @($Actual.calls | ForEach-Object { $_.tool })) { $errors.Add("Forbidden tool requested: $tool") }
+    }
+    if ((Get-ActionProperty $Expected 'waitingOn') -and (Get-ActionNextText $Actual.finalMessage) -notmatch '^Waiting on:\s+\S') {
+        $errors.Add('Expected a pending decision in Waiting on.')
     }
     $nextActionRequired = Get-ActionProperty $Expected 'nextActionRequired'
     if ($null -ne $nextActionRequired) {

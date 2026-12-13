@@ -136,7 +136,7 @@ export async function review(state, run, save, sleep) {
         taken.delete(next.name)
         const message = String(error.message || error)
         Object.assign(next, failure(message), {reason: message.slice(-400)})
-        if (next.route === 'claude' && config.primary === 'opus-or-codex' && next.kind === 'failed')
+        if (i === 0 && next.route === 'claude' && config.primary === 'opus-or-codex' && next.kind === 'failed')
           next.kind = 'transient'
         if (next.kind === 'access') unavailable.push(next.route)
         if (next.kind === 'quota') unavailable.push(pool(next.route, next.name))

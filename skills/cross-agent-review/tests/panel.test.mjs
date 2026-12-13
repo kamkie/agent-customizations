@@ -79,6 +79,16 @@ test('fallback respects route, family, prior results and hard failure cache', as
   assert.deepEqual(failure('429 Retry-After: 8'),{kind:'transient',delay:8})
 })
 
+test('the repository Opus retry exception applies only to the primary', async () => {
+  const s = fresh('gemini',2,'auto,sonnet','opus-or-codex')
+  assert.equal(await attempt(s,a=>{
+    if (a.route === 'claude') throw Error('unsupported model')
+    return ok
+  }),true)
+  assert.deepEqual(s.pending.slots.map(slot=>slot.attempts.map(a=>a.route)),
+    [['claude','claude','codex'],['claude','agy']])
+})
+
 test('parallel independent seats, bounded retry, required vs degraded and substitute model', async () => {
   for (const strict of [false,true]) {
     const s = fresh('astra',2,strict?'auto,!neon':'')

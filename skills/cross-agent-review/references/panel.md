@@ -25,6 +25,8 @@ All reviewers receive repository content. Use `--primary claude` or `--primary c
 
 ## Failures and handoff
 
+The panel reports patch size and empty diff issues in `skippedDiff` for the affected seat. A text diff shows binary changes by filename. Include any resulting gaps in the coverage summary.
+
 Inspect `status` for attempts, actual model when reported (null means unknown), reasons and degraded seats. Prefer Claude Code → Antigravity → Copilot for Claude, Codex → Copilot for GPT and Antigravity → Copilot for Gemini. Then try eligible distinct alternatives within three attempts per seat per round. Opus prefers Sonnet then Fable, Astra prefers Sol then Astra 6.2, Neon prefers Carbon then Hydrogen. Keep a working substitute. Access or exhausted quota disables that route or quota group for this cycle. Retry a transient failure once, honoring a bounded Retry-After up to 30 seconds. Never retry a hard denial. A missing required seat leaves the round incomplete. Preserve the error, do independent work, report the unmet gate and the specific recovery needed.
 
 The controller saves private branch state in the Git common directory. A single writer lock protects concurrent worktrees. After interruption verify the PID and any child jobs have stopped before removing only the stale lock named by the error. Resume with identical intent. Attempts already launched remain charged. Only after independently verifying renewed access use `restore --pool <disabled entry from status> --evidence <reason>` to unblock a provider within the remaining budget. Use the PR record when handing off across clones, never start over to evade a limit.

@@ -95,7 +95,7 @@ async function nativeReview({route, name, effort}, {head, base, pr, first, focus
   const report = JSON.parse(stdout)
   if (report.result !== 'reviewed' || report.head !== head || report.base !== base ||
       (route === 'claude' && pr && report.pullRequest !== pr)) throw Error('Reviewer range or PR mismatch')
-  if (route === 'codex') return checked(name, null, JSON.stringify(report.verdict))
+  if (route === 'codex') return checked(name, null, report.verdict)
   const events = claudeEvents(stderr)
   const result = events.findLast(e => e.type === 'result')
   if (result?.is_error) throw Error(result.result)

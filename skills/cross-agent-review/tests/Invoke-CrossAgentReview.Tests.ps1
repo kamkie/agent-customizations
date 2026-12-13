@@ -49,6 +49,7 @@ function Invoke-Controller {
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
+    $startInfo.Environment['CLAUDE_CONFIG_DIR'] = $testRoot
     foreach ($argument in @('-NoProfile', '-File', $ControllerPath) + $Arguments) {
         $startInfo.ArgumentList.Add($argument)
     }
@@ -216,6 +217,18 @@ exit 0
     Assert-True (Test-Path -LiteralPath $runnerRecord) 'Installed Antigravity plugin controller did not prefer its sibling claude-runner.'
     $antigravitySiblingRecord = Get-Content -LiteralPath $runnerRecord -Raw | ConvertFrom-Json
     Assert-True ([IO.Path]::GetFullPath([string]$antigravitySiblingRecord.RunnerPath).Equals([IO.Path]::GetFullPath($antigravityRunnerPath), [StringComparison]::OrdinalIgnoreCase)) 'Installed Antigravity plugin controller did not invoke its sibling claude-runner.'
+
+    $null = New-Item -ItemType Directory -Path "$testRoot/plugins","$testRoot/scripts"
+    @{plugins=@{'codex@openai-codex'=@(@{installPath=$testRoot})}} | ConvertTo-Json -Depth 5 |
+        Set-Content "$testRoot/plugins/installed_plugins.json"
+    @'
+if (process.argv.includes('--json') || !process.argv.includes('gpt-6.3-astra')) process.exit(1)
+console.error('Thread ready')
+console.log('Target: branch\nVerdict: approve\n\nNo defects.')
+'@ | Set-Content "$testRoot/scripts/codex-companion.mjs"
+    $pinned = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
+    Assert-True ($pinned.ExitCode -eq 0 -and $pinned.Stderr.Contains('Thread ready')) 'Missing live Codex progress.'
+    Assert-True (($pinned.Stdout | ConvertFrom-Json).verdict.Contains('No defects.')) 'Missing Codex verdict.'
 
     $gitBash = Join-Path (Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)) 'bin\bash.exe'
     if (Test-Path -LiteralPath $gitBash -PathType Leaf) {

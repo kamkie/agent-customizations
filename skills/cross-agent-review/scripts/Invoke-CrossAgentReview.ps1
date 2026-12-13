@@ -216,11 +216,16 @@ if ($Direction -eq 'to-codex') {
     }
 
     if ($ExactModel) {
-        $reply = & node $companion adversarial-review --wait --scope branch --base $reviewBase --model $ExactModel --json $focus
+        # JSON mode silences the companion's progress channel. Keep stderr live
+        # and validate the final rendered report separately.
+        $reply = & node $companion adversarial-review --wait --scope branch --base $reviewBase --model $ExactModel $focus
         $reviewerExit = $LASTEXITCODE
         if ($reviewerExit -eq 0) {
-            $verdict = ($reply | Out-String | ConvertFrom-Json).result
-            if (-not $verdict.summary) { Exit-Failed 'Codex returned no review summary.' }
+            $verdict = (($reply | Out-String) -split '(?m)^Reasoning:\s*$')[0].Trim()
+            if ($verdict -notmatch '(?m)^Target: .+\r?\nVerdict: \S+' -or
+                $verdict -match '(?m)^Codex (did not return valid|returned JSON with an unexpected)') {
+                Exit-Failed 'Codex returned no valid review verdict.'
+            }
         } else { [Console]::Error.WriteLine(($reply | Out-String)) }
     } else {
         & node $companion adversarial-review --wait --scope branch --base $reviewBase $focus *>&1 |

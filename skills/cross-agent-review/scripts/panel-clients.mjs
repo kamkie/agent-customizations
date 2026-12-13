@@ -11,6 +11,25 @@ const lines = text => text.split(/\r?\n/).flatMap(line => {
   try { return [JSON.parse(line)] } catch { return [] }
 })
 
+function claudeEvents(stderr) {
+  const log = /^\[claude-runner\] diagnostic log: (.+)$/m.exec(stderr)?.[1]?.trim()
+  if (!log) throw Error('Missing Claude diagnostic log')
+  return lines(readFileSync(log, 'utf8'))
+}
+
+export function diagnostic(file, code, stdout, stderr) {
+  const events = lines(stdout)
+  const error = events.findLast(e => e.type === 'session.error' || e.event === 'result' && e.result?.error)
+  if (error) return error.result?.error || error.data?.message || 'Client error'
+  if (file === 'pwsh' && stderr.includes('[claude-runner] diagnostic log:')) {
+    try {
+      const end = claudeEvents(stderr).findLast(e => e.type === 'result')
+      if (end?.is_error) return end.result
+    } catch { /* The wrapper's own diagnostic is still available. */ }
+  }
+  return stderr.trim().split(/\r?\n/).at(-1) || file + ' exited ' + code
+}
+
 export function execute(file, args, cwd, input = '') {
   return new Promise((resolve, reject) => {
     // The Windows companion spawns every Git probe through SHELL. Avoid
@@ -38,8 +57,7 @@ export function execute(file, args, cwd, input = '') {
     child.once('close', code => {
       clearTimeout(drain)
       if (code !== 0) {
-        const errors = lines(stdout).map(e => e.result?.error || e.data?.message).filter(Boolean)
-        reject(Error([stderr, ...errors].join('\n') || file + ' exited ' + code))
+        reject(Error(diagnostic(file, code, stdout, stderr)))
       } else resolve({stdout, stderr})
     })
     child.stdin.end(input)
@@ -78,9 +96,7 @@ async function nativeReview({route, name, effort}, {head, base, pr, first, focus
   if (report.result !== 'reviewed' || report.head !== head || report.base !== base ||
       (route === 'claude' && pr && report.pullRequest !== pr)) throw Error('Reviewer range or PR mismatch')
   if (route === 'codex') return checked(name, null, JSON.stringify(report.verdict))
-  const log = /^\[claude-runner\] diagnostic log: (.+)$/m.exec(stderr)?.[1]?.trim()
-  if (!log) throw Error('Missing Claude diagnostic log')
-  const events = lines(readFileSync(log, 'utf8'))
+  const events = claudeEvents(stderr)
   const result = events.findLast(e => e.type === 'result')
   if (result?.is_error) throw Error(result.result)
   return checked(name, events.find(e => e.type === 'system' && e.subtype === 'init')?.model, result?.result)

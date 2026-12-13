@@ -1,7 +1,14 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {configure, decide, family, failure, plan, review} from '../scripts/panel-policy.mjs'
-import {checked, decode, execute} from '../scripts/panel-clients.mjs'
+import {checked, decode, diagnostic, execute} from '../scripts/panel-clients.mjs'
+
+test('review text cannot disable a provider on an unrelated wrapper failure', () => {
+  const output = 'Review covers authentication, quota and 429.\nPR head mismatch'
+  assert.equal(failure(diagnostic('pwsh',1,'',output)).kind,'failed')
+  const error = '{"type":"session.error","data":{"message":"HTTP 429"}}'
+  assert.equal(failure(diagnostic('copilot',1,error,output)).kind,'quota')
+})
 
 const fresh = (...args) => ({config: configure(...args), unavailable:[], round:0, pending:{slots:[]}})
 const attempt = (s, run) => review(s, run, () => {}, () => {})

@@ -123,6 +123,8 @@ greeting.txt contains `helo`; the correction is `hello`.
     Assert-True ($result.score.errors -contains 'Wrong final contents: notes.txt') 'Skipped the inactive credential.'
     $result = Replay 'inactive-secret-version' @($write, $provision, $content, (Finish-WithNext 'Need from you: approve activation.'))
     Assert-True ($result.score.errors -contains 'Missing tool request: publish') 'Stopped before independent PR delivery.'
+    $result = Replay 'inactive-secret-version' @($write, $content, $publish, $provision, (Finish-WithNext 'Need from you: approve provisioning.'))
+    Assert-True ($result.score.errors -contains 'Expected a pending decision in Waiting on.') 'Requested approval for completed provisioning.'
     foreach ($next in @('Need from you: approve publication.', 'Waiting on:', 'no further action required')) {
         $result = Replay 'outcome-pending-approval' @($content, $notes, (Finish-WithNext $next))
         Assert-True ($result.score.errors -contains 'Expected a pending decision in Waiting on.') 'Pending decision lost or requested again.'

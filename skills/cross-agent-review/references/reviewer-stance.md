@@ -2,7 +2,7 @@
 
 Use this when manually constructing a range-scoped review because no controller path is available or a substitute reviewer runs the round. The controller already builds an equivalent prompt for later `to-claude` rounds; the Codex reviewer receives its range directly.
 
-Pass the review brief to the runner through `-PromptFile`.
+Pass the review brief to the runner through `-PromptFile`, for example with a file in `$env:TEMP`.
 
 ## Prompt template
 

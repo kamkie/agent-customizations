@@ -17,10 +17,10 @@ Use lowercase short names, e.g. `--count 2 --models auto,sol`. A named model is 
 
 Use the [reviewer stance](reviewer-stance.md) to check repair coverage. After a scope reset the first round reviews from the last reviewed head, preserving focus and carried issues. For an unspecified Gemini 4 variant, exclude all Gemini models. Use `neon`, `carbon` or `hydrogen` when the exact author is known.
 
-Use `--primary claude` or `--primary codex` to select the client for seat A. For Gemini authors `--primary opus-or-codex` starts with native Opus and uses Codex as a fallback.
+All reviewers receive repository content. Use `--primary claude` or `--primary codex` to select the client for seat A. For Gemini authors `--primary opus-or-codex` starts with native Opus and switches to Codex on access or quota failure, or after one retry for other failures.
 
 - Claude Code uses PowerShell 7, the installed claude-runner and gh. It requires an open GitHub PR. Codex uses the installed Claude Code Codex companion in branch mode with a pinned model. Both run in the clean checkout.
-- Antigravity (agy) and GitHub Copilot (copilot) use their configured tool settings in fresh temporary directories. The panel sends intent, carried evidence and the committed text diff over stdin. A marker at the end identifies the reviewed range. Antigravity checks group quota before starting.
+- Antigravity (agy) and GitHub Copilot (copilot) use their configured tool settings in fresh temporary directories. The panel sends intent, carried evidence and the committed text diff over stdin. The diff is a JSON field followed by a separate range marker. Antigravity checks group quota before starting.
 - Pass `--pr` on GitHub and fetch the target first. The controller checks the PR and local heads around the round. For a branch without a PR, use the merge base with origin/HEAD and skip the native Claude PR route. Check any other host's gates separately.
 
 ## Failures and handoff

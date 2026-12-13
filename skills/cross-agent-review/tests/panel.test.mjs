@@ -1,7 +1,18 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {configure, decide, family, failure, plan, review} from '../scripts/panel-policy.mjs'
-import {checked, decode, diagnostic, execute} from '../scripts/panel-clients.mjs'
+import {checked, claudeDiagnostic, decode, diagnostic, execute} from '../scripts/panel-clients.mjs'
+
+test('native diagnostics survive generic exit messages, even before a final result', () => {
+  const wrapper = 'The reviewer exited with 1'
+  for (const [cause,kind] of [['429 quota exceeded','quota'],['not logged in','access'],['HTTP 503','transient']]) {
+    const report = JSON.stringify({transportError:cause})
+    assert.equal(failure(diagnostic('pwsh',1,report,cause+'\n'+wrapper)).kind,kind)
+    assert.equal(failure(claudeDiagnostic(cause)).kind,kind)
+    assert.equal(failure(claudeDiagnostic(JSON.stringify({type:'error',error:{message:cause}}))).kind,kind)
+    assert.equal(claudeDiagnostic(JSON.stringify({type:'assistant',message:cause})),undefined)
+  }
+})
 
 test('review text cannot disable a provider on an unrelated wrapper failure', () => {
   const output = 'Review covers authentication, quota and 429.\nPR head mismatch'

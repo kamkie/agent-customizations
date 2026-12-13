@@ -11,20 +11,32 @@ const lines = text => text.split(/\r?\n/).flatMap(line => {
   try { return [JSON.parse(line)] } catch { return [] }
 })
 
-function claudeEvents(stderr) {
+function claudeLog(stderr) {
   const log = /^\[claude-runner\] diagnostic log: (.+)$/m.exec(stderr)?.[1]?.trim()
   if (!log) throw Error('Missing Claude diagnostic log')
-  return lines(readFileSync(log, 'utf8'))
+  return readFileSync(log, 'utf8')
+}
+
+export function claudeDiagnostic(log) {
+  const events = lines(log)
+  const end = events.findLast(e => e.type === 'result')
+  if (end) return end.is_error ? end.result : undefined
+  const error = events.findLast(e => e.type === 'error' || e.error)
+  if (error) return JSON.stringify(error.error || error.message)
+  // The runner records CLI startup errors as plain lines. Assistant output
+  // only appears inside JSON events, never as plain text in the raw log.
+  return log.trim().split(/\r?\n/).findLast(line => line && !line.trimStart().startsWith('{'))
 }
 
 export function diagnostic(file, code, stdout, stderr) {
   const events = lines(stdout)
+  if (file === 'pwsh' && events.at(-1)?.transportError) return events.at(-1).transportError
   const error = events.findLast(e => e.type === 'session.error' || e.event === 'result' && e.result?.error)
   if (error) return error.result?.error || error.data?.message || 'Client error'
   if (file === 'pwsh' && stderr.includes('[claude-runner] diagnostic log:')) {
     try {
-      const end = claudeEvents(stderr).findLast(e => e.type === 'result')
-      if (end?.is_error) return end.result
+      const cause = claudeDiagnostic(claudeLog(stderr))
+      if (cause) return cause
     } catch { /* The wrapper's own diagnostic is still available. */ }
   }
   return stderr.trim().split(/\r?\n/).at(-1) || file + ' exited ' + code
@@ -96,7 +108,7 @@ async function nativeReview({route, name, effort}, {head, base, pr, first, focus
   if (report.result !== 'reviewed' || report.head !== head || report.base !== base ||
       (route === 'claude' && pr && report.pullRequest !== pr)) throw Error('Reviewer range or PR mismatch')
   if (route === 'codex') return checked(name, null, report.verdict)
-  const events = claudeEvents(stderr)
+  const events = lines(claudeLog(stderr))
   const result = events.findLast(e => e.type === 'result')
   if (result?.is_error) throw Error(result.result)
   return checked(name, events.find(e => e.type === 'system' && e.subtype === 'init')?.model, result?.result)

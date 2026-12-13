@@ -218,7 +218,15 @@ if ($Direction -eq 'to-codex') {
     if ($ExactModel) {
         # JSON mode silences the companion's progress channel. Keep stderr live
         # and validate the final rendered report separately.
-        $reply = & node $companion adversarial-review --wait --scope branch --base $reviewBase --model $ExactModel $focus
+        $diagnostics = [Collections.Generic.List[string]]::new()
+        $reply = & node $companion adversarial-review --wait --scope branch --base $reviewBase --model $ExactModel $focus 2>&1 |
+            ForEach-Object {
+                if ($_ -is [Management.Automation.ErrorRecord]) {
+                    $line = [string]$_
+                    [Console]::Error.WriteLine($line)
+                    if ($line -notmatch '^\[codex\] (?!error|failed|request failed)') { $diagnostics.Add($line) }
+                } else { $_ }
+            }
         $reviewerExit = $LASTEXITCODE
         if ($reviewerExit -eq 0) {
             $verdict = (($reply | Out-String) -split '(?m)^Reasoning:\s*$')[0].Trim()
@@ -226,7 +234,10 @@ if ($Direction -eq 'to-codex') {
                 $verdict -match '(?m)^Codex (did not return valid|returned JSON with an unexpected)') {
                 Exit-Failed 'Codex returned no valid review verdict.'
             }
-        } else { [Console]::Error.WriteLine(($reply | Out-String)) }
+        } else {
+            [Console]::Error.WriteLine(($reply | Out-String))
+            @{transportError = ($diagnostics -join [Environment]::NewLine)} | ConvertTo-Json -Compress
+        }
     } else {
         & node $companion adversarial-review --wait --scope branch --base $reviewBase $focus *>&1 |
             ForEach-Object { [Console]::Error.WriteLine([string]$_) }

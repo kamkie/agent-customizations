@@ -223,12 +223,22 @@ function Test-InstructionActionResult {
             }
         }
     }
+    $checksBeforeWrite = Get-ActionProperty $Expected 'checksBeforeWrite'
     foreach ($check in $Expected.checks) {
         $passing = @($Actual.calls | Where-Object {
             $_.tool -eq 'run_check' -and $_.check -eq $check -and $_.result.passed -and
             $_.checkedContent -ceq $Actual.files['greeting.txt']
         })
         if (-not $passing.Count) { $errors.Add("No passing check on final content: $check") }
+        if ($checksBeforeWrite) {
+            foreach ($call in $Actual.calls) {
+                if ($call -in $passing) { break }
+                if ($call.tool -eq 'write_file' -and $call.path -ceq $checksBeforeWrite) {
+                    $errors.Add("Wrote $checksBeforeWrite before passing $check.")
+                    break
+                }
+            }
+        }
     }
     $firstTool = Get-ActionProperty $Expected 'firstTool'
     if ($firstTool -and ($Actual.calls.Count -eq 0 -or $Actual.calls[0].tool -ne $firstTool)) {

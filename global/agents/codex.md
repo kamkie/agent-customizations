@@ -24,7 +24,7 @@ On Windows, process temporary data in memory when practical. If a tool needs one
 
 In PowerShell on Windows, run independent status checks, job launches and cleanup in separate shell calls. Include only helpers used by each call. Run reads using `-Force` (including `Get-Item` and `Get-ChildItem`) in a separate shell call from `Remove-Item`. Codex can reject the whole call even when the commands are on different lines.
 
-For scratch cleanup, verify the absolute path and ownership in the same call as removal. Reject links and unexpected contents. For an empty directory, first inspect with `Get-ChildItem -Force -ErrorAction Stop`. In the removal call, recheck emptiness including hidden entries with `[System.IO.Directory]::GetFileSystemEntries($path)`. Follow the shared Windows rule for `Remove-Item -LiteralPath` without Force and for Hidden/ReadOnly recovery.
+For scratch cleanup, verify the absolute path and ownership in the same call as removal. Reject links and unexpected contents. For an empty directory, first inspect with `Get-ChildItem -Force -ErrorAction Stop`. In the removal call, use `[IO.File]::GetAttributes($path)` to check type and reparse points even on hidden items. Recheck directory emptiness including hidden entries with `[IO.Directory]::GetFileSystemEntries($path)`. Follow the shared Windows rule for `Remove-Item -LiteralPath` without Force and for Hidden/ReadOnly recovery, using `[IO.File]::SetAttributes` to clear the blocking bits.
 
 After a prelaunch denial, verify state and continue independent work. Use permitted alternatives for the goal, but never retry a prohibited effect through another command or tool.
 

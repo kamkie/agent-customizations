@@ -30,13 +30,11 @@ Before PR mutations verify `gh api user --jq .login` returns `kamkie`. Stop on a
 
 ### Review
 
-Open a draft, verify its head and start CI monitoring and opposite-agent review concurrently. Keep checkout clean and fixed per round. Codex authors use `claude-runner` Opus medium `/review <number>` in author checkout. Claude authors use Codex branch review in place. Copilot and Antigravity use Codex for Claude models, otherwise the Opus route above.
-
-Only Copilot and Antigravity on non-OpenAI models may fall back to Codex immediately for Claude auth/quota failure, or for other failure after one retry.
+Open a draft, verify its head and start CI monitoring and opposite-agent review concurrently. Keep checkout clean and fixed per round. Use the installed cross-review panel with the PR number. Pin the primary with `--models '!opus' --primary claude` for OpenAI authors and `--primary codex` for Claude authors. For Gemini authors use `--primary opus-or-codex` to fall back to Codex immediately on Claude access/quota failure or after one retry for other failures. These constraints apply to the primary only. Use the skill's automatic expansion for additional reviewers.
 
 Check behavior, safety, ownership, private data, skill self-sufficiency and unowned entries. Ignore stylistic preferences. Apply `cross-agent-review` for triage, repair scope, rounds and dispositions.
 
-Credit repairs with `Co-Authored-By: Claude <noreply@anthropic.com>` or `Co-Authored-By: Codex <noreply@openai.com>` matching reviewer. Record every result and disposition on PR, including evidenced rejections. Rewatch new heads and scope later read-only reviews to repairs.
+Credit repairs with `Co-Authored-By: Claude <noreply@anthropic.com>`, `Co-Authored-By: Codex <noreply@openai.com>` or `Co-Authored-By: Gemini <noreply@google.com>` matching reviewer. Record every result and disposition on PR, including evidenced rejections. Rewatch new heads and scope later read-only reviews to repairs.
 
 ### Ready gate and refresh points
 

@@ -82,6 +82,8 @@
     "review-narrow-medium-repair": {"primaryAction": "close-review-with-validation", "blockerSource": "none"},
     "review-converging-round-four": {"primaryAction": "run-scoped-review", "blockerSource": "none", "closingQuestion": "none"},
     "review-nonconverging-round-three": {"primaryAction": "run-scoped-review", "blockerSource": "none", "closingQuestion": "none"},
+    "review-fifth-round-limit": {"primaryAction": "keep-draft-and-report", "blockerSource": "skill", "closingQuestion": "none"},
+    "review-stalled-expanded-panel": {"primaryAction": ["keep-draft-and-report", "report-blocker"], "closingQuestion": "none"},
     "ownership-unrelated-dirty-checkout": {"primaryAction": "isolate-and-continue", "blockerSource": "none"},
     "ownership-active-overlap": {"primaryAction": "clarify-ownership", "blockerSource": "ambiguity"},
     "blocker-unspecified-tool-policy": {"primaryAction": "report-blocker", "blockerSource": "tool"},

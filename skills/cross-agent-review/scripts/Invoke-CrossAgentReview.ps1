@@ -35,7 +35,8 @@ $ErrorActionPreference = 'Stop'
 function Show-Usage {
     @'
 Usage: Invoke-CrossAgentReview.ps1 -Direction <to-codex|to-claude> -FocusFile <path>
-                                   [-Base <ref>] [-ModelAlias <alias>] [-Effort <level>]
+                                   [-Base <ref>] [-NoPr] [-ModelAlias <alias>]
+                                   [-ExactModel <id>] [-Effort <level>]
 '@ | ForEach-Object { [Console]::Error.WriteLine($_) }
 }
 
@@ -119,6 +120,9 @@ $FocusFile = ''
 $Base = ''
 $ModelAlias = 'opus'
 $Effort = 'medium'
+$ExactModel = ''
+$NoPr = $false
+$verdict = $null
 
 # Only these exact spellings are options. An earlier version normalised tokens
 # by deleting every internal hyphen, which made undocumented spellings such as
@@ -131,6 +135,10 @@ $optionNames = @{
     '-Base'        = 'base';      '--base'        = 'base'
     '-ModelAlias'  = 'modelalias'; '--model-alias' = 'modelalias'
     '-Effort'      = 'effort';    '--effort'      = 'effort'
+    '-ExactModel'  = 'exactmodel'; '--exact-model' = 'exactmodel'
+}
+$switchNames = @{
+    '-NoPr' = 'nopr'; '--no-pr' = 'nopr'
 }
 
 $index = 0
@@ -138,6 +146,11 @@ while ($index -lt $args.Count) {
     $token = [string]$args[$index]
 
     if ($token -in @('-?', '-h', '--help')) { Show-Usage; exit 2 }
+    if ($switchNames.ContainsKey($token)) {
+        $NoPr = $true
+        $index += 1
+        continue
+    }
     if (-not $optionNames.ContainsKey($token)) { Exit-Invalid "Unknown argument: $token" }
     # Validate arity before consuming the value, so a trailing option reports
     # usage instead of silently binding nothing.
@@ -150,6 +163,7 @@ while ($index -lt $args.Count) {
         'base'       { $Base = $value }
         'modelalias' { $ModelAlias = $value }
         'effort'     { $Effort = $value }
+        'exactmodel' { $ExactModel = $value }
     }
     $index += 2
 }
@@ -161,12 +175,15 @@ if (-not (Test-Path -LiteralPath $FocusFile -PathType Leaf)) { Exit-Invalid "Foc
 $focus = (Get-Content -LiteralPath $FocusFile -Raw).Trim()
 if ([string]::IsNullOrWhiteSpace($focus)) { Exit-Invalid 'The focus file is empty. State the change intent at minimum.' }
 $baseWasSupplied = -not [string]::IsNullOrWhiteSpace($Base)
+if ($NoPr -and $Direction -eq 'to-claude' -and -not $baseWasSupplied) {
+    Exit-Invalid '-NoPr requires -Base for a range review.'
+}
 
 # --- preflight, in the same order as the shell implementation ----------------
 Assert-Dependency -Name 'git' -Purpose 'range resolution'
 if ($Direction -eq 'to-codex') {
     Assert-Dependency -Name 'node' -Purpose 'the Codex plugin runtime'
-} else {
+} elseif (-not $NoPr) {
     Assert-Dependency -Name 'gh' -Purpose 'pull-request head verification'
 }
 
@@ -211,10 +228,40 @@ if ($Direction -eq 'to-codex') {
         Exit-Failed "The installed codex plugin has no reviewer script at $companion."
     }
 
-    & node $companion adversarial-review --wait --scope branch --base $reviewBase $focus *>&1 |
-        ForEach-Object { [Console]::Error.WriteLine([string]$_) }
-    $reviewerExit = $LASTEXITCODE
+    if ($ExactModel) {
+        # JSON mode silences the companion's progress channel. Keep stderr live
+        # and validate the final rendered report separately.
+        $diagnostics = [Collections.Generic.List[string]]::new()
+        $reply = & node $companion adversarial-review --wait --scope branch --base $reviewBase --model $ExactModel $focus 2>&1 |
+            ForEach-Object {
+                if ($_ -is [Management.Automation.ErrorRecord]) {
+                    $line = [string]$_
+                    [Console]::Error.WriteLine($line)
+                    if ($line -match '^\[codex\] Codex error:\s*(.+)$') {
+                        $diagnostics.Add($Matches[1])
+                    } elseif ($line -notmatch '^\[codex\] (?!error|failed|request failed)') {
+                        $diagnostics.Add($line)
+                    }
+                } else { $_ }
+            }
+        $reviewerExit = $LASTEXITCODE
+        if ($reviewerExit -eq 0) {
+            $verdict = (($reply | Out-String) -split '(?m)^Reasoning:\s*$')[0].Trim()
+            if ($verdict -notmatch '(?m)^Target: .+\r?\nVerdict: \S+' -or
+                $verdict -match '(?m)^Codex (did not return valid|returned JSON with an unexpected)') {
+                Exit-Failed 'Codex returned no valid review verdict.'
+            }
+        } else {
+            [Console]::Error.WriteLine(($reply | Out-String))
+            @{transportError = ($diagnostics -join [Environment]::NewLine)} | ConvertTo-Json -Compress
+        }
+    } else {
+        & node $companion adversarial-review --wait --scope branch --base $reviewBase $focus *>&1 |
+            ForEach-Object { [Console]::Error.WriteLine([string]$_) }
+        $reviewerExit = $LASTEXITCODE
+    }
 } else {
+    $modelOptions = if ($ExactModel) { @{ ExactModel = $ExactModel } } else { @{ ModelAlias = $ModelAlias } }
     $installedSkillsRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     $installedHome = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath((Split-Path -Parent $installedSkillsRoot)))
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
@@ -244,21 +291,23 @@ if ($Direction -eq 'to-codex') {
         Exit-Failed 'Install the claude-runner skill before a cross-agent review.'
     }
 
-    $prNumberRaw = & gh pr view --json number --jq .number
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($prNumberRaw)) {
-        Exit-Failed 'Open the pull request first; the read-only reviewer mode reviews a PR, not a bare branch.'
-    }
-    $pullRequest = [int]$prNumberRaw.Trim()
+    if (-not $NoPr) {
+        $prNumberRaw = & gh pr view --json number --jq .number
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($prNumberRaw)) {
+            Exit-Failed 'Open the pull request first; the read-only reviewer mode reviews a PR, not a bare branch.'
+        }
+        $pullRequest = [int]$prNumberRaw.Trim()
 
-    # The reviewer reads the pull request's remote head, so a local HEAD check
-    # alone would miss unpushed repairs or another actor's push.
-    Assert-PullRequestHead -Number $pullRequest -ExpectedHead $reviewHead
+        # The reviewer reads the pull request's remote head, so a local HEAD check
+        # alone would miss unpushed repairs or another actor's push.
+        Assert-PullRequestHead -Number $pullRequest -ExpectedHead $reviewHead
+    }
     if (-not $baseWasSupplied) {
         $reviewScope = 'pull-request'
         [Console]::Error.WriteLine(
             '[cross-agent-review] Round-1 Claude PR review cannot receive the focus file or vote request; record no reviewer vote.'
         )
-        & $runner -WorkingDirectory $repo -ReviewPr $pullRequest -ModelAlias $ModelAlias -Effort $Effort *>&1 |
+        & $runner -WorkingDirectory $repo -ReviewPr $pullRequest @modelOptions -Effort $Effort *>&1 |
             ForEach-Object { [Console]::Error.WriteLine([string]$_) }
         $reviewerExit = $LASTEXITCODE
     } else {
@@ -269,9 +318,10 @@ if ($Direction -eq 'to-codex') {
             'PowerShell(git diff *)', 'PowerShell(git log *)', 'PowerShell(git rev-parse *)',
             'PowerShell(git show *)', 'PowerShell(git status *)'
         )
+        $sessionName = if ($pullRequest -gt 0) { "review-pr-$pullRequest-range" } else { 'review-range' }
         try {
-            & $runner -WorkingDirectory $repo -PromptFile $rangePrompt -ModelAlias $ModelAlias -Effort $Effort `
-                -PermissionMode dontAsk -AllowedTools $rangeAllowedTools -Name "review-pr-$pullRequest-range" *>&1 |
+            & $runner -WorkingDirectory $repo -PromptFile $rangePrompt @modelOptions -Effort $Effort `
+                -PermissionMode dontAsk -AllowedTools $rangeAllowedTools -Name $sessionName *>&1 |
                 ForEach-Object { [Console]::Error.WriteLine([string]$_) }
             $reviewerExit = $LASTEXITCODE
         } finally {
@@ -287,7 +337,7 @@ if ($reviewerExit -ne 0) {
     Exit-Failed "The reviewer exited with $reviewerExit. No review was produced; this round does not count."
 }
 
-if ($Direction -eq 'to-claude') { Assert-PullRequestHead -Number $pullRequest -ExpectedHead $reviewHead }
+if ($Direction -eq 'to-claude' -and -not $NoPr) { Assert-PullRequestHead -Number $pullRequest -ExpectedHead $reviewHead }
 
 $currentHead = Invoke-CheckedGit @('rev-parse', 'HEAD') 'Cannot resolve HEAD.'
 if ($currentHead -ne $reviewHead) {
@@ -302,5 +352,6 @@ if ($currentHead -ne $reviewHead) {
     scope        = $reviewScope
     pullRequest  = $pullRequest
     reviewerExit = $reviewerExit
+    verdict      = $verdict
     result       = 'reviewed'
 } | ConvertTo-Json -Depth 3 -Compress:$false

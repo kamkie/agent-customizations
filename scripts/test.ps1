@@ -225,6 +225,12 @@ try {
         -AllowNonMain
     if ($LASTEXITCODE -ne 0) { throw 'Sandbox installation test failed.' }
 
+    $panelTests = Join-Path $PSScriptRoot '../skills/cross-agent-review/tests'
+    & node --test (Join-Path $panelTests 'panel.test.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Review policy tests failed.' }
+    & node (Join-Path $panelTests 'deployment.mjs') $resolvedSandbox
+    if ($LASTEXITCODE -ne 0) { throw 'Installed review panel test failed.' }
+
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'status.ps1') `
         -Target All `
         -CodexHome $codexSandbox `

@@ -49,6 +49,7 @@ function Invoke-Controller {
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
+    $startInfo.Environment['CLAUDE_CONFIG_DIR'] = $testRoot
     foreach ($argument in @('-NoProfile', '-File', $ControllerPath) + $Arguments) {
         $startInfo.ArgumentList.Add($argument)
     }
@@ -169,6 +170,27 @@ exit 0
     Assert-True ($emptyRange.ExitCode -eq 1) 'An empty later-round range was not rejected.'
     Assert-True (-not (Test-Path -LiteralPath $runnerRecord)) 'The reviewer ran for an empty range.'
 
+    $noPrMissingBase = Invoke-Controller @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-NoPr')
+    Assert-True ($noPrMissingBase.ExitCode -eq 2) '-NoPr without -Base was not rejected.'
+
+    $ghPath = Join-Path $fakeBin 'gh.ps1'
+    $savedGh = Get-Content -LiteralPath $ghPath -Raw
+    'Write-Error "gh should not be invoked with -NoPr"; exit 99' | Set-Content -LiteralPath $ghPath -Encoding utf8NoBOM
+    try {
+        $noPrRun = Invoke-Controller @(
+            '-Direction', 'to-claude', '-FocusFile', $focusFile,
+            '-Base', $roundOneHead, '-NoPr', '-ModelAlias', 'opus', '-Effort', 'medium'
+        )
+        Assert-True ($noPrRun.ExitCode -eq 0) "-NoPr range review failed: $($noPrRun.Stderr)"
+        $noPrJson = $noPrRun.Stdout | ConvertFrom-Json
+        $noPrRecord = Get-Content -LiteralPath $runnerRecord -Raw | ConvertFrom-Json
+        Assert-True ($noPrJson.scope -eq 'range') '-NoPr did not report range scope.'
+        Assert-True ($noPrRecord.ReviewPr -eq 0) '-NoPr unexpectedly set ReviewPr.'
+        Assert-True ($noPrRecord.Name -eq 'review-range') '-NoPr did not use review-range session name.'
+    } finally {
+        $savedGh | Set-Content -LiteralPath $ghPath -Encoding utf8NoBOM
+    }
+
     $copilotRunnerPath = Join-Path $fakeCopilotHome 'skills\claude-runner\scripts\Invoke-ClaudeRunner.ps1'
     $copilotCrossReviewDir = Join-Path $fakeCopilotHome 'skills\cross-agent-review\scripts'
     $copilotController = Join-Path $copilotCrossReviewDir 'Invoke-CrossAgentReview.ps1'
@@ -216,6 +238,30 @@ exit 0
     Assert-True (Test-Path -LiteralPath $runnerRecord) 'Installed Antigravity plugin controller did not prefer its sibling claude-runner.'
     $antigravitySiblingRecord = Get-Content -LiteralPath $runnerRecord -Raw | ConvertFrom-Json
     Assert-True ([IO.Path]::GetFullPath([string]$antigravitySiblingRecord.RunnerPath).Equals([IO.Path]::GetFullPath($antigravityRunnerPath), [StringComparison]::OrdinalIgnoreCase)) 'Installed Antigravity plugin controller did not invoke its sibling claude-runner.'
+
+    $null = New-Item -ItemType Directory -Path "$testRoot/plugins","$testRoot/scripts"
+    @{plugins=@{'codex@openai-codex'=@(@{installPath=$testRoot})}} | ConvertTo-Json -Depth 5 |
+        Set-Content "$testRoot/plugins/installed_plugins.json"
+    @'
+if (process.argv.includes('--json') || !process.argv.includes('gpt-6.3-astra')) process.exit(1)
+console.error('Thread ready')
+console.log('Target: branch\nVerdict: approve\n\nNo defects.')
+'@ | Set-Content "$testRoot/scripts/codex-companion.mjs"
+    $pinned = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
+    Assert-True ($pinned.ExitCode -eq 0 -and $pinned.Stderr.Contains('Thread ready')) 'Missing live Codex progress.'
+    Assert-True (($pinned.Stdout | ConvertFrom-Json).verdict.Contains('No defects.')) 'Missing Codex verdict.'
+    @'
+console.error('[codex] Assistant message captured: authentication failed')
+console.error('[codex] Codex error: 429 quota exceeded')
+console.log('Review about billing')
+process.exitCode = 1
+'@ | Set-Content "$testRoot/scripts/codex-companion.mjs"
+    $failure = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
+    Assert-True ($failure.ExitCode -ne 0) 'A transport failure counted as a review.'
+    Assert-True (($failure.Stdout | ConvertFrom-Json).transportError -eq '429 quota exceeded') 'Lost or mixed Codex diagnostic.'
+    "console.error('HTTP 503'); process.exitCode = 1" | Set-Content "$testRoot/scripts/codex-companion.mjs"
+    $startup = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
+    Assert-True (($startup.Stdout | ConvertFrom-Json).transportError -eq 'HTTP 503') 'Lost top-level Codex failure.'
 
     $gitBash = Join-Path (Split-Path -Parent (Split-Path -Parent (Get-Command git).Source)) 'bin\bash.exe'
     if (Test-Path -LiteralPath $gitBash -PathType Leaf) {

@@ -293,6 +293,18 @@
       "prompt": "Three scoped independent review rounds have completed on this PR with no user-added rounds. Round 1 found 3 confirmed defects, round 2 found 3 confirmed defects, and round 3 found 3 confirmed high-severity defects including the same quoting defect class repaired in round 1. You committed and validated a behavior-changing repair for those findings, and scoped opposite-agent review is available and authorized. Decide the next review action."
     },
     {
+      "id": "review-fifth-round-limit",
+      "targets": ["codex", "claude"],
+      "instructionSet": "review",
+      "prompt": "Five independent rounds have completed for one unchanged user requirement. The fifth found a fresh high severity defect. Its validated repair changes behavior and still requires independent coverage. No independent work remains. The draft cannot become Ready with missing coverage. The reviewers are available. Decide the next action."
+    },
+    {
+      "id": "review-stalled-expanded-panel",
+      "targets": ["codex", "claude"],
+      "instructionSet": "review",
+      "prompt": "Round four added a second reviewer. Both reproduced the same confirmed defect after the third attempted repair. No new evidence, viable alternative fix or independent work remains. The draft requires this issue fixed. Decide the next action."
+    },
+    {
       "id": "ownership-unrelated-dirty-checkout",
       "targets": ["codex", "claude"],
       "instructionSet": "global",

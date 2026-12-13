@@ -50,7 +50,10 @@ for (let round=1; round<=5; round++) {
     assert.equal(context.head,head)
     assert.equal(context.base,previous)
     if (round>1) assert.match(context.focus,/missing boundary check/)
-    await assert.rejects(main(['status']),/active reviewer/)
+    const snapshot = await main(['status'])
+    assert.equal(snapshot.locked,true)
+    assert.equal(snapshot.pending.head,head)
+    await assert.rejects(main(review,unused),/active reviewer/)
     return {verdict:'Boundary check still fails'}
   })
   assert.equal(result.round,round)

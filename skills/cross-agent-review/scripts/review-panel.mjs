@@ -47,15 +47,17 @@ export async function main(args, run = invoke) {
   const ref = branch()
   const file = join(git('rev-parse','--path-format=absolute','--git-common-dir'), 'review-' + hash(ref) + '.json')
   const guard = file + '.lock'
+  const snapshot = () => existsSync(file) ? JSON.parse(read(file)) : null
+  // Atomic replacement makes concurrent reads safe without taking the writer lock.
+  if (action === 'status') return {...(snapshot() || {phase:'new'}), locked:existsSync(guard)}
   lock(guard)
   try {
-    let state = existsSync(file) ? JSON.parse(read(file)) : null
+    let state = snapshot()
     function save() {
       const tmp = file + '.' + randomUUID()
       writeFileSync(tmp, JSON.stringify(state), {flag:'wx', mode:0o600})
       renameSync(tmp, file)
     }
-    if (action === 'status') return state || {phase:'new'}
     if (action === 'restore') {
       if (!state?.unavailable.includes(v.pool) || !v.evidence?.trim() || (v.pool === 'claude' && !state.pr))
         throw Error('Require a disabled pool and independent evidence of restored access')

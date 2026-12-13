@@ -5,7 +5,7 @@ description: Have the opposite agent engine attack a committed change, then tria
 
 # Cross-agent review
 
-Reviewers work independently. The implementer resolves each distinct finding on evidence.
+Reviewers work independently, never edit files and never approve the change wholesale. The implementer resolves each distinct finding on evidence.
 
 ## Run a round
 

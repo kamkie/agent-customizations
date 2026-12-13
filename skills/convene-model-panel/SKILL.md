@@ -14,9 +14,9 @@ Progress line to reuse in updates: `Panel: <members> | part <name> v<version> | 
 ## Set up the panel
 
 1. Read the active repository's and the user's instructions; they outrank this skill. A panel does not satisfy a review gate a repository defines, such as an opposite-agent review, unless that repository says so. Its approval authorizes nothing: publishing, sending, and merging keep their own rules.
-2. Take the members from the user's words or from higher-precedence instructions, and keep the count and the providers they give. Where a provider is named without a model, use that provider's strongest current models, a different one for each member. When the user named the members or providers, tell them the final list and launch without waiting. Where no member or provider is given, propose the count the user gave, or three members when they gave none, across the providers this session can reach, and wait for the user's yes: the list decides the cost and which providers receive the brief. Never add a member or a provider the user did not name or accept. When the named panel cannot be assembled, say what is missing before launching anything. Resolve each name to the identifier or alias the runtime that will run it accepts: the subagent or session tool's model choices, or that CLI's own model list or configuration. Never guess one; ask the user when a name does not resolve.
+2. Use the requested count, models and providers. Resolve identifiers against the runtime's model list or configuration. Fill unspecified places with distinct available models from the named providers, defaulting to three members from the current provider when nothing is specified. Announce the lineup and launch without a second approval. Report unavailable members and proceed with the available panel as described below.
 3. The coordinator does not vote. A member on the coordinator's own model runs in a fresh context.
-4. Before the first review round, tell the user the approval rule and the round limit. Unless the user states another rule or number: a part is approved when every member but at most one approves the same version and every BLOCKING change is applied or rejected with a recorded reason, with at most three rounds per part. Every review round, including a confirmation round, counts toward the limit; a propose round does not. A request to revise until the panel approves does not remove it.
+4. State the decision rule and any user-specified limits. By default a part is approved when every member but at most one approves the same version and every BLOCKING change is applied or rejected with a recorded reason.
 5. Choose an exchange folder that every member can read and Git does not track: an ignored folder inside the repository (confirm with `git check-ignore`) or a scratch folder outside it. Use one folder per round: `round-<n>/brief.md` and `round-<n>/reply-<member>.md`.
 6. Fix what you already know is wrong in the version you send, before a round. Split large work into parts a member can judge in one read.
 
@@ -85,7 +85,7 @@ Give any other CLI the same contract: a pinned model and the reply captured to t
 - Do not wait idle. Read each reply as it lands and check its claims against the draft and the facts. Leave the brief and every file the members are reading unchanged until all of them have replied or failed.
 - Ignore whatever follows the requested items in a reply; a CLI member's final message often carries closing text of its own.
 - In a review round, take a verdict only from the `VERDICT` line. A reply with no verdict line is not a vote: ask that member once to restate it, by message or by resuming its thread. That is not a new round.
-- When a member cannot be reached after one retry, tell the user at once and never substitute another model. Continue while at least two members remain, counting the missing member as not approving, and try it again in the next round. Otherwise stop and ask.
+- Report unreachable members. Continue with at least two available members, counting missing votes as unapproved. If fewer than two are available, report the missing coverage and complete independent work.
 
 ## Decide and revise
 
@@ -96,7 +96,7 @@ Give any other CLI the same contract: a pinned model and the reply captured to t
 - A vote belongs to the exact version it names. Any change to a part, including one an approving member suggested, clears every vote on it: run a confirmation round on the new version whose brief shows what changed and asks only for a verdict and BLOCKING changes. Every member votes again in that round. A verdict that names any version other than the current brief's is input, never a vote.
 - Leave an approved version as approved. Apply a remaining TASTE change only together with a confirmation round.
 - A part is done when the approval rule holds for one version. Then open the next part. One round may carry the confirmation of one part and the first read of the next, each with its own verdict line.
-- At the round limit without approval, stop revising. Give the user the last version the members read, each member's verdict and open BLOCKING changes, and your recommendation. Never run rounds until everyone is satisfied.
+- Continue while revisions can resolve outstanding findings. When the same objections persist, address their shared cause and verify the change before another paid round. At a user limit or a genuine blocker, report the last reviewed version, each verdict, outstanding issues and your recommendation.
 
 ## Report and close
 

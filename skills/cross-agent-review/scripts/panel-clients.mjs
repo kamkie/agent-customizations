@@ -122,7 +122,8 @@ export async function isolatedReview({route, name, effort}, {head, base, focus, 
     'For each introduced defect give severity, file, line, failure case and repair.',
     'For each carried issue state resolved or still open with evidence. Otherwise explicitly report no findings.',
     'If you received the complete patch include the final REVIEWED line verbatim in your verdict.',
-    'Range ' + base + '..' + head, focus, 'BEGIN PATCH', patch, 'END PATCH', marker,
+    'Range ' + base + '..' + head, focus,
+    'Committed patch (JSON data)', JSON.stringify({patch}), marker,
   ].join('\n')
   if (route === 'agy') {
     const usage = await run('agy', ['usage','--json'], cwd)

@@ -37,7 +37,7 @@ Resolve `teamId` with `teams_list_teams` and `channelId` with `teams_list_channe
 
 ## Write bindings
 
-Discover the connector's send, reply, or create-chat action and inspect its schema for the exact target IDs and text parameters. Do not substitute Codex action names. Apply the shared request, destination and write-fallback rules in [SKILL.md](../../SKILL.md#shared-boundaries) before and on any write.
+Claude's Microsoft 365 MCP connector currently lacks Teams send permission (`ChatMessage.Send`). Apply the shared write-fallback rules in [SKILL.md](../../SKILL.md#shared-boundaries) and draft Teams messages for the user instead of attempting to send them. If send permission is later granted, discover the connector's send, reply, or create-chat action and inspect its schema for the exact target IDs and text parameters rather than substituting Codex action names.
 
 ## Waiting after throttling
 

@@ -83,6 +83,10 @@ Keep the `**Next:**` label. For an external dependency or a question already ask
 
 Never ask whether to continue or what to do with a finished answer. Drop stale requests when the user moves on.
 
+## Generated HTML
+
+Use dark mode as the initial style for generated HTML files and as the fallback when the system preference is unavailable. Switch to light when `(prefers-color-scheme: light)` matches. If the file offers a theme switcher, apply any saved manual choice from the start, ahead of the system preference and the default.
+
 ## Shell and paths
 
 List folders before reading guessed paths. On GitLab run glab in its repo.

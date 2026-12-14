@@ -85,7 +85,7 @@ Never ask whether to continue or what to do with a finished answer. Drop stale r
 
 ## Generated HTML
 
-Use dark mode as the initial style for generated HTML files and as the fallback when the system preference is unavailable. Switch to light when `(prefers-color-scheme: light)` matches. A saved manual theme choice overrides both the system preference and the default.
+Use dark mode as the initial style for generated HTML files and as the fallback when the system preference is unavailable. Switch to light when `(prefers-color-scheme: light)` matches. If the file offers a theme switcher, apply any saved manual choice from the start, ahead of the system preference and the default.
 
 ## Shell and paths
 

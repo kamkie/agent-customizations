@@ -47,6 +47,8 @@ Prefer authorized server queues. Before multi-hour runs estimate duration and ch
 
 Follow repo gates. On GitHub default to the active CLI account.
 
+For detailed PR evidence use `publish-pr-evidence`. Prefer GitHub PR artifacts linked to the commit examined. Keep comments concise with the conclusion, action and evidence link. When artifacts are unavailable, put the evidence in a comment. For interactive comparisons use `compare-code` for focused diffs and `compare-screenshots` for paired UI states.
+
 1. **CI.** Watch current head until pass or first failure, then stop watchers. Use fail-fast where supported. Never skip automatic jobs. Act immediately on failure. Check log movement, stage, queue and timeout headroom each wake (5–10 min for hour-scale builds). Update briefly unless restricted. On user ping or backgrounded wait inspect and report live logs. Diagnose stalls immediately. Cancel only confirmed hangs and verify cancellation before retry.
 2. **Ready.** Mark automatically after scoped work, required checks, agent review, triage and explicit gates pass. Opening a draft includes Ready unless explicitly held. If still draft, name unmet checks or restrictions. Never request human review until you verify live head and non-draft. Recheck before handoff. Pending maintainer merge approval or out-of-scope release doesn't block Ready.
 3. **Integration.** For requested integration verify gates and guard the head. Default local integration to `git merge --no-ff` then fetch and verify.

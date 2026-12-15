@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code comparison</title>
+<style>
+:root{color-scheme:dark;--bg:#10151d;--panel:#19222e;--ink:#e7edf5;--muted:#a9bacc;--edge:#354251;--add:#89e1bb;--del:#ffa9a2;--accent:#94c5ff}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f4f6fa;--panel:white;--ink:#152435;--muted:#536477;--edge:#ccd6e2;--add:#086443;--del:#a42425;--accent:#175fa8}}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui;margin:0 auto;padding:2vw;max-width:1600px}
+header,details{background:var(--panel);border:1px solid var(--edge);border-radius:10px;overflow:hidden}
+header{padding:1.2rem}h1{font-size:1.45rem;margin:0}p{white-space:pre-wrap;overflow-wrap:anywhere;max-width:90ch}
+code,small{color:var(--muted);overflow-wrap:anywhere;display:block}
+nav{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:1rem 0;background:var(--bg);position:sticky;top:0;z-index:1}
+input,button,.choice{background:var(--panel);color:inherit;border:1px solid var(--edge);border-radius:6px;padding:.5rem;font:inherit;max-width:100%}
+input[type=search]{flex:auto}.choice,button,summary{cursor:pointer}summary{padding:.8rem;overflow-wrap:anywhere;font-weight:600}
+.choice:has(:checked){background:var(--accent);color:var(--bg)}.choice input{margin:0 .4em 0 0;vertical-align:middle}
+details{margin-bottom:1rem}
+.stats{color:var(--del);white-space:nowrap;margin-left:.6rem}b{color:var(--add)}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));font:13px/1.6 ui-monospace,Consolas,monospace}
+.cell,.meta{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;padding:0 .6em}
+.cell{display:grid;grid-template-columns:6ch 1fr;border-left:1px solid var(--edge)}
+.num{color:var(--muted);user-select:none;font-size:12px}
+.plus{background:color-mix(in srgb,var(--add) 12%,transparent);color:var(--add)}
+.minus{background:color-mix(in srgb,var(--del) 12%,transparent);color:var(--del)}
+.meta{color:var(--accent);grid-column:1/-1;background:var(--bg);padding:.35rem .7rem}
+.unified .row{grid-template-columns:1fr}.unified .num{white-space:pre}.unified .cell{grid-template-columns:12ch 1fr}
+nav:has(#split:checked) ~ main .unified,nav:has(#unified:checked) ~ main .split{display:none}
+@media(max-width:760px){.split .cell{grid-template-columns:4ch minmax(0,1fr);padding:0 .25em}.split .row{font-size:11px}}
+</style>
+<header><h1>Code comparison</h1><p>{{note}}</p>
+<code>{{start}} → {{head}}</code><small>Scope · {{scope}}</small></header>
+<nav>
+<input type="search" aria-label="Filter by file or code" placeholder="Filter by file or code"
+  oninput="const files = document.querySelectorAll('details')
+    const query = this.value.toLowerCase()
+    let count = 0
+    for (const file of files) {
+      file.hidden = !file.textContent.toLowerCase().includes(query)
+      if (!file.hidden) count++
+    }
+    this.parentNode.querySelector('output').value = count + ' / ' + files.length">
+<label class="choice"><input type="radio" name="layout" id="split" checked>Split</label>
+<label class="choice"><input type="radio" name="layout" id="unified">Unified</label>
+<button type="button" data-expand="Expand all" data-collapse="Collapse all" onclick="
+  const expand = this.textContent === this.dataset.expand
+  for (const file of document.querySelectorAll('details')) file.open = expand
+  this.textContent = expand ? this.dataset.collapse : this.dataset.expand">Collapse all</button>
+<output>{{count}}</output>
+</nav>
+<main>{{sections}}</main>
+</html>

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visual comparison</title>
+<style>
+:root{color-scheme:dark;--bg:#10151d;--ink:#edf2fa;--muted:#a9bacc;--edge:#354251;--accent:#94c5ff;--panel:#19222e}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f4f6fa;--ink:#152435;--muted:#536477;--edge:#ccd6e2;--accent:#175fa8;--panel:white}}
+body{margin:0 auto;padding:clamp(12px,3vw,42px);max-width:1440px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui}
+header,.labels,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:clamp(1.25rem,3vw,1.8rem);margin:0}
+small,code{color:var(--muted)}
+p{white-space:pre-wrap;overflow-wrap:anywhere;max-width:90ch}
+code{display:block;font-size:.85em;overflow-wrap:anywhere}
+nav{flex-wrap:wrap;padding:.8rem;background:var(--panel);border:1px solid var(--edge);border-radius:10px}
+label{display:flex;align-items:center;gap:8px;min-width:0}
+.choice{cursor:pointer;padding:.35rem .7rem;border:1px solid var(--edge);border-radius:6px}
+.choice:has(:checked){background:var(--accent);color:var(--bg)}
+input{accent-color:var(--accent);min-width:0;margin:0}
+.range,input[type=range]{flex:auto}
+.labels{padding:1rem 0}.labels div:last-child{text-align:right}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;position:relative;align-items:start}
+figure{margin:0;min-width:0}
+figcaption{display:none;padding:.75rem 0}
+img{display:block;width:100%;height:auto;outline:1px solid var(--edge)}
+nav:not(:has(#slider:checked)) .range{display:none}
+nav:has(#stack:checked) ~ .labels{display:none}
+nav:has(#stack:checked) ~ main{grid-template-columns:minmax(0,1fr)}
+nav:has(#stack:checked) ~ main figcaption{display:block}
+nav:not(:has(#pair:checked,#stack:checked)) ~ main{display:block;width:fit-content;max-width:100%;margin:auto}
+nav:not(:has(#pair:checked,#stack:checked)) ~ main img{width:auto;max-width:100%}
+nav:has(#before:checked) ~ main figure+figure,nav:has(#after:checked) ~ main figure:first-child{display:none}
+nav:has(#slider:checked) ~ main{cursor:ew-resize;touch-action:pan-y;user-select:none;overflow:hidden}
+nav:has(#slider:checked) ~ main img{pointer-events:none}
+nav:has(#slider:checked) ~ main figure+figure{position:absolute;inset:0;clip-path:inset(0 0 0 var(--at,50%))}
+nav:has(#slider:checked) ~ main::after{content:"";position:absolute;top:0;bottom:0;left:var(--at,50%);width:2px;background:white;box-shadow:0 0 4px #111;transform:translateX(-1px)}
+</style>
+<header><h1>Visual comparison</h1><small>{{size}} px</small></header>
+<p>{{note}}</p>
+<nav>
+<label class="choice"><input type="radio" name="mode" id="slider" checked>Slider</label>
+<label class="choice"><input type="radio" name="mode" id="pair">Side by side</label>
+<label class="choice"><input type="radio" name="mode" id="stack">Stacked</label>
+<label class="choice"><input type="radio" name="mode" id="before">Before</label>
+<label class="choice"><input type="radio" name="mode" id="after">After</label>
+<label class="range">Before <input type="range" min="0" max="100" value="50" aria-label="Before image width"
+  oninput="const width = this.value + '%'
+    document.querySelector('main').style.setProperty('--at', width)
+    this.nextElementSibling.value = width"><output>50%</output></label>
+</nav>
+<div class="labels"><div>Before<code>{{base}}</code></div><div>After<code>{{head}}</code></div></div>
+<main onpointerdown="if (document.getElementById('slider').checked) {
+    this.setPointerCapture(event.pointerId)
+    this.onpointermove(event)
+  }" onpointermove="if (this.hasPointerCapture(event.pointerId)) {
+    const box = this.getBoundingClientRect()
+    const range = document.querySelector('input[type=range]')
+    range.value = (event.clientX - box.left) * 100 / box.width
+    range.dispatchEvent(new Event('input'))
+  }">
+<figure><figcaption>Before<code>{{base}}</code></figcaption><img alt="Before" src="{{before}}"></figure>
+<figure><figcaption>After<code>{{head}}</code></figcaption><img alt="After" src="{{after}}"></figure>
+</main>
+</html>

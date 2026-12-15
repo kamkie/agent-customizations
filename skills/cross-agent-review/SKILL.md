@@ -42,4 +42,6 @@ The script cannot do this part. The rules below cover an ordinary round. The rev
 - Apply these criteria within the round limits above. Continue authorized work without a round-count approval prompt.
 - Before handoff, account for every commit after the last reviewed head: reviewed in a later range, inspected as behavior-neutral with targeted validation, closed as a low- or medium-finding repair under the rule above, or, for a validated repair whose further review the user declined, closed by documented disposition. Never describe an unreviewed commit as reviewed. Unclassified commits, and material changes that are not repairs or fall outside those dispositions, block review completion; repository readiness gates still apply.
 
+When recording review evidence on a PR or MR, the delivery owner uses `publish-pr-evidence` for the detailed report. Carry every round's range, findings and dispositions into the current report. Use `compare-code` when a focused repair diff helps explain a finding.
+
 For GitLab merge requests pass `--mr <number>`; for stacked PRs, release branches, or bare branches pass `--base <ref>` when the merge base should not come from the PR/MR target or `origin/HEAD`.

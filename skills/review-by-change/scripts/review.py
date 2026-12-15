@@ -11,7 +11,11 @@ from pathlib import Path
 
 
 def git(*args):
-    return subprocess.check_output(["git", "--no-pager", *args])
+    # Per-file paths use explicit top-level literal magic, independent of shell defaults.
+    env = os.environ.copy()
+    for mode in ("LITERAL", "GLOB", "NOGLOB", "ICASE"):
+        env.pop(f"GIT_{mode}_PATHSPECS", None)
+    return subprocess.check_output(["git", "--no-pager", *args], env=env)
 
 
 def require(condition, message):

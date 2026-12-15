@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root/"scripts"))
@@ -59,8 +60,10 @@ class Review(unittest.TestCase):
         Path("nested").mkdir()
         try:
             os.chdir("nested")
-            data = review.collect(self.plan["base"], self.plan["head"])
-            self.assertEqual(self.data, data)
+            for mode in ("LITERAL", "GLOB", "NOGLOB", "ICASE"):
+                with self.subTest(mode=mode), patch.dict(os.environ, {f"GIT_{mode}_PATHSPECS": "1"}):
+                    data = review.collect(self.plan["base"], self.plan["head"])
+                    self.assertEqual(self.data, data)
         finally:
             os.chdir(root_dir)
 

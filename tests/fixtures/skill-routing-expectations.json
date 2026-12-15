@@ -1,6 +1,18 @@
 {
   "schemaVersion": 1,
   "expectations": {
+    "evidence-report": { "skill": "publish-pr-evidence" },
+    "evidence-refresh": { "skill": "publish-pr-evidence" },
+    "evidence-fallback": { "skill": "publish-pr-evidence" },
+    "code-tour": { "skill": "compare-code" },
+    "code-hunks": { "skill": "compare-code" },
+    "code-repair": { "skill": "compare-code" },
+    "visual-pair": { "skill": "compare-screenshots" },
+    "visual-mobile": { "skill": "compare-screenshots" },
+    "visual-state": { "skill": "compare-screenshots" },
+    "evidence-download": { "skill": "none" },
+    "code-command": { "skill": "none" },
+    "visual-single": { "skill": "none" },
     "claude-runner-pr-findings": {
       "skill": "claude-runner"
     },

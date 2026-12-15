@@ -2,6 +2,78 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "evidence-report",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Attach our test results and risk assessment to the GitHub pull request for the exact revision we tested."
+    },
+    {
+      "id": "evidence-refresh",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Update the existing Markdown review artifact on this PR with the latest findings and leave a brief link."
+    },
+    {
+      "id": "evidence-fallback",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Share this HTML benchmark report on my pull request. If the Artifacts tab is unavailable put the measurements in a comment."
+    },
+    {
+      "id": "code-tour",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Build an interactive side-by-side code tour of the changes between these two commits."
+    },
+    {
+      "id": "code-hunks",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Make a searchable HTML diff of the parser and its tests against the merge base. Show old and new line numbers."
+    },
+    {
+      "id": "code-repair",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Visualize just the repair commits since the last reviewed SHA so I can jump between changed files."
+    },
+    {
+      "id": "visual-pair",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Turn my two PNG screenshots into a before and after slider for reviewers."
+    },
+    {
+      "id": "visual-mobile",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Capture the checkout page on both builds at mobile width and show the visual differences side by side."
+    },
+    {
+      "id": "visual-state",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Make an interactive screenshot comparison of the empty search state before and after this change."
+    },
+    {
+      "id": "evidence-download",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Download the build archive from the latest GitHub Actions run."
+    },
+    {
+      "id": "code-command",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "What does the third dot mean in git diff main...HEAD?"
+    },
+    {
+      "id": "visual-single",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Take a single screenshot of the current desktop and save it locally."
+    },
+    {
       "id": "claude-runner-pr-findings",
       "targets": [
         "codex"

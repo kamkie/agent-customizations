@@ -10,6 +10,8 @@
       "enum": [
         "claude-runner",
         "clean-copy",
+        "compare-code",
+        "compare-screenshots",
         "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
@@ -21,6 +23,7 @@
         "lavish",
         "managed-jobs",
         "orchestrate-work-campaigns",
+        "publish-pr-evidence",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",

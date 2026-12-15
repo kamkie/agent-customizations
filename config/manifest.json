@@ -92,6 +92,8 @@
       "skills": [
         "claude-runner",
         "clean-copy",
+        "compare-code",
+        "compare-screenshots",
         "cross-agent-review",
         "deep-research",
         "dyslexia-friendly-formatter",
@@ -101,6 +103,7 @@
         "lavish",
         "managed-jobs",
         "orchestrate-work-campaigns",
+        "publish-pr-evidence",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
@@ -193,6 +196,8 @@
       ],
       "skills": [
         "clean-copy",
+        "compare-code",
+        "compare-screenshots",
         "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
@@ -202,6 +207,7 @@
         "jira-closeout",
         "managed-jobs",
         "orchestrate-work-campaigns",
+        "publish-pr-evidence",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
@@ -231,6 +237,8 @@
       "skills": [
         "claude-runner",
         "clean-copy",
+        "compare-code",
+        "compare-screenshots",
         "codex-app-review",
         "cross-agent-review",
         "dyslexia-friendly-formatter",
@@ -239,6 +247,7 @@
         "jira-closeout",
         "managed-jobs",
         "orchestrate-work-campaigns",
+        "publish-pr-evidence",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog"
@@ -283,6 +292,8 @@
       "skills": [
         "claude-runner",
         "clean-copy",
+        "compare-code",
+        "compare-screenshots",
         "codex-app-review",
         "cross-agent-review",
         "dyslexia-friendly-formatter",
@@ -291,6 +302,7 @@
         "jira-closeout",
         "managed-jobs",
         "orchestrate-work-campaigns",
+        "publish-pr-evidence",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog"

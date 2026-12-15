@@ -50,6 +50,8 @@ Copy this checklist into your progress updates and keep it current:
 
 7. **Capture evidence.** Preserve a screenshot or browser snapshot for each finding and important passing state when the browser supports it. Unless the user or repository names a location, use a task-scoped temporary directory outside the source branch; name files by step and state, verify each exists, and redact or omit sensitive content. Delete that directory before final handoff unless the user asks to keep it or the repository requires retained evidence. Report retained artifacts' exact location, sensitivity, and cleanup responsibility. For deleted artifacts, keep the exact observation in the finding and say the temporary evidence was removed; never leave a dangling path.
 
+   For before-and-after evidence use `compare-screenshots` on matched states before cleanup. For authorized PR publication use `publish-pr-evidence` and retain the verified link with the finding.
+
 8. **Write actionable findings.** Rank findings by the combination of impact, likely frequency, and reach, not by ease of repair. Each finding must include:
 
    - **Evidence:** what happened, for which actor and task, with an artifact or exact observation;

@@ -26,6 +26,10 @@ deployment targets.
   - `skills/codex-app-review` — read-only Codex code reviews through
     `codex app-server` with persisted threads visible in Codex Desktop, shared
     by Claude Code, GitHub Copilot, and Antigravity.
+  - [compare-code](skills/compare-code/SKILL.md) — a searchable split or
+    unified HTML diff for a PR, a repair range or selected files.
+  - [compare-screenshots](skills/compare-screenshots/SKILL.md) — matched
+    browser captures and a self-contained slider or side-by-side view.
   - `skills/convene-model-panel` — a panel of named models that propose or
     review in rounds, with version-bound approval,
     coordinated from Claude Code.
@@ -55,6 +59,9 @@ deployment targets.
   - `skills/orchestrate-work-campaigns` — visible, coordinator-only control of
     multi-task delivery campaigns, shared by Codex, Claude Code, GitHub
     Copilot, and Antigravity.
+  - [publish-pr-evidence](skills/publish-pr-evidence/SKILL.md) — share
+    review, test and comparison reports as commit-linked GitHub PR artifacts
+    with a short summary and a Markdown comment fallback.
   - `skills/shape-product-decisions` — evidence-labeled product shaping from an
     ambiguous request to a concrete decision and implementation handoff, shared
     by Codex, Claude Code, GitHub Copilot, and Antigravity.
@@ -133,6 +140,12 @@ activating it.
 - PowerShell 7
 - Git for clean-branch deployment checks
 - A local Codex, Claude Code, GitHub Copilot, and/or Antigravity installation
+
+All four agents share the three PR evidence skills. Their helpers use Node 20+.
+GitHub publication uses authenticated `gh api`. For viewing, enable Pull Request
+Artifacts under Feature preview on GitHub.com. The [GitHub examples](https://github.com/github/pr-artifacts-getting-started)
+inspired the assessment prompt and matched screenshot walkthrough. Both HTML
+reports also work locally.
 
 ## Quick start
 

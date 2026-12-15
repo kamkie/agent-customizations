@@ -26,7 +26,10 @@ const sections = files.map((file, i) => {
   const hunk = lines.findIndex(line => line.startsWith('@@ '))
   const body = hunk === -1 ? [] : lines.slice(hunk)
   const count = prefix => body.filter(line => line.startsWith(prefix)).length
-  const label = title.replace(/^a\/(.+) b\/\1$/, '$1')
+  const metadata = lines.slice(0, hunk === -1 ? lines.length : hunk)
+  const from = metadata.find(line => line.startsWith('rename from '))
+  const to = metadata.find(line => line.startsWith('rename to '))
+  const label = from && to ? from.slice(12) + ' → ' + to.slice(10) : title.replace(/^a\/(.+) b\/\1$/, '$1')
   return `<details open id="file-${i+1}"><summary>${escape(label)}
     <span class="stats"><b>+${count('+')}</b> −${count('-')}</span></summary>
     <pre>${escape(lines.join('\n'))}</pre></details>`

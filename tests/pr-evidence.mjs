@@ -47,7 +47,9 @@ function commit(text) {
   git('commit', '-qm', 'Fixture')
   return git('rev-parse', 'HEAD')
 }
+writeFileSync('old name.txt', 'rename fixture\n')
 const start = commit('old\n')
+git('mv', 'old name.txt', 'new name.txt')
 const head = commit('<script>injected()</script>\n& new\n')
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 writeFileSync('before.png', png)
@@ -67,6 +69,8 @@ for (const home of ['codex', 'claude', 'copilot', 'antigravity/plugins/agent-cus
   assert.ok(code.includes('+&lt;script&gt;injected()&lt;/script&gt;'))
   assert.ok(code.includes('&lt;tour&gt;') && code.includes(start) && code.includes(head))
   assert.ok(code.includes('+2</b> −1') && !code.includes('outside scope'))
+  run('compare-code', start, head, 'all.html', 'All files')
+  assert.ok(readFileSync('all.html', 'utf8').includes('old name.txt → new name.txt'))
   assert.throws(() => run('compare-code', head, head, 'empty.html', 'Tour'), /No changes/)
   run('compare-screenshots', 'before.png', 'before.png', 'pair.html', '<old>', 'new', 'x & y')
   const pair = readFileSync('pair.html', 'utf8')

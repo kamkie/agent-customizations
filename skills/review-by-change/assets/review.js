@@ -23,7 +23,7 @@ const byStory = stories.map((s,i) => search([s.title,s.before,s.after,s.ask,
 
 const key = 'review-by-change:v1:'+base+':'+head+':'+mapping
 let reviewed = new Set(), partial = new Map(), persistent = true
-let view, index, listing, fragments, stacked = innerWidth < 740
+let view, index, listing, fragments, stacked = matchMedia('(max-width:760px)').matches
 const count = rows => rows.reduce((n,id) => n+Number(reviewed.has(id)),0)
 function restore() {
   try {

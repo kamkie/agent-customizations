@@ -9,6 +9,8 @@ For Codex, Claude Code, GitHub Copilot and Antigravity on Windows, macOS or Linu
 
 ## Collect the range
 
+Resolve the Python 3.10+ interpreter once. Substitute `python3` or `py -3` for `python` throughout when appropriate.
+
 Read the project's review conventions. Resolve the requested base and head to full commit IDs. For a PR or MR use its diff base or `git merge-base <target> <head>`. Run from the repository root. Replace `<skill>` with this directory, `<work>` with a fresh private scratch directory, and `<base>` and `<head>` with those IDs.
 
 ```sh

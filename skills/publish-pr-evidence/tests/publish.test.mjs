@@ -37,6 +37,16 @@ test('unavailable preview posts Markdown on the correct PR', () => {
   assert.equal(result.comment, 'comment')
 })
 
+test('reports correctable errors before falling back', () => {
+  for (const status of [409, 413, 415, 422]) {
+    assert.throws(() => publish(input, method => {
+      if (method === 'GET') return live
+      assert.equal(method, 'PUT')
+      throw Object.assign(new Error('Invalid report'), { status })
+    }), /Invalid report/)
+  }
+})
+
 test('fallback folds supporting sections under the conclusion', () => {
   const report = 'Pass with one gap\n\n## Checks\n\nMobile skipped'
   publish({ ...input, type: 'generic', body: report, fallback: report }, (method, _, data) => {

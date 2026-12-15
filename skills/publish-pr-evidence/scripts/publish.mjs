@@ -33,8 +33,8 @@ export function publish({ url, base, head, name, type, body, fallback }, api = g
   try {
     saved = api('PUT', pr + '/artifacts/' + encodeURIComponent(name), { type, body, commit_oid: head })
   } catch (error) {
-    // A definite refusal can use the normal comment channel. Ambiguous writes need inspection.
-    if (![403, 404, 405, 409, 413, 415, 422, 501].includes(error.status)) throw error
+    // Surface correctable report errors before using the unavailable-feature fallback.
+    if (![403, 404, 405, 501].includes(error.status)) throw error
     checkRange()
     const [summary, detail] = fallback.trim().split(/\r?\n\r?\n(.*)/s)
     const comment = '**' + name + '** · ' + head + '\n\n' + summary +

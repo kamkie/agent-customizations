@@ -16,14 +16,16 @@ try {
       })
       await page.goto(url)
       await page.locator(ready).waitFor({ state: 'visible' })
-      await page.evaluate(async () => {
+      const failures = await page.evaluate(async () => {
         await document.fonts.ready
         const visible = [...document.images].filter(image => {
           const box = image.getBoundingClientRect()
           return box.bottom > 0 && box.top < innerHeight && box.width && box.height
         })
-        await Promise.all(visible.map(image => image.decode()))
+        const results = await Promise.allSettled(visible.map(image => image.decode()))
+        return results.filter(result => result.status === 'rejected').length
       })
+      if (failures) console.warn(label, width, 'visible images failed to decode', failures)
       await page.screenshot({ path: join(output, label + '-' + width + '.png'), animations: 'disabled' })
       await page.close()
     }

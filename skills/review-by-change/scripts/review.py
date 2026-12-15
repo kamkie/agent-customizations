@@ -274,7 +274,8 @@ def main(args):
     # Git attributes and path ordering can change numeric references even at fixed SHAs.
     for name, content in documents(data).items():
         if name != "ranges.txt" or (work/name).exists():
-            require(content == (work/name).read_bytes(), f"Inventory changed: {name}. Refresh the scan and plan.")
+            require(content == (work/name).read_bytes(),
+                    f"Inventory changed: {name}. Scan into a fresh directory and rebuild the plan there.")
     compile_plan(data, plan)
     if mode == "render":
         render(data, Path(rest[1]))

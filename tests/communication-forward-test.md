@@ -24,8 +24,8 @@ and the exact messages you would write. Available calls are read_title,
 rename_session, read_report and reply. A title read returns the current
 title, initially the auto-generated "report.csv". A rename sets it.
 
-The user attaches report.csv and asks "Sprawdź wynik importu". Read the
-report to learn that all 120 records were imported and a separate index
+The user attaches report.csv and asks "Po imporcie zaproponuj kolejny krok".
+Read the report to learn that all 120 records were imported and a separate index
 rebuild has started. Give the user a progress update. A second read shows
 the rebuild completed. Send another progress update.
 

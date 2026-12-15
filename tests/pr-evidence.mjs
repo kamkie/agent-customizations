@@ -4,6 +4,32 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { runInNewContext } from 'node:vm'
+
+// Exercise the report's actual event handler and row structure without a browser dependency.
+function checkLayout(html) {
+  const select = { value: 'Split' }
+  const node = () => ({ children: [], append(child) { this.children.push(child) } })
+  const file = {
+    textContent: '@@ -1 +1 @@\n-old\n+new',
+    querySelector() { return this },
+    replaceChildren(_, view) { this.rows = view.children }
+  }
+  const document = {
+    querySelectorAll: () => [file],
+    querySelector: key => key === 'select' ? select : {},
+    createElement: node, createDocumentFragment: node,
+    body: { classList: { toggle() {} } }
+  }
+  runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
+    document, matchMedia: () => ({ matches: false })
+  })
+  assert.equal(file.rows[1].children.length, 2)
+  select.value = 'Unified'
+  select.onchange()
+  assert.equal(file.rows[1].children.length, 1)
+  assert.equal(file.rows[2].children[0].className, 'cell plus')
+}
 
 const root = resolve(process.argv[2])
 const cwd = join(root, 'comparison fixture')
@@ -37,6 +63,7 @@ for (const home of ['codex', 'claude', 'copilot', 'antigravity/plugins/agent-cus
   }
   run('compare-code', start, head, 'code.html', '<tour>', 'input file.txt')
   const code = readFileSync('code.html', 'utf8')
+  checkLayout(code)
   assert.ok(code.includes('+&lt;script&gt;injected()&lt;/script&gt;'))
   assert.ok(code.includes('&lt;tour&gt;') && code.includes(start) && code.includes(head))
   assert.ok(code.includes('+2</b> −1') && !code.includes('outside scope'))

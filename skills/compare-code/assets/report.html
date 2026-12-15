@@ -86,6 +86,7 @@ function render() {
   document.body.classList.toggle('unified', unified)
   for (const file of files) draw(file, unified)
 }
+layout.onchange = render
 filter.oninput = () => {
   let count = 0
   for (const {element, search} of files) {

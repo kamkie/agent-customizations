@@ -58,8 +58,7 @@ function draw({element, lines}, unified) {
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line)
     if (hunk) { old = Number(hunk[1]); next = Number(hunk[2]) }
     if (old === undefined || !['+', '-', ' '].includes(line[0])) {
-      removed = []
-      paired = 0
+      if (!line.startsWith('\\')) { removed = []; paired = 0 }
       block(block(view, 'row'), 'meta', line)
       continue
     }

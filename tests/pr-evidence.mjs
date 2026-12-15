@@ -11,7 +11,7 @@ function checkLayout(html) {
   const select = { value: 'Split' }
   const node = () => ({ children: [], append(child) { this.children.push(child) } })
   const file = {
-    textContent: '@@ -1 +1 @@\n-old\n+new',
+    textContent: '@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new',
     querySelector() { return this },
     replaceChildren(_, view) { this.rows = view.children }
   }
@@ -28,7 +28,7 @@ function checkLayout(html) {
   select.value = 'Unified'
   select.onchange()
   assert.equal(file.rows[1].children.length, 1)
-  assert.equal(file.rows[2].children[0].className, 'cell plus')
+  assert.equal(file.rows[3].children[0].className, 'cell plus')
 }
 
 const root = resolve(process.argv[2])

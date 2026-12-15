@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review by change</title>
+<style>/* STYLE */</style>
+<body>
+<noscript>Open in a browser with JavaScript to compare excerpts and track review progress.<!-- SUMMARY --></noscript>
+<header>
+  <strong id="project"></strong>
+  <code id="range"></code>
+  <button id="scope">Scope</button>
+  <span id="status" aria-live="polite"></span>
+</header>
+<div id="workspace">
+  <aside>
+    <nav><button id="stories"></button><button id="files"></button></nav>
+    <input id="query" type="search" aria-label="Search changes" placeholder="Search title, path or code">
+    <div id="rail"></div>
+  </aside>
+  <main>
+    <section id="intro"></section>
+    <div id="toolbar">
+      <div id="tabs"></div>
+      <button id="layout"></button>
+      <div id="progress"></div>
+      <label><input id="hide" type="checkbox"> Hide reviewed</label>
+      <button id="next">Next unreviewed ↓</button>
+    </div>
+    <div id="diff"></div>
+    <div id="more"></div>
+  </main>
+</div>
+<dialog>
+  <form method="dialog"><button>Close</button></form>
+  <h2>Review scope</h2>
+  <p id="revisions"></p>
+  <p id="coverage"></p>
+  <div id="other"></div>
+  <p>Related diffs are selected comparisons. A move can span different files.
+  All changes shows the complete set of lines assigned to this decision.
+  Files shows Git hunks with context. Select a changed line number to find its decision.</p>
+  <p>Review progress follows the changed lines across views. Shared excerpts
+  can be partially reviewed. Progress stays in this browser for this commit range.</p>
+</dialog>
+<script type="application/json" id="data"><!-- DATA --></script>
+<script>/* SCRIPT */</script>
+</body>
+</html>

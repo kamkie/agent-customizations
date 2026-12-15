@@ -30,6 +30,9 @@ deployment targets.
     unified HTML diff for a PR, a repair range or selected files.
   - [compare-screenshots](skills/compare-screenshots/SKILL.md) — matched
     browser captures with a slider, side-by-side and stacked views.
+  - [review-by-change](skills/review-by-change/SKILL.md) — an agent groups
+    a Git range by behavior and pairs related code, documentation and tests
+    in a standalone HTML review with fragment progress. Requires Git and Python 3.10+.
   - `skills/convene-model-panel` — a panel of named models that propose or
     review in rounds, with version-bound approval,
     coordinated from Claude Code.

@@ -104,6 +104,7 @@
         "managed-jobs",
         "orchestrate-work-campaigns",
         "publish-pr-evidence",
+        "review-by-change",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
@@ -208,6 +209,7 @@
         "managed-jobs",
         "orchestrate-work-campaigns",
         "publish-pr-evidence",
+        "review-by-change",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
@@ -248,6 +250,7 @@
         "managed-jobs",
         "orchestrate-work-campaigns",
         "publish-pr-evidence",
+        "review-by-change",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog"
@@ -303,6 +306,7 @@
         "managed-jobs",
         "orchestrate-work-campaigns",
         "publish-pr-evidence",
+        "review-by-change",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog"

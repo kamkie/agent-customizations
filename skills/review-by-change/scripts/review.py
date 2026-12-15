@@ -3,6 +3,7 @@ import difflib
 import hashlib
 import html
 import json
+import os
 import re
 import subprocess
 import sys
@@ -36,7 +37,7 @@ def collect(base, head):
         stats[name] = (plus, minus)
     files, hunks, notes = [], [], []
     for row, name in zip(raw[::2], raw[1::2]):
-        path = name.decode()
+        path = name.decode(errors="backslashreplace")
         old_mode, new_mode, old, new, kind = row.decode().lstrip(":").split()
         plus, minus = stats.pop(name)
         if b"-" in (plus, minus) or "160000" in (old_mode, new_mode) or plus == minus == b"0":
@@ -46,7 +47,7 @@ def collect(base, head):
             notes.append(f"{path} · mode {old_mode} → {new_mode}")
         blobs = [git("cat-file", "blob", oid) if oid.strip("0") else b"" for oid in (old, new)]
         a, b = map(lines, blobs)
-        patch = git("--literal-pathspecs", "diff", *flags, "-U0", base, head, "--", path)
+        patch = git("--literal-pathspecs", "diff", *flags, "-U0", base, head, "--", os.fsdecode(name))
         expected = [0, 0]
         pos = dest = 0
         for match in re.finditer(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", patch, re.M):
@@ -59,7 +60,12 @@ def collect(base, head):
             expected[0] += d
             expected[1] += n
         require(a[pos:] == b[dest:] and expected == [int(minus), int(plus)], f"Incomplete diff in {path}")
-        files.append(dict(p=path, typ=kind, a=[v.decode() for v in a], b=[v.decode() for v in b],
+        try:
+            left, right = [[v.decode() for v in side] for side in (a, b)]
+        except UnicodeDecodeError:
+            notes.append(f"{path} · non-UTF-8 bytes displayed as hexadecimal escapes")
+            left, right = [[v.decode(errors="backslashreplace") for v in side] for side in (a, b)]
+        files.append(dict(p=path, typ=kind, a=left, b=right,
                           minus=int(minus), plus=int(plus), eol=[v.endswith(b"\n") for v in blobs]))
     require(not stats and (files or notes), "Empty or inconsistent Git range")
     return dict(base=base, head=head, files=files, hunks=hunks, notes=notes)

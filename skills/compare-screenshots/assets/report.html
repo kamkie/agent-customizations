@@ -12,45 +12,46 @@ h1{font-size:clamp(1.25rem,3vw,1.8rem);margin:0}
 small,code{color:var(--muted)}
 p{white-space:pre-wrap;overflow-wrap:anywhere;max-width:90ch}
 code{display:block;font-size:.85em;overflow-wrap:anywhere}
-[hidden]{display:none}nav{flex-wrap:wrap;padding:.8rem;background:var(--panel);border:1px solid var(--edge);border-radius:10px}
-button{color:inherit;font:inherit;cursor:pointer;background:transparent;border:1px solid var(--edge);padding:.35rem .7rem;border-radius:6px}
-button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
-label{display:flex;align-items:center;gap:8px;flex:auto;min-width:0}
-input{accent-color:var(--accent);flex:auto;min-width:0}
+nav{flex-wrap:wrap;padding:.8rem;background:var(--panel);border:1px solid var(--edge);border-radius:10px}
+label{display:flex;align-items:center;gap:8px;min-width:0}
+.choice{cursor:pointer;padding:.35rem .7rem;border:1px solid var(--edge);border-radius:6px}
+.choice:has(:checked){background:var(--accent);color:var(--bg)}
+input{accent-color:var(--accent);min-width:0;margin:0}
+.range,input[type=range]{flex:auto}
 .labels{padding:1rem 0}.labels div:last-child{text-align:right}
 main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;position:relative;align-items:start}
 img{display:block;width:100%;height:auto;outline:1px solid var(--edge)}
-.slide{display:block;width:fit-content;max-width:100%;margin:auto}
-.slide img{width:auto;max-width:100%}
-.slide img+img{position:absolute;inset:0;clip-path:inset(0 0 0 var(--at,50%))}
-.slide::after{content:"";position:absolute;top:0;bottom:0;left:var(--at,50%);width:2px;background:white;box-shadow:0 0 4px #111;transform:translateX(-1px)}
+nav:not(:has(#slider:checked)) .range{display:none}
+nav:not(:has(#pair:checked)) ~ main{display:block;width:fit-content;max-width:100%;margin:auto}
+nav:not(:has(#pair:checked)) ~ main img{width:auto;max-width:100%}
+nav:has(#before:checked) ~ main img+img,nav:has(#after:checked) ~ main img:first-child{display:none}
+nav:has(#slider:checked) ~ main{cursor:ew-resize;touch-action:pan-y;user-select:none;overflow:hidden}
+nav:has(#slider:checked) ~ main img{pointer-events:none}
+nav:has(#slider:checked) ~ main img+img{position:absolute;inset:0;clip-path:inset(0 0 0 var(--at,50%))}
+nav:has(#slider:checked) ~ main::after{content:"";position:absolute;top:0;bottom:0;left:var(--at,50%);width:2px;background:white;box-shadow:0 0 4px #111;transform:translateX(-1px)}
 </style>
 <header><h1>Visual comparison</h1><small>{{size}} px</small></header>
 <p>{{note}}</p>
-<nav hidden>
-<div><button>Slider</button> <button>Side by side</button></div>
-<label>Before <input type="range" min="0" max="100" value="50" aria-label="Before image width"><output>50%</output></label>
+<nav>
+<label class="choice"><input type="radio" name="mode" id="slider" checked>Slider</label>
+<label class="choice"><input type="radio" name="mode" id="pair">Side by side</label>
+<label class="choice"><input type="radio" name="mode" id="before">Before</label>
+<label class="choice"><input type="radio" name="mode" id="after">After</label>
+<label class="range">Before <input type="range" min="0" max="100" value="50" aria-label="Before image width"
+  oninput="const width = this.value + '%'
+    document.querySelector('main').style.setProperty('--at', width)
+    this.nextElementSibling.value = width"><output>50%</output></label>
 </nav>
 <div class="labels"><div>Before<code>{{base}}</code></div><div>After<code>{{head}}</code></div></div>
-<main><img alt="Before" src="{{before}}"><img alt="After" src="{{after}}"></main>
-<script>
-const pair = document.querySelector('main')
-const range = document.querySelector('input')
-const [slider, split] = document.querySelectorAll('button')
-function mode(slide) {
-  pair.classList.toggle('slide', slide)
-  slider.setAttribute('aria-pressed', slide)
-  split.setAttribute('aria-pressed', !slide)
-  range.disabled = !slide
-}
-slider.onclick = () => mode(true)
-split.onclick = () => mode(false)
-range.oninput = () => {
-  const width = range.value + '%'
-  pair.style.setProperty('--at', width)
-  document.querySelector('output').value = width
-}
-document.querySelector('nav').hidden = false
-mode(true)
-</script>
+<main onpointerdown="if (document.getElementById('slider').checked) {
+    this.setPointerCapture(event.pointerId)
+    this.onpointermove(event)
+  }" onpointermove="if (this.hasPointerCapture(event.pointerId)) {
+    const box = this.getBoundingClientRect()
+    const range = document.querySelector('input[type=range]')
+    range.value = (event.clientX - box.left) * 100 / box.width
+    range.dispatchEvent(new Event('input'))
+  }">
+<img alt="Before" src="{{before}}"><img alt="After" src="{{after}}">
+</main>
 </html>

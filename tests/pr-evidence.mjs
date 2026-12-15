@@ -4,31 +4,18 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { runInNewContext } from 'node:vm'
 
-// Exercise the report's actual event handler and row structure without a browser dependency.
+// Inspect the markup available on first paint in an embedded preview.
 function checkLayout(html) {
-  const select = { value: 'Split' }
-  const node = () => ({ children: [], append(child) { this.children.push(child) } })
-  const file = {
-    textContent: '@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new',
-    querySelector() { return this },
-    replaceChildren(_, view) { this.rows = view.children }
-  }
-  const document = {
-    querySelectorAll: () => [file],
-    querySelector: key => key === 'select' ? select : {},
-    createElement: node, createDocumentFragment: node,
-    body: { classList: { toggle() {} } }
-  }
-  runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
-    document, matchMedia: () => ({ matches: false })
-  })
-  assert.equal(file.rows[1].children.length, 2)
-  select.value = 'Unified'
-  select.onchange()
-  assert.equal(file.rows[1].children.length, 1)
-  assert.equal(file.rows[3].children[0].className, 'cell plus')
+  const [split, unified] = html.split('<div class="unified">')
+  assert.ok(unified)
+  const rows = view => view.split('<div class="row">').slice(1)
+  const cells = row => [...row.matchAll(/<div class="cell (minus|plus)">/g)].map(m => m[1])
+  const changed = view => rows(view).map(cells).filter(row => row.length)
+  assert.deepEqual(changed(split), [['minus', 'plus'], ['plus']])
+  assert.deepEqual(changed(unified), [['minus'], ['plus'], ['plus']])
+  assert.ok(split.includes('No newline at end of file'))
+  assert.ok(unified.includes('+&amp; new'))
 }
 
 const root = resolve(process.argv[2])
@@ -48,7 +35,7 @@ function commit(text) {
   return git('rev-parse', 'HEAD')
 }
 writeFileSync('old name.txt', 'rename fixture\n')
-const start = commit('old\n')
+const start = commit('old')
 git('mv', 'old name.txt', 'new name.txt')
 const head = commit('<script>injected()</script>\n& new\n')
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
@@ -74,6 +61,8 @@ for (const home of ['codex', 'claude', 'copilot', 'antigravity/plugins/agent-cus
   assert.throws(() => run('compare-code', head, head, 'empty.html', 'Tour'), /No changes/)
   run('compare-screenshots', 'before.png', 'before.png', 'pair.html', '<old>', 'new', 'x & y')
   const pair = readFileSync('pair.html', 'utf8')
+  assert.equal(pair.match(/type="radio" name="mode"/g).length, 4)
+  assert.ok(pair.includes('type="range"') && !pair.includes('<nav hidden'))
   assert.equal(pair.match(/src="data:image\/png;base64,/g).length, 2)
   assert.ok(pair.includes('&lt;old&gt;') && pair.includes('x &amp; y') && pair.includes('1 × 1'))
   assert.throws(() => run('compare-screenshots', 'before.png', 'wrong-size.png',

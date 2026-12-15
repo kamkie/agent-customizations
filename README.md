@@ -145,7 +145,9 @@ All four agents share the three PR evidence skills. Their helpers use Node 20+.
 GitHub publication uses authenticated `gh api`. For viewing, enable Pull Request
 Artifacts under Feature preview on GitHub.com. The [GitHub examples](https://github.com/github/pr-artifacts-getting-started)
 inspired the assessment prompt and matched screenshot walkthrough. Both HTML
-reports also work locally.
+reports also work locally. The code report includes both split and unified
+rows in the HTML. Native radio controls switch the code and screenshot layouts
+even in previews that skip startup scripts.
 
 ## Quick start
 

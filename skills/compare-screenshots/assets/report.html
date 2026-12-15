@@ -20,14 +20,19 @@ input{accent-color:var(--accent);min-width:0;margin:0}
 .range,input[type=range]{flex:auto}
 .labels{padding:1rem 0}.labels div:last-child{text-align:right}
 main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;position:relative;align-items:start}
+figure{margin:0;min-width:0}
+figcaption{display:none;padding:.75rem 0}
 img{display:block;width:100%;height:auto;outline:1px solid var(--edge)}
 nav:not(:has(#slider:checked)) .range{display:none}
-nav:not(:has(#pair:checked)) ~ main{display:block;width:fit-content;max-width:100%;margin:auto}
-nav:not(:has(#pair:checked)) ~ main img{width:auto;max-width:100%}
-nav:has(#before:checked) ~ main img+img,nav:has(#after:checked) ~ main img:first-child{display:none}
+nav:has(#stack:checked) ~ .labels{display:none}
+nav:has(#stack:checked) ~ main{grid-template-columns:minmax(0,1fr)}
+nav:has(#stack:checked) ~ main figcaption{display:block}
+nav:not(:has(#pair:checked,#stack:checked)) ~ main{display:block;width:fit-content;max-width:100%;margin:auto}
+nav:not(:has(#pair:checked,#stack:checked)) ~ main img{width:auto;max-width:100%}
+nav:has(#before:checked) ~ main figure+figure,nav:has(#after:checked) ~ main figure:first-child{display:none}
 nav:has(#slider:checked) ~ main{cursor:ew-resize;touch-action:pan-y;user-select:none;overflow:hidden}
 nav:has(#slider:checked) ~ main img{pointer-events:none}
-nav:has(#slider:checked) ~ main img+img{position:absolute;inset:0;clip-path:inset(0 0 0 var(--at,50%))}
+nav:has(#slider:checked) ~ main figure+figure{position:absolute;inset:0;clip-path:inset(0 0 0 var(--at,50%))}
 nav:has(#slider:checked) ~ main::after{content:"";position:absolute;top:0;bottom:0;left:var(--at,50%);width:2px;background:white;box-shadow:0 0 4px #111;transform:translateX(-1px)}
 </style>
 <header><h1>Visual comparison</h1><small>{{size}} px</small></header>
@@ -35,6 +40,7 @@ nav:has(#slider:checked) ~ main::after{content:"";position:absolute;top:0;bottom
 <nav>
 <label class="choice"><input type="radio" name="mode" id="slider" checked>Slider</label>
 <label class="choice"><input type="radio" name="mode" id="pair">Side by side</label>
+<label class="choice"><input type="radio" name="mode" id="stack">Stacked</label>
 <label class="choice"><input type="radio" name="mode" id="before">Before</label>
 <label class="choice"><input type="radio" name="mode" id="after">After</label>
 <label class="range">Before <input type="range" min="0" max="100" value="50" aria-label="Before image width"
@@ -52,6 +58,7 @@ nav:has(#slider:checked) ~ main::after{content:"";position:absolute;top:0;bottom
     range.value = (event.clientX - box.left) * 100 / box.width
     range.dispatchEvent(new Event('input'))
   }">
-<img alt="Before" src="{{before}}"><img alt="After" src="{{after}}">
+<figure><figcaption>Before<code>{{base}}</code></figcaption><img alt="Before" src="{{before}}"></figure>
+<figure><figcaption>After<code>{{head}}</code></figcaption><img alt="After" src="{{after}}"></figure>
 </main>
 </html>

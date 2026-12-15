@@ -18,4 +18,4 @@ For Codex, Claude Code, Copilot and Antigravity on Windows, macOS or Linux with 
    node "<skill>/scripts/compare.mjs" "<before.png>" "<after.png>" "<report.html>" "<base label>" "<head label>" "<state, steps and observation>"
    ```
 
-4. Open the self-contained HTML, check both endpoints of the slider and the paired view. Verify the labels against the original images. Report observed changes separately from functional checks and list unexercised states. Return the report locally or use `publish-pr-evidence` for PR delivery with the steps, viewport, observations and gaps in Markdown for fallback.
+4. Open the self-contained HTML. Check both endpoints of the slider and both paired layouts. Side by side works well for portraits. Stacked gives each wide screenshot a full row with its revision label. Verify the labels against the original images. Report observed changes separately from functional checks and list unexercised states. Return the report locally or use `publish-pr-evidence` for PR delivery with the steps, viewport, observations and gaps in Markdown for fallback.

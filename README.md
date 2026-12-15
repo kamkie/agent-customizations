@@ -29,7 +29,7 @@ deployment targets.
   - [compare-code](skills/compare-code/SKILL.md) — a searchable split or
     unified HTML diff for a PR, a repair range or selected files.
   - [compare-screenshots](skills/compare-screenshots/SKILL.md) — matched
-    browser captures and a self-contained slider or side-by-side view.
+    browser captures with a slider, side-by-side and stacked views.
   - `skills/convene-model-panel` — a panel of named models that propose or
     review in rounds, with version-bound approval,
     coordinated from Claude Code.

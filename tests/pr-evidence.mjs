@@ -61,7 +61,12 @@ for (const home of ['codex', 'claude', 'copilot', 'antigravity/plugins/agent-cus
   assert.throws(() => run('compare-code', head, head, 'empty.html', 'Tour'), /No changes/)
   run('compare-screenshots', 'before.png', 'before.png', 'pair.html', '<old>', 'new', 'x & y')
   const pair = readFileSync('pair.html', 'utf8')
-  assert.equal(pair.match(/type="radio" name="mode"/g).length, 4)
+  const modes = [...pair.matchAll(/type="radio" name="mode" id="(\w+)"/g)].map(m => m[1])
+  assert.deepEqual(modes, ['slider', 'pair', 'stack', 'before', 'after'])
+  const captions = [...pair.matchAll(/<figcaption>(.*?)<\/figcaption><img alt="(\w+)"/g)]
+  assert.deepEqual(captions.map(m => [m[1], m[2]]), [
+    ['Before<code>&lt;old&gt;</code>', 'Before'], ['After<code>new</code>', 'After']
+  ])
   assert.ok(pair.includes('type="range"') && !pair.includes('<nav hidden'))
   assert.equal(pair.match(/src="data:image\/png;base64,/g).length, 2)
   assert.ok(pair.includes('&lt;old&gt;') && pair.includes('x &amp; y') && pair.includes('1 × 1'))

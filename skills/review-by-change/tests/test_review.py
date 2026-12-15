@@ -54,6 +54,16 @@ class Review(unittest.TestCase):
                                  change("Color", "3a2 3b2", ["Label", "3a2", "3b2"])])
         cls.data = review.collect(base, head)
 
+    def test_subdirectory(self):
+        root_dir = Path.cwd()
+        Path("nested").mkdir()
+        try:
+            os.chdir("nested")
+            data = review.collect(self.plan["base"], self.plan["head"])
+            self.assertEqual(self.data, data)
+        finally:
+            os.chdir(root_dir)
+
     def test_inventory(self):
         data = review.compile_plan(copy.deepcopy(self.data), self.plan)
         self.assertEqual([[2, 2], [1, 1]], [s["counts"] for s in data["stories"]])

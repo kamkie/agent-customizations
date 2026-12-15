@@ -28,7 +28,7 @@ def collect(base, head):
     for sha in (base, head):
         require(re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", sha)
                 and git("cat-file", "-t", sha).strip() == b"commit", "Expected full commit IDs")
-    flags = ["--no-ext-diff", "--no-color", "--no-textconv", "--no-renames",
+    flags = ["--no-ext-diff", "--no-color", "--no-textconv", "--no-renames", "--no-relative",
              "--diff-algorithm=myers", "--no-indent-heuristic", "--inter-hunk-context=0"]
     raw = git("diff", *flags, "--raw", "--no-abbrev", "-z", base, head, "--").split(b"\0")
     stats = {}
@@ -47,7 +47,7 @@ def collect(base, head):
             notes.append(f"{path} · mode {old_mode} → {new_mode}")
         blobs = [git("cat-file", "blob", oid) if oid.strip("0") else b"" for oid in (old, new)]
         a, b = map(lines, blobs)
-        patch = git("--literal-pathspecs", "diff", *flags, "-U0", base, head, "--", os.fsdecode(name))
+        patch = git("diff", *flags, "-U0", base, head, "--", ":(top,literal)" + os.fsdecode(name))
         expected = [0, 0]
         pos = dest = 0
         for match in re.finditer(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", patch, re.M):

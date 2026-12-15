@@ -40,8 +40,14 @@ export function publish({ url, base, head, name, type, body, fallback }, api = g
     const comment = '**' + name + '** · ' + head + '\n\n' + summary +
       (detail ? '\n\n<details><summary>Evidence</summary>\n\n' + detail + '\n\n</details>' : '')
     const posted = api('POST', repo + '/issues/' + match[2] + '/comments', { body: comment })
-    if (!posted.html_url || posted.body !== comment) throw new Error('Check fallback comment on PR')
-    checkRange()
+    try {
+      const normalize = text => text.replaceAll('\r\n', '\n')
+      if (!posted.html_url || normalize(posted.body) !== normalize(comment))
+        throw new Error('Check fallback comment content')
+      checkRange()
+    } catch (verification) {
+      throw new Error('Comment posted at ' + (posted.html_url || url) + '. ' + verification.message)
+    }
     return { comment: posted.html_url, head, artifactStatus: error.status }
   }
 

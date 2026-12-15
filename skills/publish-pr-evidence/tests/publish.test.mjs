@@ -47,6 +47,16 @@ test('reports correctable errors before falling back', () => {
   }
 })
 
+test('preserves the fallback URL if the PR moves after posting', () => {
+  let posted = false
+  assert.throws(() => publish({ ...input, fallback: 'One\r\nTwo' }, (method, _, data) => {
+    if (method === 'GET') return posted ? { ...live, head: { sha: 'new' } } : live
+    if (method === 'PUT') throw Object.assign(new Error(), { status: 404 })
+    posted = true
+    return { body: data.body.replaceAll('\r\n', '\n'), html_url: input.url + '#issuecomment-1' }
+  }), /Comment posted at .*#issuecomment-1.*range changed/)
+})
+
 test('fallback folds supporting sections under the conclusion', () => {
   const report = 'Pass with one gap\n\n## Checks\n\nMobile skipped'
   publish({ ...input, type: 'generic', body: report, fallback: report }, (method, _, data) => {

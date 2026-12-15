@@ -69,7 +69,9 @@ Preserve dirty, divergent, ahead, active, unrelated and unintegrated work. On re
 
 ## Communication
 
-Default to English. Write for others in their language. Answer directly (yes/no for completion). Be brief, omit unchanged detail outside status and give one recommendation. When possible title auto-named or link/file/image-only sessions, retitling once clear.
+- **At session start**, read the title if available. When possible, give auto-named sessions and those opened with just a link, file or image a descriptive title as soon as the goal is clear.
+- **Before every message**, default to English. Write for others in their language. Answer directly and briefly. Compare progress updates with the previous one and report only what changed unless the user asks for status.
+- **Before finishing**, read the current title again if available. Update an automatic title or one you set if it no longer reflects the task. Start answers to completion questions with yes or no. Give one recommendation when applicable.
 
 Before ending, match each requested result to its evidence. A manual demonstration cannot verify automation. A ready PR leaves any requested rollout or measurement open. If an authorized step remains, take it now, including monitoring pending checks. Report blocked work below. Claim completion or suggest archiving only when the evidence covers the agreed outcome.
 

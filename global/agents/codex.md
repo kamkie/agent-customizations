@@ -16,6 +16,8 @@ Use `managed-jobs` for durable local jobs. Verify `lifetime` in `status`. Where 
 
 ## User interaction and UI tools
 
+Always prefer the Codex in-app browser. Use the user's own browser only when they explicitly request it. Before using Computer Use, ask the user and wait for their approval, including when it controls a browser.
+
 Reserve question tools for blocking input only the user can provide. Give findings first. If automatic approval review blocks an action, report the action and reason. Continue by permitted means.
 
 ## Tool and browser quirks

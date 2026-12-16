@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "logical-review",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Organize this entire merge request by logical changes. For each decision show what changed and the related before and after diffs."
+    },
+    {
+      "id": "logical-moves",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "The implementation moved between files. Group it with its Markdown contract and tests so I can review each behavior together."
+    },
+    {
+      "id": "logical-progress",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Create a review grouped by behavior for this PR where I can check off individual diff fragments across files and see what is left."
+    },
+    {
       "id": "evidence-report",
       "targets": ["codex", "claude"],
       "instructionSet": "skill-catalog",

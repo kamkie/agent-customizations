@@ -29,7 +29,7 @@ Modernize the idea, not just the branch. A clean mechanical rebase does not prov
 Select one disposition from the live evidence before mutating the remote branch:
 
 - **MODERNIZE:** The goal and design still fit the current base branch.
-  1. Rebase onto `<base-ref>` (or merge `<base-ref>` if repository policy forbids rebasing) in a clean worktree, resolving conflicts to preserve both the PR's intent and newer base invariants. Reassess immediately if a conflict exposes an architecture clash.
+  1. Start from the exact fetched `<pre-rebase-sha>` in a clean worktree (for example, `git worktree add -b <tmp-branch> <worktree-path> <pre-rebase-sha>`, or verify `git rev-parse HEAD` equals `<pre-rebase-sha>` before rebasing) rather than rebasing a potentially stale local branch. Rebase onto `<base-ref>` (or merge `<base-ref>` if repository policy forbids rebasing), resolving conflicts to preserve both the PR's intent and newer base invariants. Reassess immediately if a conflict exposes an architecture clash.
   2. Verify preserved intent and diff hygiene with `git range-diff <merge-base>..<pre-rebase-sha> <base-ref>..HEAD` and a final `git diff <base-ref>..HEAD`.
   3. Run focused validation required by the repository for the touched area.
   4. Push only when the remote branch still matches `<pre-rebase-sha>`:

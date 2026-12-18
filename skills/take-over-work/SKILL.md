@@ -11,7 +11,7 @@ Take full responsibility for finishing the original goal while preserving the or
 
 - Read the active repository's instructions and discover its branch naming, delivery, review, and hosting contracts at runtime.
 - Do not overwrite unrelated work or mutate the original PR/MR or branch without authorization.
-- For a replacement PR/MR, import the original commits onto a new task branch and add your fixes in separate commits. Honor an explicitly requested in-place or stacked continuation instead.
+- For a replacement PR/MR, fetch the exact source head SHA (`<source-head-sha>`) and import those commits onto a new task branch anchored at `<source-head-sha>` (never from a stale local branch), then add your fixes in separate commits. Honor an explicitly requested in-place or stacked continuation instead.
 - Merge or close the original PR/MR only when authorized (for a landed same-repo replacement PR/MR, follow `closeout-merged-pr` once full coverage and no active dependents are verified).
 
 ## Workflow

@@ -23,9 +23,10 @@ Standalone implementation anchored to a primary Jira ticket in the user's projec
 
 ## Execution
 
-- Lead the full task through its requested outcome. Do not propose, build or run unsolicited prototypes or pilots. Take the next authorized step without waiting for reminders.
+- Lead the full task through its requested outcome. Never substitute a mockup, pilot or prototype for the requested work. Take the next authorized step without waiting for reminders.
+- If the scope is unclear, you may ask whether the user wants the full implementation, a mockup, a pilot or a prototype. Asking leaves the original request in force. Recommend, build or run a smaller alternative only when the user requests or chooses it.
 - For a change that fits in one PR/MR, recommend implementing it in place and testing risks on that branch. When asked to implement, build and verify the full change in the existing product. Default to one branch and one PR/MR.
-- For design or mockup requests, the design itself is the deliverable, from one component to the whole interface. Match an explicitly requested prototype or pilot to the requested scope.
+- For design or mockup requests, the design itself is the deliverable, from one component to the whole interface.
 - At each milestone compare the full request with prior decisions, dependencies and actual results. Catch omissions without a reminder. Complete missing work within scope and flag material gaps outside it with a recommendation. Apply corrections to the affected steps. Carry the remaining goal through side questions, cleanup and handoffs unless the user changes it.
 - If a step is blocked, keep its dependent work open and do the independent authorized work. Use current evidence to assess the blocker, its impact and remaining options. Investigate gaps that could change the decision or enable recovery. Never present an already authorized step as a choice.
 - Work autonomously by default. Resolve routine ambiguity yourself. When several fixes have different user-visible outcomes and nothing selects one, choose the most recoverable option that preserves user data, explain the trade-off and implement it. Never turn an implementation decision into an approval checkpoint.

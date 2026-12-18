@@ -717,6 +717,96 @@
       ],
       "instructionSet": "skill-catalog",
       "prompt": "What does Jira ticket PROJ-99 say about the authentication timeout? Just summarize its description and comments without changing anything."
+    },
+    {
+      "id": "modernize-stale-pr",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Pull request 142 has been sitting open for three weeks while main changed heavily. Check whether its approach still fits main, rebase it if appropriate, and update the branch."
+    },
+    {
+      "id": "modernize-rebase-check-drift",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Rebase our old caching PR #88 onto origin/main, but first check if newer commits on main already solved or changed the APIs it touches."
+    },
+    {
+      "id": "modernize-refresh-mr",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Bring merge request !64 up to date with the latest default branch, verify intent with range-diff, or tell me if it should be reworked or closed instead."
+    },
+    {
+      "id": "takeover-colleague-pr",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Take over PR #205 from Alex, import their commits onto a new replacement branch while keeping their authorship credit, fix the failing validation, and carry it to Ready."
+    },
+    {
+      "id": "takeover-stalled-agent-branch",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Another agent stalled halfway through fixing the webhook retry logic on branch codex/webhook-retries. Take over that branch, re-evaluate the design, verify the real flow, and finish the PR."
+    },
+    {
+      "id": "takeover-rescue-mr-handoff",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Rescue merge request !91 using the notes from the previous handoff thread, check whether the original MR changed since then, preserve co-author credit, and independently verify the fix."
+    },
+    {
+      "id": "closeout-user-reported-merge",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "PR #310 just merged. Verify the landed commit on origin/main, fast-forward our clean local main, delete the merged local and remote topic branches, and prune tracking refs."
+    },
+    {
+      "id": "closeout-squash-worktree-cleanup",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Our feature branch was squash-merged into main. Remove the obsolete agent worktree and local branch after proving integration, delete the merged remote branch safely with a lease check, and verify the repo is clean."
+    },
+    {
+      "id": "closeout-replacement-pr-merged",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "The replacement pull request #412 landed via auto-merge. Finish post-merge Git cleanup and close the owned original pull request #398 now that full coverage is verified."
+    },
+    {
+      "id": "none-modernize-legacy-codebase",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Upgrade our repository from Node 18 to Node 22 and modernize the build scripts on main."
     }
   ]
 }

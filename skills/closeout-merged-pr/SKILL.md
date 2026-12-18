@@ -41,7 +41,7 @@ Finish post-merge Git, worktree, remote-branch, and superseded-PR cleanup cleanl
    - On tip change or lease failure, stop immediately and recheck branch ownership and integration rather than retrying blindly.
 5. **Prune and verify final Git state.**
    - Prune stale remote-tracking refs (`git fetch <remote> --prune`).
-   - Verify the local target branch hash matches `<remote>/<base-branch>`, check `git status --short --branch` cleanliness, and confirm removed local/remote branches and worktrees are absent (`git worktree list`, `git branch --list <branch>`, `git ls-remote --heads <remote> <branch>`).
+   - Verify the local target branch hash matches `<remote>/<base-branch>` when Step 2 fast-forwarded it (or report it as intentionally preserved ahead/divergent with its exact SHA—never reset local commits to force a match), check `git status --short --branch` cleanliness, and confirm removed local/remote branches and worktrees are absent (`git worktree list`, `git branch --list <branch>`, `git ls-remote --heads <remote> <branch>`).
 6. **Close superseded replacement originals (when applicable).**
    - When the landed PR/MR replaced an earlier same-repo PR/MR, confirm the replacement links the original, covers its full intended scope, and leaves no active dependents.
    - Close only assigned or owned originals with a brief comment citing the landed replacement PR/MR and commit, then verify the closed state on the host. Report coverage gaps or unowned originals instead of closing them.

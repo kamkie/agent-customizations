@@ -18,30 +18,30 @@ Finish post-merge Git, worktree, remote-branch, and superseded-PR cleanup cleanl
 ## Post-merge closeout workflow
 
 1. **Verify host merge and landed commit.**
-   - Inspect the live PR/MR on the host (`gh pr view <number> --json state,mergedAt,mergeCommit,headRefName,headRefOid,baseRefName` on GitHub, or the equivalent `glab` check on GitLab).
-   - Fetch the target remote (`git fetch <remote>`) and prove the landed commit is reachable on `<remote>/<base-branch>` (for example, `git rev-parse <remote>/<base-branch>` and `git merge-base --is-ancestor <landed-sha> <remote>/<base-branch>`).
+   - Inspect the live PR/MR on the host (`gh pr view <number> --json state,mergedAt,mergeCommit,headRefName,headRefOid,headRepositoryOwner,headRepository,baseRefName` on GitHub, or the equivalent `glab` check on GitLab) to resolve both `<base-remote>` (the target repository) and `<head-remote>` (the PR/MR's head repository, identical to `<base-remote>` for same-repo PRs).
+   - Fetch `<base-remote>` (`git fetch <base-remote>`) and prove the landed commit is reachable on `<base-remote>/<base-branch>` (for example, `git rev-parse <base-remote>/<base-branch>` and `git merge-base --is-ancestor <landed-sha> <base-remote>/<base-branch>`).
    - Include any earlier verified-merged branches or worktrees from the same task that still await cleanup.
 2. **Restore the reusable checkout and fast-forward target.**
    - Switch any task-owned reusable checkout back to `<base-branch>` only when the checkout is clean.
    - Fast-forward local `<base-branch>` only when it is clean and not ahead or divergent:
-     - When `git branch --show-current` is `<base-branch>` and `git status --porcelain` is empty, run `git merge --ff-only <remote>/<base-branch>`.
-     - When `<base-branch>` is not checked out (for example, when working from a separate worktree or when the checkout could not switch cleanly), update the ref without switching via `git fetch <remote> <base-branch>:<base-branch>` (which refuses non-fast-forward updates). Never run `git merge --ff-only` while another branch is checked out, and preserve local commits if local `<base-branch>` is ahead or divergent.
+     - When `git branch --show-current` is `<base-branch>` and `git status --porcelain` is empty, run `git merge --ff-only <base-remote>/<base-branch>`.
+     - When `<base-branch>` is not checked out (for example, when working from a separate worktree or when the checkout could not switch cleanly), update the ref without switching via `git fetch <base-remote> <base-branch>:<base-branch>` (which refuses non-fast-forward updates). Never run `git merge --ff-only` while another branch is checked out, and preserve local commits if local `<base-branch>` is ahead or divergent.
    - Stop unneeded task-started jobs, watchers, tunnels, and schedules.
 3. **Remove obsolete owned local worktrees and branches.**
    - Verify each candidate worktree and branch is task-owned or handed off to this task by another agent, unused by active tasks or open PRs/MRs, and clean.
    - Remove the task worktree (`git worktree remove <worktree-path>`) before deleting its local branch.
-   - Delete the obsolete local branch: use `git branch -d <branch>` when commit ancestry matches; after a squash or rebase merge where `git branch -d` refuses only because commit ancestry differs, prove equivalent content integration onto `<remote>/<base-branch>` (or exact match to the host's merged head) before deleting with `git branch -D <branch>`.
+   - Delete the obsolete local branch: use `git branch -d <branch>` when commit ancestry matches; after a squash or rebase merge where `git branch -d` refuses only because commit ancestry differs, prove equivalent content integration onto `<base-remote>/<base-branch>` (or exact match to the host's merged head) before deleting with `git branch -D <branch>`.
 4. **Delete the verified merged remote source branch.**
-   - Check that `refs/heads/<branch>` on `<remote>` still exists, is task-owned or handed off to this task by another agent, and is not default, protected, or referenced by any open PR/MR or active worktree.
-   - Record its exact remote SHA (`<checked-sha>`) and prove either ancestry on `<remote>/<base-branch>`, equivalent changes covering the whole tip after squash/rebase, or an exact match to the host's merged head.
-   - Delete with an explicit lease so concurrent pushes cannot be lost:
+   - Check that `refs/heads/<head-branch>` on `<head-remote>` still exists, is task-owned or handed off to this task by another agent (skip if it belongs to another contributor's fork), and is not default, protected, or referenced by any open PR/MR or active worktree.
+   - Record its exact remote SHA (`<checked-sha>`) on `<head-remote>` and prove either ancestry on `<base-remote>/<base-branch>`, equivalent changes covering the whole tip after squash/rebase, or an exact match to the host's merged head.
+   - Delete on `<head-remote>` with an explicit lease so concurrent pushes cannot be lost:
      ```powershell
-     git push <remote> --delete refs/heads/<branch> --force-with-lease=refs/heads/<branch>:<checked-sha>
+     git push <head-remote> --delete refs/heads/<head-branch> --force-with-lease=refs/heads/<head-branch>:<checked-sha>
      ```
    - On tip change or lease failure, stop immediately and recheck branch ownership and integration rather than retrying blindly.
 5. **Prune and verify final Git state.**
-   - Prune stale remote-tracking refs (`git fetch <remote> --prune`).
-   - Verify the local target branch hash matches `<remote>/<base-branch>` when Step 2 fast-forwarded it (or report it as intentionally preserved ahead/divergent with its exact SHA—never reset local commits to force a match), check `git status --short --branch` cleanliness, and confirm removed local/remote branches and worktrees are absent (`git worktree list`, `git branch --list <branch>`, `git ls-remote --heads <remote> <branch>`).
+   - Prune stale remote-tracking refs (`git fetch <base-remote> --prune`, plus `git fetch <head-remote> --prune` when distinct).
+   - Verify the local target branch hash matches `<base-remote>/<base-branch>` when Step 2 fast-forwarded it (or report it as intentionally preserved ahead/divergent with its exact SHA—never reset local commits to force a match), check `git status --short --branch` cleanliness, and confirm removed local/remote branches and worktrees are absent (`git worktree list`, `git branch --list <branch>`, `git ls-remote --heads <head-remote> <head-branch>`).
 6. **Close superseded replacement originals (when applicable).**
    - When the landed PR/MR replaced an earlier same-repo PR/MR, confirm the replacement links the original, covers its full intended scope, and leaves no active dependents.
    - Close only assigned or owned originals with a brief comment citing the landed replacement PR/MR and commit, then verify the closed state on the host. Report coverage gaps or unowned originals instead of closing them.
@@ -54,7 +54,7 @@ When auto-merge was explicitly authorized, monitor the PR/MR through terminal cl
 
 Report concisely:
 
-- the merged PR/MR link and landed commit SHA on `<remote>/<base-branch>`;
+- the merged PR/MR link and landed commit SHA on `<base-remote>/<base-branch>`;
 - local target branch hash and checkout cleanliness;
 - removed local/remote branches, worktrees, and closed superseded originals (with links); and
 - any preserved or blocked items left untouched and why.

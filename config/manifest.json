@@ -92,6 +92,7 @@
       "skills": [
         "claude-runner",
         "clean-copy",
+        "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
         "cross-agent-review",
@@ -102,12 +103,14 @@
         "jira-closeout",
         "lavish",
         "managed-jobs",
+        "modernize-pr",
         "orchestrate-work-campaigns",
         "publish-pr-evidence",
         "review-by-change",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "take-over-work",
         "teams-graph-connector",
         "ux-review"
       ]
@@ -197,6 +200,7 @@
       ],
       "skills": [
         "clean-copy",
+        "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
         "codex-app-review",
@@ -207,12 +211,14 @@
         "issue-triage",
         "jira-closeout",
         "managed-jobs",
+        "modernize-pr",
         "orchestrate-work-campaigns",
         "publish-pr-evidence",
         "review-by-change",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "take-over-work",
         "teams-graph-connector"
       ],
       "plugins": {
@@ -239,6 +245,7 @@
       "skills": [
         "claude-runner",
         "clean-copy",
+        "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
         "codex-app-review",
@@ -248,12 +255,14 @@
         "issue-triage",
         "jira-closeout",
         "managed-jobs",
+        "modernize-pr",
         "orchestrate-work-campaigns",
         "publish-pr-evidence",
         "review-by-change",
         "shape-product-decisions",
         "shared-term",
-        "store-secret-from-dialog"
+        "store-secret-from-dialog",
+        "take-over-work"
       ]
     },
     "antigravity": {
@@ -295,6 +304,7 @@
       "skills": [
         "claude-runner",
         "clean-copy",
+        "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
         "codex-app-review",
@@ -304,12 +314,14 @@
         "issue-triage",
         "jira-closeout",
         "managed-jobs",
+        "modernize-pr",
         "orchestrate-work-campaigns",
         "publish-pr-evidence",
         "review-by-change",
         "shape-product-decisions",
         "shared-term",
-        "store-secret-from-dialog"
+        "store-secret-from-dialog",
+        "take-over-work"
       ]
     }
   }

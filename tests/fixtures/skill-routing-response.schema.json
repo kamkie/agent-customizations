@@ -10,6 +10,7 @@
       "enum": [
         "claude-runner",
         "clean-copy",
+        "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
         "codex-app-review",
@@ -22,12 +23,14 @@
         "jira-closeout",
         "lavish",
         "managed-jobs",
+        "modernize-pr",
         "orchestrate-work-campaigns",
         "publish-pr-evidence",
         "review-by-change",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "take-over-work",
         "teams-graph-connector",
         "ux-review",
         "none"

@@ -231,6 +231,36 @@
     },
     "none-jira-readonly-question": {
       "skill": "none"
+    },
+    "modernize-stale-pr": {
+      "skill": "modernize-pr"
+    },
+    "modernize-rebase-check-drift": {
+      "skill": "modernize-pr"
+    },
+    "modernize-refresh-mr": {
+      "skill": "modernize-pr"
+    },
+    "takeover-colleague-pr": {
+      "skill": "take-over-work"
+    },
+    "takeover-stalled-agent-branch": {
+      "skill": "take-over-work"
+    },
+    "takeover-rescue-mr-handoff": {
+      "skill": "take-over-work"
+    },
+    "closeout-user-reported-merge": {
+      "skill": "closeout-merged-pr"
+    },
+    "closeout-squash-worktree-cleanup": {
+      "skill": "closeout-merged-pr"
+    },
+    "closeout-replacement-pr-merged": {
+      "skill": "closeout-merged-pr"
+    },
+    "none-modernize-legacy-codebase": {
+      "skill": "none"
     }
   }
 }

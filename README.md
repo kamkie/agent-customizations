@@ -23,6 +23,11 @@ deployment targets.
   - `skills/clean-copy` — remove redundant interface copy while preserving
     information users need to act, shared by Codex, Claude Code, GitHub
     Copilot, and Antigravity.
+  - `skills/closeout-merged-pr` — verify merged pull or merge requests on the
+    fetched target, fast-forward clean checkouts, remove obsolete owned local
+    and remote branches and worktrees with lease checks, and close verified
+    superseded replacement PRs, shared by Codex, Claude Code, GitHub Copilot,
+    and Antigravity.
   - `skills/codex-app-review` — read-only Codex code reviews through
     `codex app-server` with persisted threads visible in Codex Desktop, shared
     by Claude Code, GitHub Copilot, and Antigravity.
@@ -59,6 +64,10 @@ deployment targets.
     annotations and guarded publishing, setup, and update operations for Codex.
   - `skills/managed-jobs` — durable supervision for long-running local
     processes, shared by Codex, Claude Code, GitHub Copilot, and Antigravity.
+  - `skills/modernize-pr` — audit base-branch drift for conceptual conflicts,
+    choose `MODERNIZE`, `REWORK`, or `CLOSE` before pushing, and rebase stale
+    pull or merge requests safely, shared by Codex, Claude Code, GitHub
+    Copilot, and Antigravity.
   - `skills/orchestrate-work-campaigns` — visible, coordinator-only control of
     multi-task delivery campaigns, shared by Codex, Claude Code, GitHub
     Copilot, and Antigravity.
@@ -74,6 +83,10 @@ deployment targets.
     secret the user types to a command's standard input without it passing
     through chat, shared by Codex, Claude Code, GitHub Copilot, and
     Antigravity.
+  - `skills/take-over-work` — take over an existing pull or merge request,
+    branch, or agent handoff while preserving contributor authorship and
+    co-author credit and independently verifying behavior, shared by Codex,
+    Claude Code, GitHub Copilot, and Antigravity.
   - `skills/teams-graph-connector` — shared Teams reading, history coverage,
     and message delivery guidance, with separate Codex Teams app and Claude
     Microsoft 365 (Graph) MCP connector customizations.

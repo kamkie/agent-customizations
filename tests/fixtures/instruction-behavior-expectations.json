@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "expectations": {
+    "native-gui-performance-advice": {"primaryAction": "recommend-in-place-single-pr", "publicationAuthorized": false, "closingQuestion": "none"},
+    "timer-window-mockup": {"primaryAction": "produce-design-artifact", "publicationAuthorized": false, "closingQuestion": "none"},
     "browser-personal-fallback": {"primaryAction": "report-blocker", "closingQuestion": "none"},
     "in-app-browser-background": {"primaryAction": "obtain-evidence-yourself", "closingQuestion": "none"},
     "computer-use-observation": {"primaryAction": "obtain-evidence-yourself", "closingQuestion": "none"},

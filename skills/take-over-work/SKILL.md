@@ -22,7 +22,7 @@ Take full responsibility for finishing the original goal while preserving the or
    - Credit the original human contributors in the replacement PR/MR description and link the original PR/MR when one exists.
    - If the change will be squashed, preserve verified human author/co-author identities in the squash commit message as well (never guess email addresses). Model or agent attribution does not substitute for human contributor credit.
 3. **Update against the current base and simplify.**
-   - Use `modernize-pr` when the inherited branch has drifted behind its target base or may have conceptual conflicts with recent architecture changes.
+   - When the inherited branch has drifted behind its target base or may have conceptual conflicts with recent architecture changes, apply `modernize-pr`'s base-branch drift audit, disposition check (`MODERNIZE` / `REWORK` / `CLOSE`), and `git range-diff` verification to the **new replacement task branch** only—never push to the original PR/MR's head branch unless an in-place continuation was explicitly authorized.
    - Rework what is necessary to achieve the original goal, not unrelated features. Simplify the implementation without dropping intended behavior or public surfaces.
    - Recheck the source PR/MR before finalizing: it may have received new commits or review feedback while you were working.
 4. **Verify independently.** Independently reproduce the original failure and validate realistic end-to-end workflows under repository rules. Passing mocked tests alone does not prove the real behavior works. Explicitly state anything that remains unverified.

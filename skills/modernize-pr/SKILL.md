@@ -10,7 +10,7 @@ Modernize the idea, not just the branch. A clean mechanical rebase does not prov
 ## Authority and guardrails
 
 - Read the active repository's instructions and discover its branch, rebase/merge, validation, and hosting conventions at runtime. Higher-precedence user and repository rules override this workflow (for example, if a repository forbids force-pushing or requires merging the base branch instead of rebasing).
-- A request to modernize or rebase an owned PR/MR authorizes updating its branch against the verified pre-rebase head SHA (`--force-with-lease=refs/heads/<branch>:<pre-rebase-sha>` when rebasing is permitted, or merging the base branch when repository policy forbids history rewrites).
+- A request to modernize or rebase an owned PR/MR authorizes updating its branch against the verified pre-rebase head SHA (`--force-with-lease=refs/heads/<branch>:<pre-rebase-sha>` when rebasing is permitted, or merging the base branch when repository policy forbids history rewrites). When invoked from `take-over-work` for a replacement PR/MR, apply the drift audit, rebase, and `git range-diff` to the new replacement task branch only; never push to the original PR/MR's branch without explicit authorization.
 - Never merge, close, retarget, or post unasked PR/MR comments without authorization.
 - Use a disposable Git worktree whenever the active checkout is dirty, in use, or on another task. Never reset, stash, overwrite, or absorb unrelated local work.
 

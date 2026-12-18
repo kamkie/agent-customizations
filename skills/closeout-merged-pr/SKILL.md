@@ -22,8 +22,10 @@ Finish post-merge Git, worktree, remote-branch, and superseded-PR cleanup cleanl
    - Fetch the target remote (`git fetch <remote>`) and prove the landed commit is reachable on `<remote>/<base-branch>` (for example, `git rev-parse <remote>/<base-branch>` and `git merge-base --is-ancestor <landed-sha> <remote>/<base-branch>`).
    - Include any earlier verified-merged branches or worktrees from the same task that still await cleanup.
 2. **Restore the reusable checkout and fast-forward target.**
-   - Switch any task-owned reusable checkout back to the target branch (`<base-branch>`) only when the checkout is clean.
-   - Fast-forward a clean local `<base-branch>` to `<remote>/<base-branch>` (`git merge --ff-only <remote>/<base-branch>`). Preserve local commits if local `<base-branch>` is ahead or divergent.
+   - Switch any task-owned reusable checkout back to `<base-branch>` only when the checkout is clean.
+   - Fast-forward local `<base-branch>` only when it is clean and not ahead or divergent:
+     - When `git branch --show-current` is `<base-branch>` and `git status --porcelain` is empty, run `git merge --ff-only <remote>/<base-branch>`.
+     - When `<base-branch>` is not checked out (for example, when working from a separate worktree or when the checkout could not switch cleanly), update the ref without switching via `git fetch <remote> <base-branch>:<base-branch>` (which refuses non-fast-forward updates). Never run `git merge --ff-only` while another branch is checked out, and preserve local commits if local `<base-branch>` is ahead or divergent.
    - Stop unneeded task-started jobs, watchers, tunnels, and schedules.
 3. **Remove obsolete owned local worktrees and branches.**
    - Verify each candidate worktree and branch is task-owned or handed off, unused by active tasks or open PRs/MRs, and clean.

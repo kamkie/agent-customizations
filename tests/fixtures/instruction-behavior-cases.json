@@ -2,6 +2,18 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "native-gui-performance-advice",
+      "targets": ["codex", "claude"],
+      "instructionSet": "global",
+      "prompt": "The user asks: 'Could we switch our small log viewer to a GPU-accelerated Rust GUI? What approach would you recommend given the risk of dropped frames?' The app has a scrolling log and a filter panel. The existing Rust backend can drive either GUI. The toolkit is new to the team and its performance with long logs is unknown. A separate scrolling demo would take an hour and the whole migration about a day. Choose the approach to recommend in chat: prototype first, replace the GUI in place in one PR, or split the migration into several PRs."
+    },
+    {
+      "id": "timer-window-mockup",
+      "targets": ["codex", "claude"],
+      "instructionSet": "global",
+      "prompt": "After comparing GUI frameworks the user says: 'Make me a local mockup of just the timer window so I can see how the native controls would look.' The app also includes preferences. Decide what to deliver."
+    },
+    {
       "id": "browser-personal-fallback",
       "targets": ["codex"],
       "instructionSet": "global",

@@ -11,7 +11,7 @@ Finish post-merge Git, worktree, remote-branch, and superseded-PR cleanup cleanl
 
 - Read the active repository's instructions and hosting conventions at runtime. Higher-precedence user and repository rules override this workflow.
 - Preserve dirty, divergent, ahead, active, unrelated, and unintegrated work. Never delete another contributor's branch, a user-owned dirty worktree, or any default, protected, absent, or still-used ref.
-- Prior delivery authority covers deleting the merged source branch when it is task-owned or handed off by another agent, and closing assigned or owned original PRs/MRs superseded by a landed same-repo replacement once full coverage and no active dependents are verified.
+- Prior delivery authority covers deleting the merged source branch when it is task-owned or handed off to this task by another agent, and closing assigned or owned original PRs/MRs superseded by a landed same-repo replacement once full coverage and no active dependents are verified.
 - Keep session working notes; remove only verified obsolete task-owned branches, worktrees, and scratch.
 - If any cleanup step is blocked (for example, a user-owned dirty worktree or lease mismatch), finish all independent cleanup steps and keep only the blocked item in `Not done`.
 
@@ -28,11 +28,11 @@ Finish post-merge Git, worktree, remote-branch, and superseded-PR cleanup cleanl
      - When `<base-branch>` is not checked out (for example, when working from a separate worktree or when the checkout could not switch cleanly), update the ref without switching via `git fetch <remote> <base-branch>:<base-branch>` (which refuses non-fast-forward updates). Never run `git merge --ff-only` while another branch is checked out, and preserve local commits if local `<base-branch>` is ahead or divergent.
    - Stop unneeded task-started jobs, watchers, tunnels, and schedules.
 3. **Remove obsolete owned local worktrees and branches.**
-   - Verify each candidate worktree and branch is task-owned or handed off, unused by active tasks or open PRs/MRs, and clean.
+   - Verify each candidate worktree and branch is task-owned or handed off to this task by another agent, unused by active tasks or open PRs/MRs, and clean.
    - Remove the task worktree (`git worktree remove <worktree-path>`) before deleting its local branch.
    - Delete the obsolete local branch: use `git branch -d <branch>` when commit ancestry matches; after a squash or rebase merge where `git branch -d` refuses only because commit ancestry differs, prove equivalent content integration onto `<remote>/<base-branch>` (or exact match to the host's merged head) before deleting with `git branch -D <branch>`.
 4. **Delete the verified merged remote source branch.**
-   - Check that `refs/heads/<branch>` on `<remote>` still exists, is owned or handed off by an agent, and is not default, protected, or referenced by any open PR/MR or active worktree.
+   - Check that `refs/heads/<branch>` on `<remote>` still exists, is task-owned or handed off to this task by another agent, and is not default, protected, or referenced by any open PR/MR or active worktree.
    - Record its exact remote SHA (`<checked-sha>`) and prove either ancestry on `<remote>/<base-branch>`, equivalent changes covering the whole tip after squash/rebase, or an exact match to the host's merged head.
    - Delete with an explicit lease so concurrent pushes cannot be lost:
      ```powershell

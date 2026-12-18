@@ -1,6 +1,6 @@
 ---
 name: take-over-work
-description: Take over an existing pull or merge request, branch, or agent handoff to finish its goal while preserving contributor authorship and co-author credit, re-evaluating the design, and independently verifying behavior. Use when asked to take over, rescue, or replace someone else's or another agent's PR, MR, branch, or stalled thread. Do not use for refreshing your own stale PR without a takeover (use modernize-pr), post-merge branch cleanup (use closeout-merged-pr), resuming a single interrupted Claude CLI session (use claude-runner), or running a multi-unit campaign (use orchestrate-work-campaigns).
+description: Take over an existing pull or merge request, branch, or agent handoff to finish its goal while preserving contributor authorship and co-author credit, re-evaluating the design, and independently verifying behavior. Use when asked to take over, rescue, or replace someone else's or another agent's PR, MR, branch, or stalled thread. Do not use for refreshing your own stale PR without a takeover (use modernize-pr), post-merge branch cleanup (use closeout-merged-pr), resuming a single interrupted headless CLI session, or running a multi-unit campaign (use orchestrate-work-campaigns).
 ---
 
 # Take Over Work

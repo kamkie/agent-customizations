@@ -78,6 +78,11 @@ class Explanation(unittest.TestCase):
         path = self.base/"story.json"
         path.write_text(json.dumps(self.story), encoding="utf-8")
         output = self.base/"out"
+        broken = self.base/"broken.json"
+        broken.write_text(json.dumps(self.story).replace("Title is empty", "X" * 1000))
+        with self.assertRaisesRegex(ValueError, "Shorten scene 2"):
+            explain.render(broken, output)
+        self.assertFalse(output.exists())
         explain.render(path, output)
         self.assertIn(b"ftyp", (output/"test.mp4").read_bytes()[:32])
         self.assertIn("00:00:06,000", (output/"captions.srt").read_text(encoding="utf-8"))

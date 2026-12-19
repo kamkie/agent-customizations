@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -181,6 +182,16 @@ def scene(story, index, base):
 def render(path, output):
     story = json.loads(path.read_text(encoding="utf-8-sig"))
     validate(story)
+    if output.exists():
+        raise FileExistsError(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        staged = Path(temp)/"movie"
+        encode(story, path.parent, staged)
+        staged.rename(output)
+
+
+def encode(story, base, output):
     executable = shutil.which("ffmpeg")
     if not executable:
         from imageio_ffmpeg import get_ffmpeg_exe
@@ -194,7 +205,7 @@ def render(path, output):
     frame = 0
     with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
         for i, step in enumerate(story["steps"]):
-            canvas = scene(story, i, path.parent)
+            canvas = scene(story, i, base)
             for _ in range(step.get("seconds", 5) * 6):
                 frame += 1
                 canvas.paste("#65e4c4", (0, 713, round(1280*frame/total), 720))

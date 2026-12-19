@@ -11,6 +11,8 @@ Python 3.10+ on Windows, Linux or macOS with a TrueType font. For rendering
 use Pillow 10+ and FFmpeg with libx264. In a scratch virtual environment
 `python -m pip install "Pillow>=10" imageio-ffmpeg` supplies both. The
 script also finds a system ffmpeg on PATH. Indexing uses Python alone.
+For other writing systems set `EXPLAIN_TEST_FONT` to a local font file
+covering the captions and check the rendered glyphs and reading order.
 
 ## Collect → narrate → render → verify
 

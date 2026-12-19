@@ -2,6 +2,7 @@
 import argparse
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -115,14 +116,25 @@ def capture(base, step):
         raise ValueError(f"Missing trace frame {step['frame']}")
 
 
-def font(size, bold):
+def font(size, bold, text):
     from PIL import ImageFont
-    for family, weight in [("segoeui", "b"), ("DejaVuSans", "-Bold"), ("Arial", " Bold")]:
+    candidates = [family + (weight if bold else "") + ".ttf" for family, weight in
+                  [("segoeui", "b"), ("DejaVuSans", "-Bold"), ("Arial", " Bold")]]
+    candidates += ["msyh.ttc", "YuGothM.ttc", "NotoSansCJK-Regular.ttc"]
+    if os.getenv("EXPLAIN_TEST_FONT"):
+        candidates.insert(0, os.environ["EXPLAIN_TEST_FONT"])
+    non_ascii = {c for c in text if not c.isascii() and not c.isspace()}
+    for name in candidates:
         try:
-            return ImageFont.truetype(family + (weight if bold else "") + ".ttf", size)
+            face = ImageFont.truetype(name, size)
         except OSError:
-            pass
-    raise ValueError("Install Segoe UI, DejaVu Sans or Arial")
+            continue
+        if non_ascii:
+            missing = bytes(face.getmask("\U0010ffff"))
+            if any(bytes(face.getmask(c)) == missing for c in non_ascii):
+                continue
+        return face
+    raise ValueError(f"Set EXPLAIN_TEST_FONT to a font covering {text[:40]!r}")
 
 
 def scene(story, index, base):
@@ -136,7 +148,7 @@ def scene(story, index, base):
     def label(box, text, size, color="white", bold=False):
         x, y, w, h = box
         for points in range(size, 16, -2):
-            face = font(points, bold)
+            face = font(points, bold, text)
             lines = [""]
             for word in text.split():
                 candidate = (lines[-1] + " " + word).strip()

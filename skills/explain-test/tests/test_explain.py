@@ -40,6 +40,10 @@ class Explanation(unittest.TestCase):
         explain.validate(self.story)
 
     def test_incomplete_evidence(self):
+        with self.assertRaisesRegex(ValueError, "at least one step"):
+            explain.validate(dict(mode="demo", title="Save", run="run"))
+        with self.assertRaisesRegex(ValueError, "JSON objects"):
+            explain.validate(dict(self.story, steps=[None]))
         for change in [dict(expected=""), dict(seconds=-2), dict(image="bad.png"),
                        dict(confidence="confirmed"), dict(frame=0), dict(source="")]:
             story = example("SKILL.md")

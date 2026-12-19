@@ -33,6 +33,8 @@ def events(path):
 
 
 def required(obj, *fields):
+    if not isinstance(obj, dict):
+        raise ValueError("Use JSON objects for the story and each step")
     for key in fields:
         if not isinstance(obj.get(key), str) or not obj[key].strip():
             raise ValueError(f"Provide text for {key}")
@@ -43,7 +45,7 @@ def validate(story):
     mode = story["mode"]
     if mode not in ("demo", "failure", "diagnosis"):
         raise ValueError("Choose demo, failure or diagnosis")
-    steps = story["steps"]
+    steps = story.get("steps")
     if not isinstance(steps, list) or not steps:
         raise ValueError("Provide at least one step")
     mismatch = {"demo": -1, "failure": len(steps)-1, "diagnosis": len(steps)-2}[mode]

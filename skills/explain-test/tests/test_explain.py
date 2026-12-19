@@ -1,0 +1,98 @@
+import importlib.util
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root/"scripts"))
+import explain
+
+sandbox = Path(sys.argv.pop(1)) if len(sys.argv) > 1 and Path(sys.argv[1]).is_dir() else None
+
+
+def example(path):
+    return json.loads((root/path).read_text(encoding="utf-8").split("```json")[1].split("```")[0])
+
+
+class Explanation(unittest.TestCase):
+    def setUp(self):
+        self.story = example("SKILL.md")
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+
+    def test_modes(self):
+        explain.validate(self.story)
+        notes, cues = explain.timeline(self.story)
+        self.assertIn("editor.test:16", notes)
+        self.assertIn("00:00:05,000 --> 00:00:10,000", cues)
+        self.assertIn("Actual: Title is empty", cues)
+        self.story["mode"] = "diagnosis"
+        self.story["steps"].append(example("references/evidence.md"))
+        explain.validate(self.story)
+        self.assertIn("Confidence: unknown", explain.timeline(self.story)[0])
+        self.story["steps"] = self.story["steps"][:1]
+        self.story["mode"] = "demo"
+        explain.validate(self.story)
+
+    def test_incomplete_evidence(self):
+        for change in [dict(expected=""), dict(seconds=-2), dict(image="bad.png"),
+                       dict(confidence="confirmed"), dict(frame=0), dict(source="")]:
+            story = example("SKILL.md")
+            story["steps"][-1].update(change)
+            with self.assertRaises(ValueError):
+                explain.validate(story)
+        self.story["mode"] = "diagnosis"
+        self.story["steps"].append(dict(caption="Cause", detail="Maybe", source="logs"))
+        with self.assertRaises(ValueError):
+            explain.validate(self.story)
+
+    def trace(self, data):
+        path = self.base/"trace.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            for i in [1, 2]:
+                archive.writestr(f"{i}.trace", json.dumps({
+                    "type": "screencast-frame", "timestamp": 10, "sha1": str(i), "pageId": str(i)
+                }))
+            archive.writestr("resources/2", data)
+        return path
+
+    def test_frame_identity(self):
+        items = list(explain.events(self.trace(b"")))
+        self.assertEqual([(i["frame"], i["page"]) for i in items], [(1, "1"), (2, "2")])
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL") and
+                         (shutil.which("ffmpeg") or importlib.util.find_spec("imageio_ffmpeg")),
+                         "Media dependencies unavailable")
+    def test_movie(self):
+        from PIL import Image
+        image = self.base/"sample.png"
+        Image.new("RGB", (200, 200), "blue").save(image)
+        self.trace(image.read_bytes())
+        self.story["steps"][0] = dict(caption="Save", source="test", trace="trace.zip",
+                                      frame=2, focus=[1, 2, 60, 50], seconds=1)
+        path = self.base/"story.json"
+        path.write_text(json.dumps(self.story), encoding="utf-8")
+        output = self.base/"out"
+        explain.render(path, output)
+        self.assertIn(b"ftyp", (output/"test.mp4").read_bytes()[:32])
+        self.assertIn("00:00:06,000", (output/"captions.srt").read_text(encoding="utf-8"))
+        self.assertIn("Actual:", (output/"timeline.md").read_text(encoding="utf-8"))
+        with self.assertRaises(FileExistsError):
+            explain.render(path, output)
+
+    @unittest.skipUnless(sandbox, "Run through scripts/test.ps1 for installation")
+    def test_installations(self):
+        for home in ("codex", "claude", "copilot", "antigravity/plugins/agent-customizations"):
+            installed = sandbox/home/"skills/explain-test"
+            for name in ("SKILL.md", "scripts/explain.py", "references/evidence.md"):
+                self.assertEqual((installed/name).read_bytes(), (root/name).read_bytes())
+            self.assertFalse((installed/"tests").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

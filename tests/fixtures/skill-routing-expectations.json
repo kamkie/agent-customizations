@@ -1,6 +1,9 @@
 {
   "schemaVersion": 1,
   "expectations": {
+    "test-demo": { "skill": "explain-test" },
+    "test-failure": { "skill": "explain-test" },
+    "test-diagnosis": { "skill": "explain-test" },
     "evidence-report": { "skill": "publish-pr-evidence" },
     "evidence-refresh": { "skill": "publish-pr-evidence" },
     "evidence-fallback": { "skill": "publish-pr-evidence" },

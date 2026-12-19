@@ -1,5 +1,6 @@
 """Local test evidence to captioned MP4. Only rendering needs Pillow and FFmpeg."""
 import argparse
+import errno
 import io
 import json
 import os
@@ -238,12 +239,16 @@ def encode(story, base, output):
                 canvas.paste("#65e4c4", (0, 713, round(1280*frame/total), 720))
                 try:
                     encoder.stdin.write(canvas.tobytes())
-                except BrokenPipeError:
+                except OSError as error:
+                    if error.errno not in (errno.EPIPE, errno.EINVAL):
+                        raise
                     raise ValueError(f"FFmpeg stopped with exit code {encoder.wait()}") from None
         try:
             encoder.stdin.close()
-        except BrokenPipeError:
-            pass
+        except OSError as error:
+            if error.errno not in (errno.EPIPE, errno.EINVAL):
+                raise
+            raise ValueError(f"FFmpeg stopped with exit code {encoder.wait()}") from None
         if encoder.wait():
             raise ValueError(f"FFmpeg stopped with exit code {encoder.returncode}")
     (output/"timeline.md").write_text(notes, encoding="utf-8")

@@ -1,11 +1,13 @@
 import importlib.util
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root/"scripts"))
@@ -87,6 +89,12 @@ class Explanation(unittest.TestCase):
         broken.write_text(json.dumps(self.story).replace("Title is empty", "X" * 1000))
         with self.assertRaisesRegex(ValueError, "Shorten scene 2"):
             explain.render(broken, output)
+        with patch.object(explain, "subprocess", wraps=subprocess) as proc:
+            proc.PIPE = subprocess.PIPE
+            proc.Popen.side_effect = lambda cmd, **kw: subprocess.Popen(
+                [sys.executable, "-c", "import sys; sys.exit(3)"], **kw)
+            with self.assertRaisesRegex(ValueError, "FFmpeg stopped with exit code 3"):
+                explain.render(path, output)
         self.assertFalse(output.exists())
         explain.render(path, output)
         self.assertIn(b"ftyp", (output/"test.mp4").read_bytes()[:32])

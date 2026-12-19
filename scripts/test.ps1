@@ -231,6 +231,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Installed PR evidence tests failed.' }
     & python -B -X utf8 (Join-Path $PSScriptRoot '../skills/review-by-change/tests/test_review.py') $resolvedSandbox
     if ($LASTEXITCODE -ne 0) { throw 'Review by change tests failed.' }
+    & python -B -X utf8 (Join-Path $PSScriptRoot '../skills/explain-test/tests/test_explain.py') $resolvedSandbox
+    if ($LASTEXITCODE -ne 0) { throw 'Test explanation checks failed.' }
 
     $panelTests = Join-Path $PSScriptRoot '../skills/cross-agent-review/tests'
     & node --test (Join-Path $panelTests 'panel.test.mjs')

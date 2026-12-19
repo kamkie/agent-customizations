@@ -52,6 +52,9 @@ deployment targets.
   - `skills/execute-campaign-work-item` — scoped execution and evidence-backed
     handoff for one controller-assigned campaign work item, shared by Codex,
     Claude Code, GitHub Copilot, and Antigravity.
+  - [explain-test](skills/explain-test/SKILL.md) — turn a passing journey,
+    failing assertion or diagnosis into a captioned MP4 and evidence timeline
+    on all four agents. Uses Python 3.10+, Pillow and FFmpeg locally.
   - `skills/issue-triage` — audit open issues against live evidence, close
     resolved/obsolete/duplicate items, fix stale facts, remove overlap, and
     rank remaining work, shared by Codex, Claude Code, GitHub Copilot, and

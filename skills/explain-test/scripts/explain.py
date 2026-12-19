@@ -214,10 +214,13 @@ def render(path, output):
 
 
 def encode(story, base, output):
-    executable = shutil.which("ffmpeg")
-    if not executable:
+    try:
         from imageio_ffmpeg import get_ffmpeg_exe
         executable = get_ffmpeg_exe()
+    except (ImportError, RuntimeError):
+        executable = shutil.which("ffmpeg")
+        if not executable:
+            raise ValueError("Install imageio-ffmpeg or FFmpeg with libx264") from None
     output.mkdir(parents=True)
     notes, cues = timeline(story)
     command = [executable, "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
@@ -231,10 +234,16 @@ def encode(story, base, output):
             for _ in range(step.get("seconds", 5) * 6):
                 frame += 1
                 canvas.paste("#65e4c4", (0, 713, round(1280*frame/total), 720))
-                encoder.stdin.write(canvas.tobytes())
-        encoder.stdin.close()
+                try:
+                    encoder.stdin.write(canvas.tobytes())
+                except BrokenPipeError:
+                    raise ValueError(f"FFmpeg stopped with exit code {encoder.wait()}") from None
+        try:
+            encoder.stdin.close()
+        except BrokenPipeError:
+            pass
         if encoder.wait():
-            raise ValueError("FFmpeg failed to encode the movie")
+            raise ValueError(f"FFmpeg stopped with exit code {encoder.returncode}")
     (output/"timeline.md").write_text(notes, encoding="utf-8")
     (output/"captions.srt").write_text(cues, encoding="utf-8")
 

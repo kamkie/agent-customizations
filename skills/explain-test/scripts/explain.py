@@ -144,6 +144,16 @@ def scene(story, index, base):
                     lines.append(word)
                 else:
                     lines[-1] = candidate
+                while len(lines[-1]) > 1 and face.getlength(lines[-1]) > w:
+                    token = lines.pop()
+                    low, high = 1, len(token)
+                    while high - low > 1:
+                        mid = (low + high) // 2
+                        if face.getlength(token[:mid]) <= w:
+                            low = mid
+                        else:
+                            high = mid
+                    lines.extend([token[:low], token[low:]])
             block = "\n".join(lines)
             left, top, right, bottom = draw.multiline_textbbox((0, 0), block, font=face)
             if right-left <= w and bottom-top <= h:

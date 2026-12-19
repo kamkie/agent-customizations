@@ -73,7 +73,8 @@ class Explanation(unittest.TestCase):
         image = self.base/"sample.png"
         Image.new("RGB", (200, 200), "blue").save(image)
         self.trace(image.read_bytes())
-        self.story["steps"][0] = dict(caption="Save", source="test", trace="trace.zip",
+        source = "tests/e2e/checkout/CheckoutPersistence.integration.spec.ts:123"
+        self.story["steps"][0] = dict(caption="Save", source=source, trace="trace.zip",
                                       frame=2, focus=[1, 2, 60, 50], seconds=1)
         path = self.base/"story.json"
         path.write_text(json.dumps(self.story), encoding="utf-8")
@@ -87,6 +88,7 @@ class Explanation(unittest.TestCase):
         self.assertIn(b"ftyp", (output/"test.mp4").read_bytes()[:32])
         self.assertIn("00:00:06,000", (output/"captions.srt").read_text(encoding="utf-8"))
         self.assertIn("Actual:", (output/"timeline.md").read_text(encoding="utf-8"))
+        self.assertIn(source, (output/"timeline.md").read_text(encoding="utf-8"))
         with self.assertRaises(FileExistsError):
             explain.render(path, output)
 

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import {configuredFor, publishReview, readAppConfig} from '../scripts/github-review.mjs'
-import {authorPull} from '../scripts/github-pr.mjs'
+import {authorPull,validateArgs} from '../scripts/github-pr.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -10,6 +10,9 @@ import {checked, claudeDiagnostic, decode, diagnostic, execute, hasClaudeRunner,
 
 test('App creates a draft on the base repository, reuses it and marks its verified head Ready', async () => {
   const repo = 'example/project'
+  assert.throws(()=>validateArgs({ready:'42'}),/--repo/)
+  assert.throws(()=>validateArgs({repo,ready:'42',file:'body.md'}),/--ready/)
+  assert.throws(()=>validateArgs({repo,base:'main'}),/--head/)
   const input = {base:'main',head:'fork:topic',title:'Title',body:'Body',sha:'abc'}
   const bot = 'builder[bot]'
   const pull = {user:{login:bot},draft:true,state:'open',node_id:'ID',html_url:'url',

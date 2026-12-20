@@ -9,11 +9,17 @@ function lookup(path) {
   return JSON.parse(execFileSync('gh',['api','--hostname','github.com','repos/' + path]))
 }
 
+export function validateArgs({repo,base,head,title,file,ready,'head-repo':source}) {
+  const invalid = ready !== undefined
+    ? !/^[1-9]\d*$/.test(ready) || [base,head,title,file,source].some(v=>v !== undefined)
+    : !base || !head || !title?.trim() || !file?.trim()
+  if (!repo?.trim() || invalid)
+    throw Error('Supply --repo OWNER/PROJECT with either --ready NUMBER or --base BRANCH --head BRANCH --title TITLE --file BODY')
+}
+
 export async function authorPull(target, {base,head,title,body,sha,ready,'head-repo':source}, client = appClient, read = lookup) {
   const {repo} = target
-  if (ready !== undefined ? !/^[1-9]\d*$/.test(ready) || base || head || title || body
-    : !base || !head || !title?.trim() || !body?.trim())
-    throw Error('Supply --ready NUMBER or --base BRANCH --head BRANCH --title TITLE --file BODY')
+  validateArgs({repo,base,head,title,file:body,ready,'head-repo':source})
   const {bot,call} = await client(target)
   const path = '/repos/' + repo + '/pulls'
   function verify(pull) {
@@ -68,6 +74,7 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const options = Object.fromEntries(['repo','base','head','head-repo','title','file','ready'].map(k=>[k,{type:'string'}]))
     const {values:v} = parseArgs({options})
+    validateArgs(v)
     const target = configuredRepository(v.repo)
     const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
     const body = v.file && readFileSync(v.file,'utf8').replace(/^\uFEFF/,'')

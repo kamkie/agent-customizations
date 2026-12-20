@@ -9,7 +9,7 @@ The coordinator runs the panel. The user steers proposal rounds. In draft review
 
 Every round starts one paid model run per member, so convene a panel only when the user asks for one.
 
-Progress line to reuse in updates: `Panel: <members> | part <name> v<version> | round <round> | replies <received>/<members> | <member>=<status or verdict>, ...`.
+For proposals, replace the part and version with `proposals` in the progress line: `Panel: <members> | part <name> v<version> | round <round> | replies <received>/<members> | <member>=<status or verdict>, ...`.
 
 ## Set up the panel
 

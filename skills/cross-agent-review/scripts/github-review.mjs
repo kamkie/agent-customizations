@@ -5,6 +5,7 @@ import {homedir} from 'node:os'
 import {join, isAbsolute} from 'node:path'
 
 const configFile = join(homedir(), '.cross-agent-review', 'github.json')
+const normalized = text => text.replace(/\r\n/g, '\n').trim()
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 
 export function configuredFor(url, pr, config = JSON.parse(readFileSync(configFile, 'utf8'))) {
@@ -53,7 +54,7 @@ export async function publishReview(state, {repo,config}, event, summary, reques
     {repositories:[repo.split('/')[1]], permissions:{pull_requests:'write'}})
   const path = '/repos/' + repo + '/pulls/' + pr
   const bot = config.slug + '[bot]'
-  const body = 'Cross-agent review · round ' + round.round + ' · ' + round.base + '..' + head + '\n\n' + summary.trim()
+  const body = 'Cross-agent review · round ' + round.round + ' · ' + round.base + '..' + head + '\n\n' + normalized(summary)
   let previous
   for (let page = 1; ; page++) {
     const reviews = await request(token, path + '/reviews?per_page=100&page=' + page)
@@ -68,7 +69,7 @@ export async function publishReview(state, {repo,config}, event, summary, reques
     if (pull.state !== 'open' || pull.head.sha !== head) throw Error('PR closed or moved. Inspect live reviews')
   }
   await checkHead()
-  if (previous?.commit_id === head && previous.state === expected && previous.body === body)
+  if (previous?.commit_id === head && previous.state === expected && normalized(previous.body ?? '') === body)
     return {url:previous.html_url, state:expected, reused:true}
   const review = await request(token, path + '/reviews', {commit_id:head, event, body})
   if (review.user.login !== bot || review.commit_id !== head || review.state !== expected)

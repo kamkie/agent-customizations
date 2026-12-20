@@ -38,7 +38,7 @@ test('App publication binds the installation, token, reviewed head, event and re
     reviews.push(result)
     return result
   }
-  const send = event => publishReview(state,target,event,'summary',request,()=> 'jwt')
+  const send = event => publishReview(state,target,event,'summary\r\nline two',request,()=> 'jwt')
   await assert.rejects(send('APPROVE'),/closed triage/)
   await assert.rejects(send('UNKNOWN'),/valid --event/)
   state.pending = {}
@@ -51,6 +51,8 @@ test('App publication binds the installation, token, reviewed head, event and re
   await assert.rejects(send('APPROVE'),/moved/)
   sha = 'abc'
   assert.equal((await send('APPROVE')).state,'APPROVED')
+  assert.ok(!reviews[2].body.includes('\r'))
+  reviews[2].body = reviews[2].body.replaceAll('\n','\r\n')
   assert.equal((await send('APPROVE')).reused,true)
   assert.equal(reviews.length,3)
 })

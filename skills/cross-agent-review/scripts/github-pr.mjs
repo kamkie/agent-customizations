@@ -20,7 +20,7 @@ export function validateArgs({repo,base,head,title,file,ready,'head-repo':source
 export async function authorPull(target, {base,head,title,body,sha,ready,'head-repo':source}, client = appClient, read = lookup) {
   const {repo} = target
   validateArgs({repo,base,head,title,file:body,ready,'head-repo':source})
-  const {bot,call} = await client(target)
+  const {bot,call} = await client({...target,operation:ready ? 'ready' : 'draft'})
   const path = '/repos/' + repo + '/pulls'
   function verify(pull) {
     if (pull.user.login !== bot || pull.state !== 'open' || pull.head.sha !== sha ||

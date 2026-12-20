@@ -1,5 +1,5 @@
 import {test} from 'node:test'
-import {configuredFor, publishReview, readAppConfig} from '../scripts/github-review.mjs'
+import {appClient, configuredFor, publishReview, readAppConfig} from '../scripts/github-review.mjs'
 import {authorPull,validateArgs} from '../scripts/github-pr.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
@@ -7,6 +7,24 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
 import {checked, claudeDiagnostic, decode, diagnostic, execute, hasClaudeRunner, isolatedReview} from '../scripts/panel-clients.mjs'
+
+test('App tokens carry the installation permissions needed for each PR operation', async () => {
+  for (const [operation,grant,expected] of [
+    ['draft','write','read'],['draft','read','read'],['draft',undefined,undefined],
+    ['ready','write','write'],['ready','read',undefined],[undefined,'write',undefined]
+  ]) {
+    const request = async (token,path,data) => {
+      if (path === '/repos/example/project/installation')
+        return {id:9,app_slug:'builder',permissions:{contents:grant}}
+      assert.equal(path,'/app/installations/9/access_tokens')
+      const permissions = {pull_requests:'write'}
+      if (expected) permissions.contents = expected
+      assert.deepEqual(data,{repositories:['project'],permissions})
+      return {token:'installation'}
+    }
+    await appClient({repo:'example/project',config:{slug:'builder'},operation},request,()=> 'jwt')
+  }
+})
 
 test('App creates a draft on the base repository, reuses it and marks its verified head Ready', async () => {
   const repo = 'example/project'

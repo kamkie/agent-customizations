@@ -110,7 +110,7 @@ Choosing a design is part of the panel discussion. Follow any next step the user
 
 ## Report and close
 
-Send the progress line after each round. For draft reviews, report:
+Send the progress line after each round. For draft reviews, summarize what changed each round and close with:
 
 - each member's final verdict per part and the version it applies to;
 - the changes made on the panel's advice, the changes rejected and why, the rulings kept against it, and the parked suggestions;

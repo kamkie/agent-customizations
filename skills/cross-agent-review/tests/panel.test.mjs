@@ -1,5 +1,5 @@
 import {test} from 'node:test'
-import {configuredFor, publishReview, readAppConfig} from '../scripts/github-review.mjs'
+import {appClient, configuredFor, publishReview, readAppConfig} from '../scripts/github-review.mjs'
 import {authorPull,validateArgs} from '../scripts/github-pr.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
@@ -7,6 +7,24 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
 import {checked, claudeDiagnostic, decode, diagnostic, execute, hasClaudeRunner, isolatedReview} from '../scripts/panel-clients.mjs'
+
+test('App tokens carry the installation permissions needed for each PR operation', async () => {
+  for (const [operation,grant,expected] of [
+    ['draft','write','read'],['draft','read','read'],['draft',undefined,undefined],
+    ['ready','write','write'],['ready','read',undefined],[undefined,'write',undefined]
+  ]) {
+    const request = async (token,path,data) => {
+      if (path === '/repos/example/project/installation')
+        return {id:9,app_slug:'builder',permissions:{contents:grant}}
+      assert.equal(path,'/app/installations/9/access_tokens')
+      const permissions = {pull_requests:'write'}
+      if (expected) permissions.contents = expected
+      assert.deepEqual(data,{repositories:['project'],permissions})
+      return {token:'installation'}
+    }
+    await appClient({repo:'example/project',config:{slug:'builder'},operation},request,()=> 'jwt')
+  }
+})
 
 test('App creates a draft on the base repository, reuses it and marks its verified head Ready', async () => {
   const repo = 'example/project'
@@ -18,7 +36,9 @@ test('App creates a draft on the base repository, reuses it and marks its verifi
   const pull = {user:{login:bot},draft:true,state:'open',node_id:'ID',html_url:'url',
     base:{ref:'main',repo:{full_name:repo}},head:{ref:'topic',repo:{full_name:'fork/renamed'},sha:'abc'}}
   let created = false
-  const client = async () => ({bot,call:async (path, data) => {
+  let operation = 'draft'
+  const client = async target => ({bot,call:async (path, data) => {
+    assert.equal(target.operation,operation)
     if (path === '/repos/example/project/pulls?state=open&head=fork%3Atopic&base=main')
       return created ? [pull] : []
     if (path === '/repos/example/project/pulls') {
@@ -46,13 +66,27 @@ test('App creates a draft on the base repository, reuses it and marks its verifi
   sha = 'abc'
   assert.equal((await authorPull({repo},input,client,read)).draft,true)
   assert.equal((await authorPull({repo},input,client,read)).reused,true)
+  operation = 'ready'
   const ready = {ready:'42',sha:'abc'}
   await assert.rejects(authorPull({repo},{...ready,sha:'def'},client),/Unexpected author/)
   pull.user.login = 'owner'
   await assert.rejects(authorPull({repo},ready,client),/Unexpected author/)
   assert.equal(pull.draft,true)
   pull.user.login = bot
+  const denied = async () => ({bot,call:async path => path === '/graphql' ? {errors:[{}]} : pull})
+  await assert.rejects(authorPull({repo},ready,denied),/Contents write.*pending installation update/)
   assert.equal((await authorPull({repo},ready,client)).draft,false)
+})
+
+test('a rejected draft surfaces a missing installation permission', async () => {
+  const target = {repo:'example/project'}
+  const input = {base:'main',head:'topic',title:'Title',body:'Body',sha:'abc'}
+  const read = () => ({ref:'refs/heads/topic',object:{sha:'abc'}})
+  const client = async () => ({call:async (path,data) => {
+    if (data) throw Error('GitHub 422 on ' + path)
+    return []
+  }})
+  await assert.rejects(authorPull(target,input,client,read),/GitHub 422.*Contents read.*pending installation update/)
 })
 
 test('same-owner fork selects the right source when both repositories have the branch', async () => {

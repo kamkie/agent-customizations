@@ -34,7 +34,11 @@ Check the returned review link, identity, state and SHA against the live PR. Rep
 
 ## Configure a workstation
 
-Register a private GitHub App with **Pull requests** set to **Read and write** and webhooks disabled. Install it on the intended repositories. Use the App's client ID and slug from GitHub settings. Save the machine configuration at `~/.cross-agent-review/github.json` in the user's private profile.
+Register a private GitHub App with **Pull requests** set to **Read and write** and webhooks disabled. For App-authored pull requests, grant **Contents** read and write as well. The command line client checks the head ref. GitHub needs Contents read on a private base repository to create the draft. A private fork has its own access requirements.
+
+The helper requests a token for the base repository at the start of each operation. Draft creation and reuse request Contents read. The Ready command requests Contents write for GitHub's [Ready mutation](https://github.com/cli/cli/issues/8910), including when it discovers that the PR is already ready. Review publication uses Pull requests write.
+
+Install the App on the intended repositories and accept permission updates on existing installations. Use the App's client ID and slug from GitHub settings. Save the machine configuration at `~/.cross-agent-review/github.json` in the user's private profile.
 
 ```json
 {
@@ -45,7 +49,7 @@ Register a private GitHub App with **Pull requests** set to **Read and write** a
 }
 ```
 
-An entry such as `example/*` selects repositories under that owner where the App is installed. Each token still covers one target repository and pull requests only. The active GitHub CLI account handles lookups.
+An entry such as `example/*` selects repositories under that owner where the App is installed. Each token covers one target repository. The active GitHub CLI account handles lookups.
 
 On Windows with PowerShell 7, replace `keyFile` with `protectedKey` containing the PEM encrypted by `ConvertFrom-SecureString` under the publishing user. This protects the key at rest. Processes running as that user can still use it.
 

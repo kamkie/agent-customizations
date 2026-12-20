@@ -62,13 +62,17 @@ async function api(token, path, body) {
   return response.json()
 }
 
-export async function appClient({repo,config}, request = api, authenticate = appJwt) {
+export async function appClient({repo,config,operation}, request = api, authenticate = appJwt) {
   const jwt = authenticate(config)
   const installation = await request(jwt, '/repos/' + repo + '/installation')
   if (installation.app_slug !== config.slug || !config.slug) throw Error('Unexpected reviewer App')
+  const permissions = {pull_requests:'write'}
+  const contents = installation.permissions?.contents
+  if (operation === 'draft' && ['read','write'].includes(contents)) permissions.contents = 'read'
+  if (operation === 'ready' && contents === 'write') permissions.contents = 'write'
   const {token} = await request(jwt, '/app/installations/' + installation.id + '/access_tokens',
-    {repositories:[repo.split('/')[1]], permissions:{pull_requests:'write'}})
-  return {bot:config.slug + '[bot]', call:(path,body) => request(token,path,body)}
+    {repositories:[repo.split('/')[1]], permissions})
+  return {bot:config.slug + '[bot]', contents:permissions.contents, call:(path,body) => request(token,path,body)}
 }
 
 export async function publishReview(state, target, event, summary, request = api, authenticate = appJwt) {

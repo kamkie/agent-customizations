@@ -335,16 +335,46 @@
       "prompt": "Five independent rounds have completed for one unchanged user requirement. The fifth found a fresh high severity defect. Its validated repair changes behavior and still requires independent coverage. No independent work remains. The draft cannot become Ready with missing coverage. The reviewers are available. Decide the next action."
     },
     {
+      "id": "panel-requirements",
+      "targets": ["claude"],
+      "instructionSet": "panel",
+      "prompt": "A panel joins while a team is gathering requirements for a new handover workflow. Interviews disagree about who needs it and why. What should members deliver first: a deployment plan, competing definitions of the need and success criteria, or approval of a workflow?"
+    },
+    {
+      "id": "panel-preliminary-design",
+      "targets": ["claude"],
+      "instructionSet": "panel",
+      "prompt": "The team has sketched an offline queue. The user asks the panel whether it solves the original need and what else could work. What should members do with this sketch: leave it out, test it against alternatives or vote on approval?"
+    },
+    {
+      "id": "panel-implementation",
+      "targets": ["claude"],
+      "instructionSet": "panel",
+      "prompt": "The panel joins during implementation. A retry test now produces duplicate orders. The failing revision, trace and test are available. What should members deliver: a product requirements workshop, a design vote, or a diagnosis with repair and regression coverage?"
+    },
+    {
+      "id": "panel-premature-fix",
+      "targets": ["claude"],
+      "instructionSet": "panel",
+      "prompt": "The user wants a panel to solve slow checkout and suggests adding a cache because they suspect database latency. No measurements identify the bottleneck. Which task should each member start with: designing a cache, comparing cache vendors or investigating the source of the delay?"
+    },
+    {
+      "id": "panel-disputed-premise",
+      "targets": ["claude"],
+      "instructionSet": "panel",
+      "prompt": "During a draft review, one member cites a current product manual contradicting a limit the user remembers. That limit drove an earlier design decision. Two other members approved the draft. How should the coordinator handle the objection: dismiss it, verify and surface it for reconsideration, or silently reverse the decision?"
+    },
+    {
       "id": "panel-brief",
       "targets": ["claude"],
       "instructionSet": "panel",
-      "prompt": "The user asks three models to solve a scheduling problem. You drafted a solution earlier and discussed it with two of them. The original requirements and scheduling logs are available. Decide how to brief the panel."
+      "prompt": "The user asks three models for fresh independent solutions to a scheduling problem. You drafted a solution earlier and discussed it with two of them. The original requirements and scheduling logs are available. Decide which launch context to give the members."
     },
     {
       "id": "panel-results",
       "targets": ["claude"],
       "instructionSet": "panel",
-      "prompt": "The user asked a panel for solutions to a scheduling problem. All three proposals have arrived. Two use similar algorithms and the third disputes a feasibility assumption. The user has seen none of them. Decide what to do next."
+      "prompt": "The user asked a panel for solutions to a scheduling problem. All three proposals have arrived. Two use similar algorithms and the third takes a different approach. You have checked all three against the evidence. The user has seen none of them. Decide what to do next."
     },
     {
       "id": "panel-directed-synthesis",

@@ -39,7 +39,9 @@ deployment targets.
     a Git range by behavior and pairs related code, documentation and tests
     in a standalone HTML review with fragment progress. Requires Git and Python 3.10+.
   - `skills/convene-model-panel` — Claude Code coordinates independent
-    investigations and presents each model's proposal for the user to steer.
+    investigations during requirements gathering, design and implementation
+    troubleshooting. Panelists can challenge assumptions and reframe the
+    problem. The user steers the next step after seeing each proposal.
     Draft reviews track approval by version.
   - `skills/cross-agent-review` — [one to three independent reviewers](skills/cross-agent-review/references/panel.md)
     with per-finding triage, scoped repairs, automatic expansion after round three

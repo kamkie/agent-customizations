@@ -1,0 +1,4 @@
+interface:
+  display_name: "Convene Model Panel"
+  short_description: "Coordinate independent multi-model proposals or round-based draft reviews"
+  default_prompt: "Use $convene-model-panel to gather independent proposals from named models or review a draft in rounds."

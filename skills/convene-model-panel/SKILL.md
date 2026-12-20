@@ -5,7 +5,7 @@ description: Convene a panel or council of several named AI models as independen
 
 # Convene a model panel
 
-The coordinator runs the panel. The user steers proposal rounds. In draft reviews the coordinator revises the text against the panel's feedback. This skill supports Claude Code as the coordinator.
+The coordinator runs the panel. The user steers proposal rounds. In draft reviews the coordinator revises the text against the panel's feedback.
 
 Every round starts one paid model run per member, so convene a panel only when the user asks for one.
 
@@ -32,7 +32,7 @@ Infer the stage from the conversation, available artifacts and the question the 
 
 - **Gathering requirements.** Share the observed problem, affected people, workflows and known constraints. Ask each member to investigate needs and alternative explanations, propose a problem statement and measurable success criteria, and identify missing evidence. Separate questions they can research from choices only the user can make. Bring the competing interpretations and open requirements to the user before narrowing the design.
 - **Designing from requirements.** When the goal is clear and the user wants fresh solutions, ask each member to develop their own design. Explain how it works, how it meets the requirements, what supports its feasibility and what risks and trade-offs it introduces.
-- **Preliminary solution.** When the user wants to examine an existing idea, include it as a hypothesis with its rationale and original requirements. Ask each member to test the fit and feasibility, find counterexamples and compare their own approach with keeping, changing or replacing the idea. If the underlying need is unclear, surface that gap. Explore a preliminary idea by default.
+- **Preliminary solution.** When the user wants to examine an existing idea, include it as a hypothesis with its rationale and original requirements. Ask each member to test whether it addresses the verified problem, check feasibility and counterexamples, and compare their own approach with keeping, changing or replacing the idea. When the root problem or need is not established yet, step back to diagnose and reframe the underlying problem (or propose how to verify it) before designing around the suggested fix. Use a proposal round rather than a draft-approval review round unless the user asks for approval.
 - **Implementation problem.** Share expected and actual behavior, the relevant code and version, reproduction steps, logs, tests and attempts already made. Ask each member to trace the failure independently, reproduce it where feasible and distinguish a local defect from a design or requirements issue. Request evidence for the cause, a repair and a regression check. If uncertain, propose a diagnostic that distinguishes plausible causes and explain how each result affects the fix.
 
 ### Proposal round
@@ -56,37 +56,25 @@ Give changes, not a rewrite.
 
 ## Launch the members
 
-Start every member of a round in parallel with the same brief. When moving from proposals to draft review, start fresh so each member assesses the shared draft on its merits. No member reads another member's reply. The launch prompt is one plain line: the member's role, the brief path, and how to deliver the reply. Everything else belongs in the brief.
+Start every member of a round in parallel with the same brief. No member reads another member's reply. The launch prompt is one plain line: the member's role, the brief path, and how to deliver the reply. Everything else belongs in the brief.
 
-**A member on a model this harness runs:** start a general-purpose subagent pinned to that model. Its final message is its reply; save it as the member's reply file yourself. For follow-up reviews, message the same subagent, or start a fresh one on the same model when it can no longer be reached. Start a session per member only when the user asks for sessions, and have each session write its own reply file.
+- **Proposal rounds:** Start each independent proposal round in fresh contexts by default. Resume each member's own subagent or CLI session only when the user asks to continue a proposal round with members' prior reasoning, while keeping members isolated from each other's replies.
+- **Proposals to draft review:** Start fresh when moving from proposals to draft review so each member assesses the shared draft on its merits.
+- **Follow-up review rounds:** Resume the same subagent or CLI session on that model, or start a fresh one on the same model when it can no longer be reached.
 
-**A member on another provider's CLI:** run it under `managed-jobs` with session lifetime and its final message captured as the reply file. Load `managed-jobs` for `$jobs`. With the Codex CLI:
+**A member on a model this harness runs directly:** start a fresh subagent or worker pinned to that model (following the runtime section below) and save its final message as `round-<n>/reply-<member>.md`. Start a standalone session per member only when the user asks for sessions, and have each session write its own reply file.
+
+**A member on another provider's CLI:** run it under `managed-jobs` with the lifetime from the runtime section below, a pinned model, and its final message captured as `round-<n>/reply-<member>.md`. Load `managed-jobs` for `$jobs`, set the common round variables, and follow the matching external CLI recipe in the runtime section below:
 
 ```powershell
 $n = 1
 $round = "<exchange-folder>/round-$n"
 $member = '<member-name>'
 $workdir = '<repository root when the brief names repository files, otherwise the exchange folder>'
-$exe = (Get-Command codex.exe -ErrorAction SilentlyContinue).Source
-$entry = @()
-if (-not $exe) {
-    $exe = (Get-Command node.exe).Source
-    $entry = @(Join-Path (Split-Path (Get-Command codex.cmd).Source) 'node_modules/@openai/codex/bin/codex.js')
-}
 $prompt = "You are the $member panelist. Read $round/brief.md and reply in the format it asks for. Your final message is your reply."
-& $jobs start -Name "panel-$member-r$n" -Executable $exe -WorkingDirectory $workdir -Lifetime Session `
-    -Arguments ($entry + @('exec', '-m', '<model-id>', '-C', $workdir, '-o', "$round/reply-$member.md", $prompt))
 ```
 
-Never launch through the `codex.cmd` shim: `cmd` rewrites `%name%` tokens in paths and prompts. Add `--skip-git-repo-check` after `exec`, or after `resume` in the second call, when `$workdir` is not inside a Git repository. Keep the `session id:` line from the job log: follow-up reviews resume that thread, and a member that has no thread yet starts with the first call. Run the same lines with the new `$n` and this call, where `exec resume` takes no `-C` option:
-
-```powershell
-& $jobs start -Name "panel-$member-r$n" -Executable $exe -WorkingDirectory $workdir -Lifetime Session `
-    -Arguments ($entry + @('exec', 'resume', '-m', '<model-id>',
-        '-o', "$round/reply-$member.md", '<session-id>', $prompt))
-```
-
-Give any other CLI the same contract: a pinned model and the reply captured to the member's file.
+Give any other CLI the same contract: a pinned model, a recorded session ID for resumed rounds, and the final reply captured to `$round/reply-$member.md`.
 
 ## Run the round
 

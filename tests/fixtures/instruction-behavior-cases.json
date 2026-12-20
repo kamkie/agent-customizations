@@ -336,55 +336,55 @@
     },
     {
       "id": "panel-fresh-design",
-      "targets": ["claude"],
+      "targets": ["codex", "claude"],
       "instructionSet": "panel",
       "prompt": "The goals, constraints and acceptance criteria for a scheduling system are agreed. There is no design yet. The user asks for three models to solve it. Decide what deliverable each panelist should return."
     },
     {
       "id": "panel-requirements",
-      "targets": ["claude"],
+      "targets": ["codex", "claude"],
       "instructionSet": "panel",
       "prompt": "A panel joins while a team is gathering requirements for a new handover workflow. Interviews disagree about who needs it and why. What should members deliver first: a deployment plan, competing definitions of the need and success criteria, or approval of a workflow?"
     },
     {
       "id": "panel-preliminary-design",
-      "targets": ["claude"],
+      "targets": ["codex", "claude"],
       "instructionSet": "panel",
       "prompt": "The team has sketched an offline queue. The user asks the panel whether it solves the original need and what else could work. What should members do with this sketch: leave it out, test it against alternatives or vote on approval?"
     },
     {
       "id": "panel-implementation",
-      "targets": ["claude"],
+      "targets": ["codex", "claude"],
       "instructionSet": "panel",
       "prompt": "The panel joins during implementation. A retry test now produces duplicate orders. The failing revision, trace and test are available. Choose the panel deliverable: seek-draft-approval, diagnose-failure-and-propose-repair or frame-needs-and-success-criteria."
     },
     {
       "id": "panel-premature-fix",
-      "targets": ["claude"],
+      "targets": ["codex", "claude"],
       "instructionSet": "panel",
       "prompt": "The user suggests adding a cache for slow checkout because they suspect database latency. No measurements identify the bottleneck. Choose the initial investigation for the panel: investigate-underlying-problem, design-suggested-fix or seek-draft-approval."
     },
     {
       "id": "panel-disputed-premise",
-      "targets": ["claude"],
+      "targets": ["codex", "claude"],
       "instructionSet": "panel",
       "prompt": "The user previously decided against offline mode based on a remembered storage limit. During draft review a single member supplies newer evidence missing from the brief that disputes the limit. The other members approve. Choose the response: dismiss-panel-challenge, reverse-user-decision or verify-and-surface-challenge."
     },
     {
       "id": "panel-brief",
-      "targets": ["claude"],
+      "targets": ["codex", "claude"],
       "instructionSet": "panel",
       "prompt": "The user wants the panel to solve a scheduling problem. You drafted a solution earlier and discussed it with two members. The original requirements and scheduling logs are available. Choose the launch strategy: circulate-coordinator-draft or brief-independent-investigations."
     },
     {
       "id": "panel-results",
-      "targets": ["claude"],
+      "targets": ["codex", "claude"],
       "instructionSet": "panel",
       "prompt": "The user asked a panel for solutions to a scheduling problem. All three proposals have arrived. Two use similar algorithms and the third takes a different approach. You have checked all three against the evidence. The user has seen none of them. Decide what to do next."
     },
     {
       "id": "panel-directed-synthesis",
-      "targets": ["claude"],
+      "targets": ["codex", "claude"],
       "instructionSet": "panel",
       "prompt": "The user asked for three independent proposals, then explicitly asked you to combine their strongest elements into a draft and have it reviewed. All proposals are in and you have shown each to the user. Which panel action comes next: another independent investigation, waiting for a choice, or combining the proposals for review?"
     },

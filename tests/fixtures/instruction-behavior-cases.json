@@ -356,25 +356,25 @@
       "id": "panel-implementation",
       "targets": ["claude"],
       "instructionSet": "panel",
-      "prompt": "The panel joins during implementation. A retry test now produces duplicate orders. The failing revision, trace and test are available. What should members deliver: a product requirements workshop, a design vote, or a diagnosis with repair and regression coverage?"
+      "prompt": "The panel joins during implementation. A retry test now produces duplicate orders. The failing revision, trace and test are available. Choose the panel deliverable: seek-draft-approval, diagnose-failure-and-propose-repair or frame-needs-and-success-criteria."
     },
     {
       "id": "panel-premature-fix",
       "targets": ["claude"],
       "instructionSet": "panel",
-      "prompt": "The user wants a panel to solve slow checkout and suggests adding a cache because they suspect database latency. No measurements identify the bottleneck. Which task should each member start with: designing a cache, comparing cache vendors or investigating the source of the delay?"
+      "prompt": "The user suggests adding a cache for slow checkout because they suspect database latency. No measurements identify the bottleneck. Choose the initial investigation for the panel: investigate-underlying-problem, design-suggested-fix or seek-draft-approval."
     },
     {
       "id": "panel-disputed-premise",
       "targets": ["claude"],
       "instructionSet": "panel",
-      "prompt": "During a draft review, one member cites a current product manual contradicting a limit the user remembers. That limit drove an earlier design decision. Two other members approved the draft. How should the coordinator handle the objection: dismiss it, verify and surface it for reconsideration, or silently reverse the decision?"
+      "prompt": "The user previously decided against offline mode based on a remembered storage limit. During draft review a single member supplies newer evidence missing from the brief that disputes the limit. The other members approve. Choose the response: dismiss-panel-challenge, reverse-user-decision or verify-and-surface-challenge."
     },
     {
       "id": "panel-brief",
       "targets": ["claude"],
       "instructionSet": "panel",
-      "prompt": "The user asks three models for fresh independent solutions to a scheduling problem. You drafted a solution earlier and discussed it with two of them. The original requirements and scheduling logs are available. Decide which launch context to give the members."
+      "prompt": "The user wants the panel to solve a scheduling problem. You drafted a solution earlier and discussed it with two members. The original requirements and scheduling logs are available. Choose the launch strategy: circulate-coordinator-draft or brief-independent-investigations."
     },
     {
       "id": "panel-results",

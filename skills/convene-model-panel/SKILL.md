@@ -95,7 +95,7 @@ Give any other CLI the same contract: a pinned model and the reply captured to t
 
 Show every proposal separately under its member's name, including similar or dissenting proposals. Preserve each member's evidence, feasibility gaps and trade-offs. Flag any discrepancies you verified alongside the relevant proposal. Report missing replies and link the round files. Proposals carry no votes.
 
-Use the user's direction to choose the next step. If they already specified it, follow it. Otherwise ask which proposal to pursue, what to investigate in another independent round, or how to develop a joint solution together. Wait for their input before selecting, combining or launching another round. Carry their feedback into the chosen path. Start review rounds on a resulting draft when requested.
+Choosing a design is part of the panel discussion. Follow any next step the user already specified. Otherwise ask which proposal to pursue, what to investigate in another independent round, or how to develop a joint solution together. Wait for their input before selecting, combining or launching another round. Carry their feedback into the chosen path. Start review rounds on a resulting draft when requested.
 
 ## Decide and revise a draft
 

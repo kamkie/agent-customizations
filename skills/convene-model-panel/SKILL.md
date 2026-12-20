@@ -22,7 +22,7 @@ For proposals, replace the part and version with `proposals` in the progress lin
 
 ## Write the round brief
 
-Write one shared brief with the file tool. Keep it fixed after launch. A correction starts a new round. Include the user's goal, constraints, prior decisions, scope, relevant facts, source locations and reply format. Panelists advise through their own replies and leave source files unchanged.
+Write one shared brief with the file tool. Keep it fixed after launch. A correction starts a new round. Include the user's goal, constraints, settled decisions the panel should treat as fixed, scope, relevant facts, source locations and reply format. Panelists advise through their own replies and leave source files unchanged.
 
 ### Proposal round
 

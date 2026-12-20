@@ -7,6 +7,7 @@ import {setTimeout as sleep} from 'node:timers/promises'
 import {pathToFileURL} from 'node:url'
 import {DEFAULT_MAX_ROUNDS, configure, decide, plan, pool, review} from './panel-policy.mjs'
 import {invoke} from './panel-clients.mjs'
+import {publishReview, configuredFor} from './github-review.mjs'
 
 const read = file => readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
 const git = (...args) => execFileSync('git', args, {encoding:'utf8'}).trim()
@@ -24,18 +25,18 @@ function verify(ref, head, pr, mr) {
   if (branch() !== ref || git('rev-parse','HEAD') !== head || git('status','--porcelain'))
     throw Error('Require the same clean branch and committed HEAD throughout review')
   if (pr) {
-    const info = JSON.parse(execFileSync('gh', ['pr','view',String(pr),'--json','headRefOid,state,baseRefName']))
+    const info = JSON.parse(execFileSync('gh', ['pr','view',String(pr),'--json','headRefOid,state,baseRefName,url']))
     if (info.state !== 'OPEN' || info.headRefOid !== head)
       throw Error('Require an open PR at the local head')
-    return info.baseRefName
+    return {targetBranch:info.baseRefName, url:info.url}
   }
   if (mr) {
     const info = JSON.parse(execFileSync('glab', ['mr','view',String(mr),'--output','json']))
     if (info.state !== 'opened' || info.sha !== head)
       throw Error('Require an open MR at the local head')
-    return info.target_branch
+    return {targetBranch:info.target_branch}
   }
-  return undefined
+  return {}
 }
 
 function resolveBase(explicitBase, targetBranch, head) {
@@ -81,9 +82,9 @@ export async function main(args, run = invoke) {
   const allowed = {
     plan: ['author','count','models','primary','round','max-rounds'],
     review: ['author','count','models','primary','focus','pr','mr','base','max-rounds','new-requirement'],
-    record: ['file','progress'], status: [], restore: ['pool','evidence'],
+    record: ['file','progress'], status: [], restore: ['pool','evidence'], publish: ['file','event'],
   }
-  if (!Object.hasOwn(allowed, action)) throw Error('Expected plan, review, record, restore or status')
+  if (!Object.hasOwn(allowed, action)) throw Error('Expected plan, review, record, publish, restore or status')
   const options = Object.fromEntries(allowed[action].map(key => [key,{type:'string'}]))
   const {values: v} = parseArgs({args:rest, options})
   const config = () => configure(v.author, Number(v.count ?? 1), v.models, v.primary)
@@ -99,6 +100,13 @@ export async function main(args, run = invoke) {
   lock(guard)
   try {
     let state = snapshot()
+    if (action === 'publish') {
+      if (!state?.pr || !state.head || !v.file) throw Error('Require a completed PR round and --file summary')
+      const {url} = verify(ref, state.head, state.pr)
+      if (state.prUrl && state.prUrl !== url) throw Error('PR repository changed')
+      const repo = configuredFor(url, state.pr)
+      return await publishReview(state, repo, v.event, read(v.file))
+    }
     function save() {
       const tmp = file + '.' + randomUUID()
       writeFileSync(tmp, JSON.stringify(state), {flag:'wx', mode:0o600})
@@ -144,7 +152,8 @@ export async function main(args, run = invoke) {
     if (pr && mr) throw Error('Cannot mix --pr and --mr on the same branch')
     if (state?.pr && state.pr !== pr) throw Error('PR changed on this branch')
     if (state?.mr && state.mr !== mr) throw Error('MR changed on this branch')
-    const targetBranch = verify(ref, head, pr, mr)
+    const {targetBranch,url} = verify(ref, head, pr, mr)
+    if (state?.prUrl && state.prUrl !== url) throw Error('PR repository changed')
     const focus = read(v.focus).trim()
     if (!focus) throw Error('Empty focus file')
     const scope = v['new-requirement']?.trim()
@@ -204,6 +213,7 @@ export async function main(args, run = invoke) {
       }
     }
     state.pr = pr
+    state.prUrl = url
     state.mr = mr
     if (v.base) state.baseRef = v.base
     const useFullRange = autoAdvanced || Boolean(state.history.at(-1)?.decision?.unrecordedTriage)
@@ -239,7 +249,9 @@ export async function main(args, run = invoke) {
       state.pending.diffError = 'Patch exceeds the 1 MiB diff transport limit'
     }
     const ok = await review(state, request => run(request, context), save, sleep)
-    try { verify(ref, head, pr, mr) } catch (e) {
+    try {
+      if (verify(ref, head, pr, mr).url !== url) throw Error('PR repository changed')
+    } catch (e) {
       for (const slot of state.pending.slots) {
         if (slot.result) slot.attempts.at(-1).kind = 'transient'
         delete slot.result

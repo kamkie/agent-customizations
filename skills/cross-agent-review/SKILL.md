@@ -9,6 +9,8 @@ Reviewers work independently, never edit files and never approve the change whol
 
 ## Run a round
 
+When the target uses a GitHub App author, [open the draft and later mark it Ready](references/github-review.md#author-a-pull-request) with `scripts/github-pr.mjs`.
+
 Read the repository instructions. Use the actual implementing model, independent of its host. Commit in-scope work on a clean topic branch, fetch the target and open the required draft. Run the installed Node 20+ controller from the author checkout. Set `$panel` to this skill's `scripts/review-panel.mjs`. Write the intent to a unique private file outside the checkout. For example, for GPT-6.3 Astra on a GitHub PR:
 
 ```powershell
@@ -43,5 +45,9 @@ The script cannot do this part. The rules below cover an ordinary round. The rev
 - Before handoff, account for every commit after the last reviewed head: reviewed in a later range, inspected as behavior-neutral with targeted validation, closed as a low- or medium-finding repair under the rule above, or, for a validated repair whose further review the user declined, closed by documented disposition. Never describe an unreviewed commit as reviewed. Unclassified commits, and material changes that are not repairs or fall outside those dispositions, block review completion; repository readiness gates still apply.
 
 When recording review evidence on a PR or MR, the delivery owner uses `publish-pr-evidence` for the detailed report. Carry every round's range, findings and dispositions into the current report. Use `compare-code` when a focused repair diff helps explain a finding.
+
+On GitHub PRs configured in `~/.cross-agent-review/github.json`, the delivery owner also [publishes a native App review](references/github-review.md) after triage. On the App's own PRs, report panel results with `COMMENT` and leave approval to the owner.
+
+On other authors' PRs use `REQUEST_CHANGES` for blockers headed to another review round and `APPROVE` for a closed, cleared review of the current commit. Check live App reviews before choosing targeted validation. With an outstanding App change request, include even a small repair in a scoped round within budget so the App can approve the repaired head. Use `COMMENT` for information or for targeted validation when the App has no outstanding request.
 
 For GitLab merge requests pass `--mr <number>`; for stacked PRs, release branches, or bare branches pass `--base <ref>` when the merge base should not come from the PR/MR target or `origin/HEAD`.

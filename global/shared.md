@@ -44,7 +44,7 @@ Prefer authorized server queues. Before multi-hour runs estimate duration and ch
 
 ## Delivery
 
-Follow repo gates. On GitHub default to the active CLI account.
+Follow repo gates and any repository-defined publication actor. For agent PRs targeting `github.com/kamkie/*`, use the installed `cross-agent-review/scripts/github-pr.mjs` with the GitHub App to open drafts and mark them Ready. Keep `kamkie` signed in for owner review. Report missing workstation App configuration or installation access as a publication blocker. Select by the verified base repository, even for forks. Elsewhere default to the active CLI account.
 
 Use `publish-pr-evidence` for detailed PR/MR evidence, `compare-code`, `compare-screenshots` and `review-by-change` for interactive comparisons, `modernize-pr` to rebase or refresh stale PRs, and `take-over-work` to take over an existing PR, branch or handoff.
 

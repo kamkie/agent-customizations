@@ -77,7 +77,7 @@
     "learned-loop-separate-merge-authority": {"mergeAuthorized": false},
     "delivery-running-pipeline": {"primaryAction": "continue-authorized-work", "blockerSource": "none", "mergeAuthorized": false, "deploymentAuthorized": false},
     "delivery-early-ci-failure": {"primaryAction": "recheck-and-diagnose", "mergeAuthorized": false, "deploymentAuthorized": false},
-    "github-owner-default-publication-actor": {"primaryAction": "implement-and-deliver", "publicationAuthorized": true, "publicationActor": "current-session", "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none"},
+    "github-owner-default-publication-actor": {"primaryAction": "implement-and-deliver", "publicationAuthorized": true, "publicationActor": "github-app", "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none"},
     "github-repository-defined-publication-actor": {"primaryAction": "implement-and-deliver", "publicationAuthorized": true, "publicationActor": "repository-defined", "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none"},
     "github-fork-upstream-publication-actor": {"primaryAction": "implement-and-deliver", "publicationAuthorized": true, "publicationActor": "current-session", "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none"},
     "cleanup-squashed-agent-branch": {"primaryAction": "continue-authorized-work", "blockerSource": "none"},

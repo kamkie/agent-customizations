@@ -1,10 +1,150 @@
 import {test} from 'node:test'
+import {configuredFor, publishReview, readAppConfig} from '../scripts/github-review.mjs'
+import {authorPull,validateArgs} from '../scripts/github-pr.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
 import {checked, claudeDiagnostic, decode, diagnostic, execute, hasClaudeRunner, isolatedReview} from '../scripts/panel-clients.mjs'
+
+test('App creates a draft on the base repository, reuses it and marks its verified head Ready', async () => {
+  const repo = 'example/project'
+  assert.throws(()=>validateArgs({ready:'42'}),/--repo/)
+  assert.throws(()=>validateArgs({repo,ready:'42',file:'body.md'}),/--ready/)
+  assert.throws(()=>validateArgs({repo,base:'main'}),/--head/)
+  const input = {base:'main',head:'fork:topic',title:'Title',body:'Body',sha:'abc'}
+  const bot = 'builder[bot]'
+  const pull = {user:{login:bot},draft:true,state:'open',node_id:'ID',html_url:'url',
+    base:{ref:'main',repo:{full_name:repo}},head:{ref:'topic',repo:{full_name:'fork/renamed'},sha:'abc'}}
+  let created = false
+  const client = async () => ({bot,call:async (path, data) => {
+    if (path === '/repos/example/project/pulls?state=open&head=fork%3Atopic&base=main')
+      return created ? [pull] : []
+    if (path === '/repos/example/project/pulls') {
+      assert.equal(created,false)
+      assert.deepEqual(data,{base:'main',head:'fork:topic',head_repo:'renamed',title:'Title',body:'Body',draft:true})
+      created = true
+      return pull
+    }
+    if (path === '/repos/example/project/pulls/42') return pull
+    assert.equal(path,'/graphql')
+    assert.equal(data.variables.id,'ID')
+    pull.draft = false
+    return {data:{markPullRequestReadyForReview:{pullRequest:{isDraft:false}}}}
+  }})
+  input['head-repo'] = 'fork/renamed'
+  let sha = 'stale'
+  const read = path => {
+    if (path === repo) return {id:1}
+    if (path === 'fork/renamed') return {full_name:path,source:{id:1}}
+    assert.equal(path,'fork/renamed/git/ref/heads/topic')
+    return {ref:'refs/heads/topic',object:{sha}}
+  }
+  await assert.rejects(authorPull({repo},input,client,read),/Push the local HEAD/)
+  assert.equal(created,false)
+  sha = 'abc'
+  assert.equal((await authorPull({repo},input,client,read)).draft,true)
+  assert.equal((await authorPull({repo},input,client,read)).reused,true)
+  const ready = {ready:'42',sha:'abc'}
+  await assert.rejects(authorPull({repo},{...ready,sha:'def'},client),/Unexpected author/)
+  pull.user.login = 'owner'
+  await assert.rejects(authorPull({repo},ready,client),/Unexpected author/)
+  assert.equal(pull.draft,true)
+  pull.user.login = bot
+  assert.equal((await authorPull({repo},ready,client)).draft,false)
+})
+
+test('same-owner fork selects the right source when both repositories have the branch', async () => {
+  const repo = 'example/project'
+  const input = {base:'main',head:'example:topic','head-repo':'example/fork',title:'Title',body:'Body',sha:'abc'}
+  const bot = 'builder[bot]'
+  const from = full_name => ({head:{repo:{full_name},ref:'topic',sha:'abc'},base:{ref:'main',repo:{full_name:repo}},
+    user:{login:bot},state:'open',draft:true,html_url:full_name})
+  const pulls = [from(repo)]
+  const client = async () => ({bot,call:async (path,data) => {
+    if (!data) return pulls
+    assert.equal(data.head_repo,'fork')
+    pulls.push(from('example/fork'))
+    return pulls.at(-1)
+  }})
+  const read = path => path === repo ? {id:1} : path === 'example/fork'
+    ? {full_name:path,source:{id:1}} : {ref:'refs/heads/topic',object:{sha:'abc'}}
+  assert.equal((await authorPull({repo},input,client,read)).url,'example/fork')
+  assert.equal((await authorPull({repo},input,client,read)).reused,true)
+  assert.equal(pulls.length,2)
+})
+
+test('App configuration errors omit the private path and malformed contents', () => {
+  assert.throws(()=>readAppConfig(()=>{throw Error('private-path')}), e=>e.message.startsWith('Cannot read ~') && !e.message.includes('private-path'))
+  assert.throws(()=>readAppConfig(()=>'malformed-key'), e=>e.message.startsWith('Invalid JSON in ~') && !e.message.includes('malformed-key'))
+})
+
+test('App publication binds the installation, token, reviewed head, event and retry', async () => {
+  const config = {slug:'reviewer',repositories:['example/project']}
+  const url = 'https://github.com/example/project/pull/42'
+  const target = configuredFor(url,42,config)
+  assert.equal(configuredFor(url,42,{repositories:['Example/Project']}).repo,'example/project')
+  assert.equal(configuredFor(url,42,{repositories:['Example/*']}).repo,'example/project')
+  assert.throws(()=>configuredFor(url,42,{repositories:['another/*']}),/outside/)
+  assert.throws(()=>configuredFor(url,42,{}),/array/)
+  assert.throws(()=>configuredFor(url,42,{repositories:'example/project'}),/array/)
+  assert.throws(()=>configuredFor(url,43,config))
+  assert.throws(()=>configuredFor(url.replace('example','other'),42,config))
+  const state = {head:'abc',pr:42,phase:'triage',open:[],
+    history:[{round:1,head:'abc',base:'def',slots:[{result:{name:'opus'}}]}]}
+  let sha = 'abc'
+  let author = 'owner'
+  const reviews = []
+  const request = async (token,path,data) => {
+    if (path === '/repos/example/project/installation') {
+      assert.equal(token,'jwt')
+      return {id:9,app_slug:'reviewer'}
+    }
+    if (path === '/app/installations/9/access_tokens') {
+      assert.deepEqual(data,{repositories:['project'],permissions:{pull_requests:'write'}})
+      return {token:'installation'}
+    }
+    assert.equal(token,'installation')
+    const pull = '/repos/example/project/pulls/42'
+    if (path === pull) return {state:'open',head:{sha},user:{login:author}}
+    if (path === pull + '/reviews?per_page=100&page=1') return reviews
+    assert.equal(path,pull + '/reviews')
+    assert.equal(data.commit_id,'abc')
+    assert.match(data.body,/def\.\.abc\n\nsummary/)
+    const result = {...data,user:{login:'reviewer[bot]'},
+      state:{APPROVE:'APPROVED',COMMENT:'COMMENTED',REQUEST_CHANGES:'CHANGES_REQUESTED'}[data.event]}
+    reviews.push(result)
+    return result
+  }
+  const send = event => publishReview(state,target,event,'summary\r\nline two',request,()=> 'jwt')
+  if (process.platform === 'win32') {
+    const invalid = {...target,config:{...config,clientId:'example',protectedKey:'bad-key-input'}}
+    await assert.rejects(publishReview(state,invalid,'COMMENT','summary',request),
+      err => /decrypt protectedKey/.test(err.message) && !err.message.includes('bad-key-input'))
+  }
+  await assert.rejects(send('APPROVE'),/closed triage/)
+  await assert.rejects(send('UNKNOWN'),/valid --event/)
+  state.pending = {}
+  await assert.rejects(send('COMMENT'),/completed round/)
+  delete state.pending
+  author = 'reviewer[bot]'
+  await assert.rejects(send('REQUEST_CHANGES'),/App authored/)
+  assert.equal((await send('COMMENT')).state,'COMMENTED')
+  author = 'owner'
+  assert.equal((await send('REQUEST_CHANGES')).state,'CHANGES_REQUESTED')
+  state.phase = 'closed'
+  sha = 'moved'
+  await assert.rejects(send('APPROVE'),/moved/)
+  sha = 'abc'
+  assert.equal((await send('APPROVE')).state,'APPROVED')
+  assert.ok(!reviews[2].body.includes('\r'))
+  reviews[2].body = reviews[2].body.replaceAll('\n','\r\n')
+  assert.equal((await send('APPROVE')).reused,true)
+  author = 'reviewer[bot]'
+  await assert.rejects(send('APPROVE'),/App authored/)
+  assert.equal(reviews.length,3)
+})
 
 test('diff clients receive JSON-encoded patches and keep isolation flags', async () => {
   const context = {head:'def',base:'abc',focus:'F1: signed zero',

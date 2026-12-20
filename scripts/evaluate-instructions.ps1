@@ -97,8 +97,10 @@ function Write-CompiledInstructions {
             if ('convene-model-panel' -notin $targetProperty.Value.skills) {
                 throw "Target '$AgentTarget' does not receive convene-model-panel."
             }
-            $skillPath = Join-Path $repositoryRoot 'skills/convene-model-panel/SKILL.md'
-            $content = $content.TrimEnd() + "`n`n" + [IO.File]::ReadAllText($skillPath) + "`n"
+            $skillRoot = Join-Path $repositoryRoot 'skills/convene-model-panel'
+            $skillEntry = (Get-CustomizationSkillContentMap -SkillRoot $skillRoot -TargetName $AgentTarget)['SKILL.md']
+            $skillText = if ($skillEntry.Kind -eq 'Text') { [string]$skillEntry.Content } else { [IO.File]::ReadAllText($skillEntry.SourcePath) }
+            $content = $content.TrimEnd([char[]]"`r`n") + "`n`n" + $skillText.Replace("`r`n", "`n").TrimEnd([char[]]"`r`n") + "`n"
         }
         'review' {
             $skillPath = Join-Path $repositoryRoot 'skills\cross-agent-review\SKILL.md'

@@ -64,50 +64,17 @@ Start every member of a round in parallel with the same brief. No member reads a
 
 **A member on a model this harness runs directly:** start a fresh subagent or worker pinned to that model (following the runtime section below) and save its final message as `round-<n>/reply-<member>.md`. Start a standalone session per member only when the user asks for sessions, and have each session write its own reply file.
 
-**A member on another provider's CLI:** run it under `managed-jobs` (or the target runtime's background execution rule) with a pinned model and its final message captured as `round-<n>/reply-<member>.md`. Load `managed-jobs` for `$jobs`, and set the common round variables:
+**A member on another provider's CLI:** run it under `managed-jobs` with the lifetime from the runtime section below, a pinned model, and its final message captured as `round-<n>/reply-<member>.md`. Load `managed-jobs` for `$jobs`, set the common round variables, and follow the matching external CLI recipe in the runtime section below:
 
 ```powershell
 $n = 1
 $round = "<exchange-folder>/round-$n"
 $member = '<member-name>'
 $workdir = '<repository root when the brief names repository files, otherwise the exchange folder>'
-$lifetime = '<Session on Codex/Claude Code; Persistent on Copilot/Antigravity>'
 $prompt = "You are the $member panelist. Read $round/brief.md and reply in the format it asks for. Your final message is your reply."
 ```
 
-With the Codex CLI:
-
-```powershell
-$exe = (Get-Command codex.exe -ErrorAction SilentlyContinue).Source
-$entry = @()
-if (-not $exe) {
-    $exe = (Get-Command node.exe).Source
-    $entry = @(Join-Path (Split-Path (Get-Command codex.cmd).Source) 'node_modules/@openai/codex/bin/codex.js')
-}
-& $jobs start -Name "panel-$member-r$n" -Executable $exe -WorkingDirectory $workdir -Lifetime $lifetime `
-    -Arguments ($entry + @('exec', '-m', '<model-id>', '-C', $workdir, '-o', "$round/reply-$member.md", $prompt))
-```
-
-Never launch through the `codex.cmd` shim: `cmd` rewrites `%name%` tokens in paths and prompts. Add `--skip-git-repo-check` after `exec`, or after `resume` in the second call, when `$workdir` is not inside a Git repository. Keep the `session id:` line from the job log for resumed rounds, and start with the first call when a member has no thread yet. Run the same setup with the new `$n` and this call, where `exec resume` takes no `-C` option:
-
-```powershell
-& $jobs start -Name "panel-$member-r$n" -Executable $exe -WorkingDirectory $workdir -Lifetime $lifetime `
-    -Arguments ($entry + @('exec', 'resume', '-m', '<model-id>',
-        '-o', "$round/reply-$member.md", '<session-id>', $prompt))
-```
-
-With the Claude CLI via `claude-runner`:
-
-```powershell
-$claudeRunner = '<path-to-claude-runner>/scripts/Invoke-ClaudeRunner.ps1'
-& $jobs start -Name "panel-$member-r$n" -Executable pwsh -WorkingDirectory $workdir -Lifetime $lifetime `
-    -Arguments @('-NoProfile', '-File', $claudeRunner, '-WorkingDirectory', $workdir,
-        '-ModelAlias', '<model-alias>', '-Prompt', $prompt)
-```
-
-Use `-ExactModel '<model-id>'` instead of `-ModelAlias` when pinning an exact Claude model ID. Record the printed `[claude-runner] session:` ID and pass `-Resume '<session-id>'` on resumed rounds. Save the final reply from the printed diagnostic JSONL `result` event (or job log) to `$round/reply-$member.md`.
-
-Give any other CLI the same contract: a pinned model and the reply captured to the member's file.
+Give any other CLI the same contract: a pinned model, a recorded session ID for resumed rounds, and the final reply captured to `$round/reply-$member.md`.
 
 ## Run the round
 

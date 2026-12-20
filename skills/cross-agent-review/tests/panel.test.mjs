@@ -23,7 +23,7 @@ test('App creates a draft on the base repository, reuses it and marks its verifi
       return created ? [pull] : []
     if (path === '/repos/example/project/pulls') {
       assert.equal(created,false)
-      assert.deepEqual(data,{base:'main',head:'fork:topic',title:'Title',body:'Body',draft:true})
+      assert.deepEqual(data,{base:'main',head:'fork:topic',head_repo:'renamed',title:'Title',body:'Body',draft:true})
       created = true
       return pull
     }
@@ -53,6 +53,26 @@ test('App creates a draft on the base repository, reuses it and marks its verifi
   assert.equal(pull.draft,true)
   pull.user.login = bot
   assert.equal((await authorPull({repo},ready,client)).draft,false)
+})
+
+test('same-owner fork selects the right source when both repositories have the branch', async () => {
+  const repo = 'example/project'
+  const input = {base:'main',head:'example:topic','head-repo':'example/fork',title:'Title',body:'Body',sha:'abc'}
+  const bot = 'builder[bot]'
+  const from = full_name => ({head:{repo:{full_name},ref:'topic',sha:'abc'},base:{ref:'main',repo:{full_name:repo}},
+    user:{login:bot},state:'open',draft:true,html_url:full_name})
+  const pulls = [from(repo)]
+  const client = async () => ({bot,call:async (path,data) => {
+    if (!data) return pulls
+    assert.equal(data.head_repo,'fork')
+    pulls.push(from('example/fork'))
+    return pulls.at(-1)
+  }})
+  const read = path => path === repo ? {id:1} : path === 'example/fork'
+    ? {full_name:path,source:{id:1}} : {ref:'refs/heads/topic',object:{sha:'abc'}}
+  assert.equal((await authorPull({repo},input,client,read)).url,'example/fork')
+  assert.equal((await authorPull({repo},input,client,read)).reused,true)
+  assert.equal(pulls.length,2)
 })
 
 test('App configuration errors omit the private path and malformed contents', () => {

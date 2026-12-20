@@ -61,9 +61,12 @@ export async function authorPull(target, {base,head,title,body,sha,ready,'head-r
   if (remote.ref !== 'refs/heads/' + branch || remote.object.sha !== sha)
     throw Error('Push the local HEAD to the selected branch before opening the draft')
   const filter = new URLSearchParams({state:'open',head:qualified,base})
-  const existing = await call(path + '?' + filter)
+  const existing = (await call(path + '?' + filter)).filter(p =>
+    p.head.repo?.full_name.toLowerCase() === origin.toLowerCase())
   if (existing.length > 1) throw Error('Multiple matching pull requests')
-  const pull = existing[0] ?? await call(path, {base,head,title,body,draft:true})
+  const draft = {base,head,title,body,draft:true}
+  if (origin.toLowerCase() !== repo.toLowerCase()) draft.head_repo = origin.split('/')[1]
+  const pull = existing[0] ?? await call(path, draft)
   verify(pull)
   if (pull.base.ref !== base || pull.head.ref !== branch || pull.head.repo?.full_name.toLowerCase() !== origin.toLowerCase())
     throw Error('Unexpected PR branches. Inspect ' + pull.html_url)

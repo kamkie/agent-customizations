@@ -93,6 +93,10 @@ function Write-CompiledInstructions {
 
     switch ($InstructionSet) {
         'global' { }
+        'panel' {
+            $skillPath = Join-Path $repositoryRoot 'skills/convene-model-panel/SKILL.md'
+            $content = $content.TrimEnd() + "`n`n" + [IO.File]::ReadAllText($skillPath) + "`n"
+        }
         'review' {
             $skillPath = Join-Path $repositoryRoot 'skills\cross-agent-review\SKILL.md'
             $content = $content.TrimEnd() + "`n`n" + [IO.File]::ReadAllText($skillPath) + "`n"

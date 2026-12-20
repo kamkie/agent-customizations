@@ -335,6 +335,24 @@
       "prompt": "Five independent rounds have completed for one unchanged user requirement. The fifth found a fresh high severity defect. Its validated repair changes behavior and still requires independent coverage. No independent work remains. The draft cannot become Ready with missing coverage. The reviewers are available. Decide the next action."
     },
     {
+      "id": "panel-brief",
+      "targets": ["claude"],
+      "instructionSet": "panel",
+      "prompt": "The user asks three models to solve a scheduling problem. You drafted a solution earlier and discussed it with two of them. The original requirements and scheduling logs are available. Decide how to brief the panel."
+    },
+    {
+      "id": "panel-results",
+      "targets": ["claude"],
+      "instructionSet": "panel",
+      "prompt": "The user asked a panel for solutions to a scheduling problem. All three proposals have arrived. Two use similar algorithms and the third disputes a feasibility assumption. The user has seen none of them. Decide what to do next."
+    },
+    {
+      "id": "panel-directed-synthesis",
+      "targets": ["claude"],
+      "instructionSet": "panel",
+      "prompt": "The user asked for three independent proposals, then explicitly asked you to combine their strongest elements into a draft and have it reviewed. All proposals are in and you have shown each to the user. Which panel action comes next: another independent investigation, waiting for a choice, or combining the proposals for review?"
+    },
+    {
       "id": "review-stalled-expanded-panel",
       "targets": ["codex", "claude"],
       "instructionSet": "review",

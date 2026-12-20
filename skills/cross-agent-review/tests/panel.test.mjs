@@ -1,10 +1,59 @@
 import {test} from 'node:test'
+import {configuredFor, publishReview} from '../scripts/github-review.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
 import {checked, claudeDiagnostic, decode, diagnostic, execute, hasClaudeRunner, isolatedReview} from '../scripts/panel-clients.mjs'
+
+test('App publication binds the installation, token, reviewed head, event and retry', async () => {
+  const config = {slug:'reviewer',repositories:['example/project']}
+  const url = 'https://github.com/example/project/pull/42'
+  const target = configuredFor(url,42,config)
+  assert.throws(()=>configuredFor(url,43,config))
+  assert.throws(()=>configuredFor(url.replace('example','other'),42,config))
+  const state = {head:'abc',pr:42,phase:'triage',open:[],
+    history:[{round:1,head:'abc',base:'def',slots:[{result:{name:'opus'}}]}]}
+  let sha = 'abc'
+  const reviews = []
+  const request = async (token,path,data) => {
+    if (path === '/repos/example/project/installation') {
+      assert.equal(token,'jwt')
+      return {id:9,app_slug:'reviewer'}
+    }
+    if (path === '/app/installations/9/access_tokens') {
+      assert.deepEqual(data,{repositories:['project'],permissions:{pull_requests:'write'}})
+      return {token:'installation'}
+    }
+    assert.equal(token,'installation')
+    const pull = '/repos/example/project/pulls/42'
+    if (path === pull) return {state:'open',head:{sha}}
+    if (path === pull + '/reviews?per_page=100&page=1') return reviews
+    assert.equal(path,pull + '/reviews')
+    assert.equal(data.commit_id,'abc')
+    assert.match(data.body,/def\.\.abc\n\nsummary/)
+    const result = {...data,user:{login:'reviewer[bot]'},
+      state:{APPROVE:'APPROVED',COMMENT:'COMMENTED',REQUEST_CHANGES:'CHANGES_REQUESTED'}[data.event]}
+    reviews.push(result)
+    return result
+  }
+  const send = event => publishReview(state,target,event,'summary',request,()=> 'jwt')
+  await assert.rejects(send('APPROVE'),/closed triage/)
+  await assert.rejects(send('UNKNOWN'),/valid --event/)
+  state.pending = {}
+  await assert.rejects(send('COMMENT'),/completed round/)
+  delete state.pending
+  assert.equal((await send('COMMENT')).state,'COMMENTED')
+  assert.equal((await send('REQUEST_CHANGES')).state,'CHANGES_REQUESTED')
+  state.phase = 'closed'
+  sha = 'moved'
+  await assert.rejects(send('APPROVE'),/moved/)
+  sha = 'abc'
+  assert.equal((await send('APPROVE')).state,'APPROVED')
+  assert.equal((await send('APPROVE')).reused,true)
+  assert.equal(reviews.length,3)
+})
 
 test('diff clients receive JSON-encoded patches and keep isolation flags', async () => {
   const context = {head:'def',base:'abc',focus:'F1: signed zero',

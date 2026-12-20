@@ -42,6 +42,11 @@ test('App publication binds the installation, token, reviewed head, event and re
     return result
   }
   const send = event => publishReview(state,target,event,'summary\r\nline two',request,()=> 'jwt')
+  if (process.platform === 'win32') {
+    const invalid = {...target,config:{...config,clientId:'example',protectedKey:'bad-key-input'}}
+    await assert.rejects(publishReview(state,invalid,'COMMENT','summary',request),
+      err => /decrypt protectedKey/.test(err.message) && !err.message.includes('bad-key-input'))
+  }
   await assert.rejects(send('APPROVE'),/closed triage/)
   await assert.rejects(send('UNKNOWN'),/valid --event/)
   state.pending = {}

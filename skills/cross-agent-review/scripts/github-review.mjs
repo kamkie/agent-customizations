@@ -18,11 +18,20 @@ export function configuredFor(url, pr, config = JSON.parse(readFileSync(configFi
   return {repo:match[1], config}
 }
 
+function decryptKey(protectedKey) {
+  try {
+    return execFileSync('pwsh', ['-NoProfile','-NonInteractive','-Command',
+      '$ErrorActionPreference="Stop"; [Console]::Write([Net.NetworkCredential]::new("",(ConvertTo-SecureString ([Console]::In.ReadToEnd()))).Password)'],
+      {input:protectedKey, stdio:['pipe','pipe','ignore']})
+  } catch (error) {
+    if (error.code === 'ENOENT') throw Error('PowerShell 7 (pwsh) is required to decrypt protectedKey')
+    throw Error('Cannot decrypt protectedKey. Check the original Windows user, machine and protectedKey configuration')
+  }
+}
+
 function appJwt({clientId, keyFile, protectedKey}) {
   if (!clientId || !(protectedKey || (keyFile && isAbsolute(keyFile)))) throw Error('Invalid App configuration')
-  const key = protectedKey ? execFileSync('pwsh', ['-NoProfile','-NonInteractive','-Command',
-    '[Console]::Write([Net.NetworkCredential]::new("",(ConvertTo-SecureString ([Console]::In.ReadToEnd()))).Password)'],
-    {input:protectedKey, stdio:['pipe','pipe','ignore']}) : readFileSync(keyFile)
+  const key = protectedKey ? decryptKey(protectedKey) : readFileSync(keyFile)
   const now = Math.floor(Date.now()/1000)
   const data = encode({alg:'RS256',typ:'JWT'}) + '.' + encode({iat:now-60,exp:now+540,iss:clientId})
   return data + '.' + sign('RSA-SHA256', Buffer.from(data), key).toString('base64url')

@@ -1,5 +1,5 @@
 import {test} from 'node:test'
-import {configuredFor, publishReview} from '../scripts/github-review.mjs'
+import {configuredFor, publishReview, readAppConfig} from '../scripts/github-review.mjs'
 import {authorPull} from '../scripts/github-pr.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
@@ -50,6 +50,11 @@ test('App creates a draft on the base repository, reuses it and marks its verifi
   assert.equal(pull.draft,true)
   pull.user.login = bot
   assert.equal((await authorPull({repo},ready,client)).draft,false)
+})
+
+test('App configuration errors omit the private path and malformed contents', () => {
+  assert.throws(()=>readAppConfig(()=>{throw Error('private-path')}), e=>e.message.startsWith('Cannot read ~') && !e.message.includes('private-path'))
+  assert.throws(()=>readAppConfig(()=>'malformed-key'), e=>e.message.startsWith('Invalid JSON in ~') && !e.message.includes('malformed-key'))
 })
 
 test('App publication binds the installation, token, reviewed head, event and retry', async () => {

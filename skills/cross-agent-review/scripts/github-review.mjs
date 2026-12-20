@@ -8,7 +8,16 @@ const configFile = join(homedir(), '.cross-agent-review', 'github.json')
 const normalized = text => text.replace(/\r\n/g, '\n').trim()
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 
-export function configuredRepository(repo, config = JSON.parse(readFileSync(configFile, 'utf8'))) {
+export function readAppConfig(read = readFileSync) {
+  try {
+    return JSON.parse(read(configFile,'utf8').replace(/^\uFEFF/,''))
+  } catch (error) {
+    const reason = error instanceof SyntaxError ? 'Invalid JSON in' : 'Cannot read'
+    throw Error(reason + ' ~/.cross-agent-review/github.json. Check the workstation GitHub App configuration')
+  }
+}
+
+export function configuredRepository(repo, config = readAppConfig()) {
   if (!Array.isArray(config?.repositories) || config.repositories.some(r => typeof r !== 'string'))
     throw Error('Expected repositories as an array of owner/repository strings in github.json')
   if (!/^[\w-]+\/[\w.-]+$/.test(repo) || ['.','..'].includes(repo.split('/')[1]) ||

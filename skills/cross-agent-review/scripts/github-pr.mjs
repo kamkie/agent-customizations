@@ -5,7 +5,11 @@ import {parseArgs} from 'node:util'
 import {pathToFileURL} from 'node:url'
 import {appClient,configuredRepository} from './github-review.mjs'
 
-export async function authorPull(target, {base,head,title,body,sha,ready}, client = appClient) {
+function lookup(path) {
+  return JSON.parse(execFileSync('gh',['api','--hostname','github.com','repos/' + path]))
+}
+
+export async function authorPull(target, {base,head,title,body,sha,ready,'head-repo':source}, client = appClient, read = lookup) {
   const {repo} = target
   if (ready !== undefined ? !/^[1-9]\d*$/.test(ready) || base || head || title || body
     : !base || !head || !title?.trim() || !body?.trim())
@@ -35,29 +39,37 @@ export async function authorPull(target, {base,head,title,body,sha,ready}, clien
   }
 
   const qualified = head.includes(':') ? head : repo.split('/')[0] + ':' + head
+  const [owner,branch,...extra] = qualified.split(':')
+  const origin = source ?? owner + '/' + repo.split('/')[1]
+  if (!/^[\w-]+\/[\w.-]+$/.test(origin) || ['.','..'].includes(origin.split('/')[1]) ||
+      origin.split('/')[0].toLowerCase() !== owner.toLowerCase() || extra.length || !branch)
+    throw Error('Expected --head owner:branch and matching --head-repo owner/project for a renamed fork')
+  if (origin.toLowerCase() !== repo.toLowerCase()) {
+    const fork = read(origin)
+    const targetRepo = read(repo)
+    if (fork.full_name.toLowerCase() !== origin.toLowerCase() ||
+        (fork.source ?? fork).id !== (targetRepo.source ?? targetRepo).id)
+      throw Error('Check the fork network and --head-repo')
+  }
+  const remote = read(origin + '/git/ref/heads/' + branch.split('/').map(encodeURIComponent).join('/'))
+  if (remote.ref !== 'refs/heads/' + branch || remote.object.sha !== sha)
+    throw Error('Push the local HEAD to the selected branch before opening the draft')
   const filter = new URLSearchParams({state:'open',head:qualified,base})
   const existing = await call(path + '?' + filter)
   if (existing.length > 1) throw Error('Multiple matching pull requests')
   const pull = existing[0] ?? await call(path, {base,head,title,body,draft:true})
   verify(pull)
-  if (pull.base.ref !== base || pull.head.ref !== qualified.split(':')[1] ||
-      pull.head.repo?.owner.login.toLowerCase() !== qualified.split(':')[0].toLowerCase())
+  if (pull.base.ref !== base || pull.head.ref !== branch || pull.head.repo?.full_name.toLowerCase() !== origin.toLowerCase())
     throw Error('Unexpected PR branches. Inspect ' + pull.html_url)
   return {url:pull.html_url,author:bot,sha,draft:pull.draft,reused:Boolean(existing.length)}
 }
 
 if (import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const options = Object.fromEntries(['repo','base','head','title','file','ready'].map(k=>[k,{type:'string'}]))
+    const options = Object.fromEntries(['repo','base','head','head-repo','title','file','ready'].map(k=>[k,{type:'string'}]))
     const {values:v} = parseArgs({options})
     const target = configuredRepository(v.repo)
     const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
-    if (v.head && !v.head.includes(':')) {
-      const branch = encodeURIComponent(v.head)
-      const remote = execFileSync('gh',['api','--hostname','github.com','repos/' + target.repo +
-        '/branches/' + branch,'--jq','.commit.sha'],{encoding:'utf8'}).trim()
-      if (remote !== sha) throw Error('Push the local HEAD to the selected branch before opening the draft')
-    }
     const body = v.file && readFileSync(v.file,'utf8').replace(/^\uFEFF/,'')
     console.log(JSON.stringify(await authorPull(target,{...v,sha,body})))
   } catch (error) {

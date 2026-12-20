@@ -13,7 +13,7 @@ test('App creates a draft on the base repository, reuses it and marks its verifi
   const input = {base:'main',head:'fork:topic',title:'Title',body:'Body',sha:'abc'}
   const bot = 'builder[bot]'
   const pull = {user:{login:bot},draft:true,state:'open',node_id:'ID',html_url:'url',
-    base:{ref:'main',repo:{full_name:repo}},head:{ref:'topic',repo:{owner:{login:'fork'}},sha:'abc'}}
+    base:{ref:'main',repo:{full_name:repo}},head:{ref:'topic',repo:{full_name:'fork/renamed'},sha:'abc'}}
   let created = false
   const client = async () => ({bot,call:async (path, data) => {
     if (path === '/repos/example/project/pulls?state=open&head=fork%3Atopic&base=main')
@@ -30,8 +30,19 @@ test('App creates a draft on the base repository, reuses it and marks its verifi
     pull.draft = false
     return {data:{markPullRequestReadyForReview:{pullRequest:{isDraft:false}}}}
   }})
-  assert.equal((await authorPull({repo},input,client)).draft,true)
-  assert.equal((await authorPull({repo},input,client)).reused,true)
+  input['head-repo'] = 'fork/renamed'
+  let sha = 'stale'
+  const read = path => {
+    if (path === repo) return {id:1}
+    if (path === 'fork/renamed') return {full_name:path,source:{id:1}}
+    assert.equal(path,'fork/renamed/git/ref/heads/topic')
+    return {ref:'refs/heads/topic',object:{sha}}
+  }
+  await assert.rejects(authorPull({repo},input,client,read),/Push the local HEAD/)
+  assert.equal(created,false)
+  sha = 'abc'
+  assert.equal((await authorPull({repo},input,client,read)).draft,true)
+  assert.equal((await authorPull({repo},input,client,read)).reused,true)
   const ready = {ready:'42',sha:'abc'}
   await assert.rejects(authorPull({repo},{...ready,sha:'def'},client),/Unexpected author/)
   pull.user.login = 'owner'

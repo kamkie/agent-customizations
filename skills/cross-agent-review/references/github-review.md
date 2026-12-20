@@ -2,7 +2,7 @@
 
 ## Author a pull request
 
-From the author checkout after pushing the branch, use the installed skill's `scripts/github-pr.mjs` as `$author`. Supply the verified base repository as `$repo` in `owner/project` form, the target branch as `$base`, and the pushed branch as `$head` (use `forkOwner:branch` for a fork).
+From the author checkout after pushing the branch, use the installed skill's `scripts/github-pr.mjs` as `$author`. Supply the verified base repository as `$repo` in `owner/project` form, the target branch as `$base`, and the pushed branch as `$head` (use `forkOwner:branch` for a fork). For a renamed fork also pass `--head-repo forkOwner/renamed`. The active CLI checks the source repository and pushed commit before creation.
 
 ```powershell
 node $author --repo $repo --base $base --head $head --title $title --file $bodyFile

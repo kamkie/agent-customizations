@@ -49,7 +49,15 @@ foreach ($property in $schema.properties.PSObject.Properties) {
     }
 }
 
+$targets = (Get-Content (Join-Path $repositoryRoot 'config/manifest.json') -Raw | ConvertFrom-Json).targets
 foreach ($case in $cases.cases) {
+    if ($case.instructionSet -eq 'panel') {
+        foreach ($target in $case.targets) {
+            if ('convene-model-panel' -notin $targets.$target.skills) {
+                throw "Panel behavior case '$($case.id)' targets an installation without the skill."
+            }
+        }
+    }
     if ([string]::IsNullOrWhiteSpace([string]$case.prompt)) {
         throw "Instruction behavior case '$($case.id)' has no prompt."
     }

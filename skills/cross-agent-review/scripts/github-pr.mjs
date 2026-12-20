@@ -20,7 +20,9 @@ export function validateArgs({repo,base,head,title,file,ready,'head-repo':source
 export async function authorPull(target, {base,head,title,body,sha,ready,'head-repo':source}, client = appClient, read = lookup) {
   const {repo} = target
   validateArgs({repo,base,head,title,file:body,ready,'head-repo':source})
-  const {bot,call} = await client({...target,operation:ready ? 'ready' : 'draft'})
+  const {bot,call,contents} = await client({...target,operation:ready ? 'ready' : 'draft'})
+  const grantHint = level => contents === level || contents === 'write' ? '' :
+    ' Check Contents ' + level + ' for the GitHub App on ' + repo + ' and accept any pending installation update.'
   const path = '/repos/' + repo + '/pulls'
   function verify(pull) {
     if (pull.user.login !== bot || pull.state !== 'open' || pull.head.sha !== sha ||
@@ -36,7 +38,7 @@ export async function authorPull(target, {base,head,title,body,sha,ready,'head-r
         variables:{id:pull.node_id}
       })
       if (result.errors || result.data?.markPullRequestReadyForReview?.pullRequest?.isDraft !== false)
-        throw Error('Check Ready state on ' + pull.html_url)
+        throw Error('Check Ready state on ' + pull.html_url + grantHint('write'))
     }
     const current = await call(path + '/' + ready)
     verify(current)
@@ -66,7 +68,14 @@ export async function authorPull(target, {base,head,title,body,sha,ready,'head-r
   if (existing.length > 1) throw Error('Multiple matching pull requests')
   const draft = {base,head,title,body,draft:true}
   if (origin.toLowerCase() !== repo.toLowerCase()) draft.head_repo = origin.split('/')[1]
-  const pull = existing[0] ?? await call(path, draft)
+  let pull = existing[0]
+  if (!pull) {
+    try { pull = await call(path, draft) }
+    catch (error) {
+      if (/GitHub (403|422) /.test(error.message)) error.message += grantHint('read')
+      throw error
+    }
+  }
   verify(pull)
   if (pull.base.ref !== base || pull.head.ref !== branch || pull.head.repo?.full_name.toLowerCase() !== origin.toLowerCase())
     throw Error('Unexpected PR branches. Inspect ' + pull.html_url)

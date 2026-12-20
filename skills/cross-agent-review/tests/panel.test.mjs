@@ -36,7 +36,9 @@ test('App creates a draft on the base repository, reuses it and marks its verifi
   const pull = {user:{login:bot},draft:true,state:'open',node_id:'ID',html_url:'url',
     base:{ref:'main',repo:{full_name:repo}},head:{ref:'topic',repo:{full_name:'fork/renamed'},sha:'abc'}}
   let created = false
-  const client = async () => ({bot,call:async (path, data) => {
+  let operation = 'draft'
+  const client = async target => ({bot,call:async (path, data) => {
+    assert.equal(target.operation,operation)
     if (path === '/repos/example/project/pulls?state=open&head=fork%3Atopic&base=main')
       return created ? [pull] : []
     if (path === '/repos/example/project/pulls') {
@@ -64,13 +66,27 @@ test('App creates a draft on the base repository, reuses it and marks its verifi
   sha = 'abc'
   assert.equal((await authorPull({repo},input,client,read)).draft,true)
   assert.equal((await authorPull({repo},input,client,read)).reused,true)
+  operation = 'ready'
   const ready = {ready:'42',sha:'abc'}
   await assert.rejects(authorPull({repo},{...ready,sha:'def'},client),/Unexpected author/)
   pull.user.login = 'owner'
   await assert.rejects(authorPull({repo},ready,client),/Unexpected author/)
   assert.equal(pull.draft,true)
   pull.user.login = bot
+  const denied = async () => ({bot,call:async path => path === '/graphql' ? {errors:[{}]} : pull})
+  await assert.rejects(authorPull({repo},ready,denied),/Contents write.*pending installation update/)
   assert.equal((await authorPull({repo},ready,client)).draft,false)
+})
+
+test('a rejected draft surfaces a missing installation permission', async () => {
+  const target = {repo:'example/project'}
+  const input = {base:'main',head:'topic',title:'Title',body:'Body',sha:'abc'}
+  const read = () => ({ref:'refs/heads/topic',object:{sha:'abc'}})
+  const client = async () => ({call:async (path,data) => {
+    if (data) throw Error('GitHub 422 on ' + path)
+    return []
+  }})
+  await assert.rejects(authorPull(target,input,client,read),/GitHub 422.*Contents read.*pending installation update/)
 })
 
 test('same-owner fork selects the right source when both repositories have the branch', async () => {

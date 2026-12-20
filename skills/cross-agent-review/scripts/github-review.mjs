@@ -72,7 +72,7 @@ export async function appClient({repo,config,operation}, request = api, authenti
   if (operation === 'ready' && contents === 'write') permissions.contents = 'write'
   const {token} = await request(jwt, '/app/installations/' + installation.id + '/access_tokens',
     {repositories:[repo.split('/')[1]], permissions})
-  return {bot:config.slug + '[bot]', call:(path,body) => request(token,path,body)}
+  return {bot:config.slug + '[bot]', contents:permissions.contents, call:(path,body) => request(token,path,body)}
 }
 
 export async function publishReview(state, target, event, summary, request = api, authenticate = appJwt) {

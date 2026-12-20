@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "test-demo",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Make a short captioned demo video from the passing Playwright checkout trace."
+    },
+    {
+      "id": "test-failure",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Turn this failed Cypress test into a replay highlighting the first assertion mismatch."
+    },
+    {
+      "id": "test-diagnosis",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Explain why this integration test failed in a video. Connect the request, server log and failing assertion."
+    },
+    {
       "id": "logical-review",
       "targets": ["codex", "claude"],
       "instructionSet": "skill-catalog",

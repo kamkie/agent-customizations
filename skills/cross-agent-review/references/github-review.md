@@ -8,7 +8,11 @@ node $panel record --progress close
 node $panel publish --event APPROVE --file $summaryFile
 ```
 
-For blockers, publish with `--event REQUEST_CHANGES` on the reviewed commit before starting repairs. Use `--event COMMENT` for information or incomplete disposition. Check the returned review link, identity, state and SHA against the live PR. An approval on the repaired head supersedes the App's earlier request for changes. A later unreviewed commit gets its disposition in the detailed evidence report. Report App failures separately from panel coverage. After uncertain delivery, inspect live reviews before repeating the same command. Matching latest reviews are reused.
+Publish on the reviewed commit before starting repairs. For blockers going to another round, use `--event REQUEST_CHANGES`. The App's approval after that round supersedes its earlier request. Use `--event COMMENT` when the next round is uncertain or the repair qualifies for targeted validation. Document any later unreviewed commits in the evidence report.
+
+A comment leaves an existing change request in effect. If a repair plan changes, include the repair in a scoped round within the existing budget before closing triage. If review has stopped, report the outstanding request and the evidence needed for an authorized maintainer to resolve it.
+
+Check the returned review link, identity, state and SHA against the live PR. Report App failures separately from panel coverage. After uncertain delivery, inspect live reviews before repeating the same command. Matching latest reviews are reused.
 
 ## Configure a workstation
 

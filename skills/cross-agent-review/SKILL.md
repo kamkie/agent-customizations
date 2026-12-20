@@ -44,6 +44,6 @@ The script cannot do this part. The rules below cover an ordinary round. The rev
 
 When recording review evidence on a PR or MR, the delivery owner uses `publish-pr-evidence` for the detailed report. Carry every round's range, findings and dispositions into the current report. Use `compare-code` when a focused repair diff helps explain a finding.
 
-On GitHub PRs configured in `~/.cross-agent-review/github.json`, the delivery owner also [publishes a native App review](references/github-review.md) after triage. Use `REQUEST_CHANGES` for outstanding blockers before pushing repairs, `APPROVE` for a closed, cleared review of the current commit, and `COMMENT` for informational results. The event expresses the owner's disposition of the panel findings.
+On GitHub PRs configured in `~/.cross-agent-review/github.json`, the delivery owner also [publishes a native App review](references/github-review.md) after triage. Use `REQUEST_CHANGES` for blockers headed to another review round, `APPROVE` for a closed, cleared review of the current commit, and `COMMENT` for informational results or repairs closing by targeted validation. The event expresses the owner's disposition of the panel findings.
 
 For GitLab merge requests pass `--mr <number>`; for stacked PRs, release branches, or bare branches pass `--base <ref>` when the merge base should not come from the PR/MR target or `origin/HEAD`.

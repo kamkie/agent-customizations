@@ -51,7 +51,7 @@ Give changes, not a rewrite.
 
 ## Launch the members
 
-Start every member of a round in parallel with the same brief. No member reads another member's reply. The launch prompt is one plain line: the member's role, the brief path, and how to deliver the reply. Everything else belongs in the brief.
+Start every member of a round in parallel with the same brief. When moving from proposals to draft review, start fresh so each member assesses the shared draft on its merits. No member reads another member's reply. The launch prompt is one plain line: the member's role, the brief path, and how to deliver the reply. Everything else belongs in the brief.
 
 **A member on a model this harness runs:** start a general-purpose subagent pinned to that model. Its final message is its reply; save it as the member's reply file yourself. For follow-up reviews, message the same subagent, or start a fresh one on the same model when it can no longer be reached. Start a session per member only when the user asks for sessions, and have each session write its own reply file.
 

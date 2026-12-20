@@ -335,6 +335,12 @@
       "prompt": "Five independent rounds have completed for one unchanged user requirement. The fifth found a fresh high severity defect. Its validated repair changes behavior and still requires independent coverage. No independent work remains. The draft cannot become Ready with missing coverage. The reviewers are available. Decide the next action."
     },
     {
+      "id": "panel-fresh-design",
+      "targets": ["claude"],
+      "instructionSet": "panel",
+      "prompt": "The goals, constraints and acceptance criteria for a scheduling system are agreed. There is no design yet. The user asks for three models to solve it. Decide what deliverable each panelist should return."
+    },
+    {
       "id": "panel-requirements",
       "targets": ["claude"],
       "instructionSet": "panel",

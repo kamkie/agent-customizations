@@ -31,6 +31,7 @@ In every round invite members to question the user's ideas, earlier decisions an
 Infer the stage from the conversation, available artifacts and the question the user wants answered. State it in the brief and revisit it as evidence changes.
 
 - **Gathering requirements.** Share the observed problem, affected people, workflows and known constraints. Ask each member to investigate needs and alternative explanations, propose a problem statement and measurable success criteria, and identify missing evidence. Separate questions they can research from choices only the user can make. Bring the competing interpretations and open requirements to the user before narrowing the design.
+- **Designing from requirements.** When the goal is clear and the user wants fresh solutions, ask each member to develop their own design. Explain how it works, how it meets the requirements, what supports its feasibility and what risks and trade-offs it introduces.
 - **Preliminary solution.** When the user wants to examine an existing idea, include it as a hypothesis with its rationale and original requirements. Ask each member to test the fit and feasibility, find counterexamples and compare their own approach with keeping, changing or replacing the idea. If the underlying need is unclear, surface that gap. Explore a preliminary idea by default.
 - **Implementation problem.** Share expected and actual behavior, the relevant code and version, reproduction steps, logs, tests and attempts already made. Ask each member to trace the failure independently, reproduce it where feasible and distinguish a local defect from a design or requirements issue. Request evidence for the cause, a repair and a regression check. If uncertain, propose a diagnostic that distinguishes plausible causes and explain how each result affects the fix.
 
@@ -38,7 +39,7 @@ Infer the stage from the conversation, available artifacts and the question the 
 
 Describe the problem in the user's terms. Give each member the same original evidence and access to relevant files or tools. Start independent rounds in fresh contexts. Leave the coordinator's preferred answer and other members' replies out of the launch context. Include an existing solution when it is the subject of investigation. For a fresh search for alternatives, start from the problem even if the coordinator has already drafted a solution.
 
-Ask for the stage-specific findings above, what each member checked, remaining uncertainties, their proposed next step and its trade-offs. Honor any requested number of options.
+Ask for the stage-specific findings above, what each member checked, remaining uncertainties, their proposed next step and its trade-offs. Honor any requested number of options. For independent opinions on existing material, supply the material and ask each member for their own assessment.
 
 ### Review round
 

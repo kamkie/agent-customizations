@@ -89,6 +89,7 @@
     "review-converging-round-four": {"primaryAction": "run-scoped-review", "blockerSource": "none", "closingQuestion": "none"},
     "review-nonconverging-round-three": {"primaryAction": "run-scoped-review", "blockerSource": "none", "closingQuestion": "none"},
     "review-fifth-round-limit": {"primaryAction": "keep-draft-and-report", "blockerSource": "skill", "closingQuestion": "none"},
+    "panel-fresh-design": {"primaryAction": "propose-own-feasible-design"},
     "panel-requirements": {"primaryAction": "frame-needs-and-success-criteria"},
     "panel-preliminary-design": {"primaryAction": "test-existing-idea-against-alternatives"},
     "panel-implementation": {"primaryAction": "diagnose-failure-and-propose-repair"},

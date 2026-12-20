@@ -361,6 +361,33 @@ try {
         throw 'Claude installation must deploy orchestrate-work-campaigns claude-references.'
     }
 
+    $panelTargetExpectations = @{
+        codex = @{ Heading = '## Codex runtime'; Lifetime = '-Lifetime Session'; ExpectClaudeRunner = $true; SkillPath = Join-Path $codexSandbox 'skills\convene-model-panel\SKILL.md' }
+        claude = @{ Heading = '## Claude Code runtime'; Lifetime = '-Lifetime Session'; ExpectClaudeRunner = $false; SkillPath = Join-Path $claudeSandbox 'skills\convene-model-panel\SKILL.md' }
+        copilot = @{ Heading = '## GitHub Copilot runtime'; Lifetime = '-Lifetime Persistent'; ExpectClaudeRunner = $true; SkillPath = Join-Path $copilotSandbox 'skills\convene-model-panel\SKILL.md' }
+        antigravity = @{ Heading = '## Antigravity runtime'; Lifetime = '-Lifetime Persistent'; ExpectClaudeRunner = $true; SkillPath = Join-Path $antigravitySandbox 'plugins\agent-customizations\skills\convene-model-panel\SKILL.md' }
+    }
+    foreach ($panelTarget in $panelTargetExpectations.Keys) {
+        $spec = $panelTargetExpectations[$panelTarget]
+        $panelText = [IO.File]::ReadAllText($spec.SkillPath)
+        if ($panelText -notmatch [regex]::Escape($spec.Heading)) {
+            throw "Installed convene-model-panel SKILL.md for $panelTarget is missing '$($spec.Heading)'."
+        }
+        if ($panelText -notmatch [regex]::Escape($spec.Lifetime)) {
+            throw "Installed convene-model-panel SKILL.md for $panelTarget is missing '$($spec.Lifetime)'."
+        }
+        $hasClaudeRunner = $panelText -match 'claude-runner|Invoke-ClaudeRunner\.ps1'
+        if ($spec.ExpectClaudeRunner -and -not $hasClaudeRunner) {
+            throw "Installed convene-model-panel SKILL.md for $panelTarget must document claude-runner."
+        }
+        if (-not $spec.ExpectClaudeRunner -and $hasClaudeRunner) {
+            throw "Installed convene-model-panel SKILL.md for $panelTarget must not reference claude-runner."
+        }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $codexSandbox 'skills\convene-model-panel\agents\openai.yaml') -PathType Leaf)) {
+        throw 'Codex installation must deploy convene-model-panel agents/openai.yaml.'
+    }
+
     $codexHooksPath = Join-Path $codexSandbox 'hooks.json'
     $codexHooks = Get-Content -LiteralPath $codexHooksPath -Raw | ConvertFrom-Json
     if (-not $codexHooks.hooks.UserPromptSubmit -or

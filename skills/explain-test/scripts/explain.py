@@ -100,9 +100,9 @@ def has_spacing(text):
     return any(line != " ".join(line.split()) for line in normalized.split("\n"))
 
 
-def wrap_text(text, face, width, preserve=False):
+def wrap_text(text, face, width, multiline=False, preserve=False):
     lines = []
-    paragraphs = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    paragraphs = text.replace("\r\n", "\n").replace("\r", "\n").split("\n") if multiline else [text]
     for paragraph in paragraphs:
         tokens = re.findall(r"\s*\S+|\s+", paragraph) if preserve else paragraph.split()
         if not tokens:
@@ -193,11 +193,11 @@ def scene(story, index, base):
     teal, red, muted = "#65e4c4", "#ff947f", "#aec2df"
     accent = red if "actual" in step else "#fad37c" if "confidence" in step else teal
 
-    def label(box, text, size, color="white", bold=False, preserve=False):
+    def label(box, text, size, color="white", bold=False, multiline=False, preserve=False):
         x, y, w, h = box
         for points in range(size, 16, -2):
             face = font(points, bold, text)
-            block = "\n".join(wrap_text(text, face, w, preserve=preserve))
+            block = "\n".join(wrap_text(text, face, w, multiline=multiline, preserve=preserve))
             left, top, right, bottom = draw.multiline_textbbox((0, 0), block, font=face)
             if right-left <= w and bottom-top <= h:
                 draw.multiline_text((x-left, y-top+(h-bottom+top)//2), block, font=face, fill=color)
@@ -222,12 +222,12 @@ def scene(story, index, base):
         expected, actual, escaped = comparison(step)
         for pos, title, value, color in [(95, "EXPECTED", expected, teal), (690, "ACTUAL", actual, red)]:
             label((pos, 165, 490, 38), title, 23, color, True)
-            label((pos, 220, 490, 185), value, 46, bold=True, preserve=escaped or has_spacing(value))
+            label((pos, 220, 490, 185), value, 46, bold=True, multiline=True, preserve=escaped or has_spacing(value))
         draw.line((640, 142, 640, 455), "#475877", 2)
     elif not image:
         detail = step.get("detail", step["caption"])
         label((100, 145, 1080, 46), step.get("confidence", "Observation").upper(), 24, accent, True)
-        label((100, 203, 1080, 230), detail, 50, bold=True, preserve=has_spacing(detail))
+        label((100, 203, 1080, 230), detail, 50, bold=True, multiline=True, preserve=has_spacing(detail))
     label((50, 535, 1180, 81), step["caption"], 34, bold=True)
     label((50, 632, 575, 50), story["run"], 20, muted)
     label((650, 632, 580, 50), step["source"], 20, muted)

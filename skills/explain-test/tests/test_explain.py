@@ -114,6 +114,15 @@ class Explanation(unittest.TestCase):
                 explain.scene(second, 0, self.base),
             ).getbbox()
         )
+        for title, collapsed in [("Keep a saved draft\n", "Keep a saved draft"), ("A\n\nB", "A B")]:
+            plain = dict(example("SKILL.md"), title=collapsed)
+            multiline_title = dict(example("SKILL.md"), title=title)
+            self.assertIsNone(
+                ImageChops.difference(
+                    explain.scene(plain, 0, self.base),
+                    explain.scene(multiline_title, 0, self.base),
+                ).getbbox()
+            )
 
     @unittest.skipUnless(importlib.util.find_spec("PIL") and
                          (shutil.which("ffmpeg") or importlib.util.find_spec("imageio_ffmpeg")),

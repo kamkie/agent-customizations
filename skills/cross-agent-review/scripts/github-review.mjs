@@ -10,7 +10,10 @@ const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 
 export function configuredFor(url, pr, config = JSON.parse(readFileSync(configFile, 'utf8'))) {
   const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)$/.exec(url)
-  if (!match || Number(match[2]) !== pr || !config.repositories.includes(match[1]))
+  if (!Array.isArray(config?.repositories) || config.repositories.some(r => typeof r !== 'string'))
+    throw Error('Expected repositories as an array of owner/repository strings in github.json')
+  if (!match || Number(match[2]) !== pr ||
+      !config.repositories.some(r => r.toLowerCase() === match[1].toLowerCase()))
     throw Error('PR outside the configured GitHub App repositories')
   return {repo:match[1], config}
 }

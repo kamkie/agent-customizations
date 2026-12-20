@@ -11,6 +11,9 @@ test('App publication binds the installation, token, reviewed head, event and re
   const config = {slug:'reviewer',repositories:['example/project']}
   const url = 'https://github.com/example/project/pull/42'
   const target = configuredFor(url,42,config)
+  assert.equal(configuredFor(url,42,{repositories:['Example/Project']}).repo,'example/project')
+  assert.throws(()=>configuredFor(url,42,{}),/array/)
+  assert.throws(()=>configuredFor(url,42,{repositories:'example/project'}),/array/)
   assert.throws(()=>configuredFor(url,43,config))
   assert.throws(()=>configuredFor(url.replace('example','other'),42,config))
   const state = {head:'abc',pr:42,phase:'triage',open:[],

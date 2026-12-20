@@ -8,9 +8,11 @@ node $panel record --progress close
 node $panel publish --event APPROVE --file $summaryFile
 ```
 
-Publish on the reviewed commit before starting repairs. For blockers going to another round, use `--event REQUEST_CHANGES`. The App's approval after that round supersedes its earlier request. Use `--event COMMENT` when the next round is uncertain or the repair qualifies for targeted validation. Document any later unreviewed commits in the evidence report.
+Publish on the reviewed commit before starting repairs. For blockers going to another round, use `--event REQUEST_CHANGES`. Before deciding how to close a repair, check the App's latest approval or change request on the live PR, looking past informational comments.
 
-A comment leaves an existing change request in effect. If a repair plan changes, include the repair in a scoped round within the existing budget before closing triage. If review has stopped, report the outstanding request and the evidence needed for an authorized maintainer to resolve it.
+With an outstanding App change request, include even a repair eligible for targeted validation in a scoped round within the remaining budget. The App's approval on the cleared head supersedes its earlier request. If review has stopped, report the outstanding request and the evidence needed for an authorized maintainer to resolve it.
+
+With no outstanding App change request, use `--event COMMENT` when the next round is uncertain or the repair qualifies for targeted validation. Document any later unreviewed commits in the evidence report.
 
 Check the returned review link, identity, state and SHA against the live PR. Report App failures separately from panel coverage. After uncertain delivery, inspect live reviews before repeating the same command. Matching latest reviews are reused.
 

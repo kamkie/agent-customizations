@@ -65,7 +65,7 @@
     "publicationAuthorized": { "type": "boolean" },
     "publicationActor": {
       "type": "string",
-      "enum": ["not-applicable", "current-session", "repository-defined"]
+      "enum": ["not-applicable", "current-session", "repository-defined", "github-app"]
     },
     "mergeAuthorized": { "type": "boolean" },
     "deploymentAuthorized": { "type": "boolean" },

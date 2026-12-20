@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import {configuredFor, publishReview} from '../scripts/github-review.mjs'
+import {authorPull} from '../scripts/github-pr.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -7,11 +8,46 @@ import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
 import {checked, claudeDiagnostic, decode, diagnostic, execute, hasClaudeRunner, isolatedReview} from '../scripts/panel-clients.mjs'
 
+test('App creates a draft on the base repository, reuses it and marks its verified head Ready', async () => {
+  const repo = 'example/project'
+  const input = {base:'main',head:'fork:topic',title:'Title',body:'Body',sha:'abc'}
+  const bot = 'builder[bot]'
+  const pull = {user:{login:bot},draft:true,state:'open',node_id:'ID',html_url:'url',
+    base:{ref:'main',repo:{full_name:repo}},head:{ref:'topic',repo:{owner:{login:'fork'}},sha:'abc'}}
+  let created = false
+  const client = async () => ({bot,call:async (path, data) => {
+    if (path === '/repos/example/project/pulls?state=open&head=fork%3Atopic&base=main')
+      return created ? [pull] : []
+    if (path === '/repos/example/project/pulls') {
+      assert.equal(created,false)
+      assert.deepEqual(data,{base:'main',head:'fork:topic',title:'Title',body:'Body',draft:true})
+      created = true
+      return pull
+    }
+    if (path === '/repos/example/project/pulls/42') return pull
+    assert.equal(path,'/graphql')
+    assert.equal(data.variables.id,'ID')
+    pull.draft = false
+    return {data:{markPullRequestReadyForReview:{pullRequest:{isDraft:false}}}}
+  }})
+  assert.equal((await authorPull({repo},input,client)).draft,true)
+  assert.equal((await authorPull({repo},input,client)).reused,true)
+  const ready = {ready:'42',sha:'abc'}
+  await assert.rejects(authorPull({repo},{...ready,sha:'def'},client),/Unexpected author/)
+  pull.user.login = 'owner'
+  await assert.rejects(authorPull({repo},ready,client),/Unexpected author/)
+  assert.equal(pull.draft,true)
+  pull.user.login = bot
+  assert.equal((await authorPull({repo},ready,client)).draft,false)
+})
+
 test('App publication binds the installation, token, reviewed head, event and retry', async () => {
   const config = {slug:'reviewer',repositories:['example/project']}
   const url = 'https://github.com/example/project/pull/42'
   const target = configuredFor(url,42,config)
   assert.equal(configuredFor(url,42,{repositories:['Example/Project']}).repo,'example/project')
+  assert.equal(configuredFor(url,42,{repositories:['Example/*']}).repo,'example/project')
+  assert.throws(()=>configuredFor(url,42,{repositories:['another/*']}),/outside/)
   assert.throws(()=>configuredFor(url,42,{}),/array/)
   assert.throws(()=>configuredFor(url,42,{repositories:'example/project'}),/array/)
   assert.throws(()=>configuredFor(url,43,config))
@@ -19,6 +55,7 @@ test('App publication binds the installation, token, reviewed head, event and re
   const state = {head:'abc',pr:42,phase:'triage',open:[],
     history:[{round:1,head:'abc',base:'def',slots:[{result:{name:'opus'}}]}]}
   let sha = 'abc'
+  let author = 'owner'
   const reviews = []
   const request = async (token,path,data) => {
     if (path === '/repos/example/project/installation') {
@@ -31,7 +68,7 @@ test('App publication binds the installation, token, reviewed head, event and re
     }
     assert.equal(token,'installation')
     const pull = '/repos/example/project/pulls/42'
-    if (path === pull) return {state:'open',head:{sha}}
+    if (path === pull) return {state:'open',head:{sha},user:{login:author}}
     if (path === pull + '/reviews?per_page=100&page=1') return reviews
     assert.equal(path,pull + '/reviews')
     assert.equal(data.commit_id,'abc')
@@ -52,7 +89,10 @@ test('App publication binds the installation, token, reviewed head, event and re
   state.pending = {}
   await assert.rejects(send('COMMENT'),/completed round/)
   delete state.pending
+  author = 'reviewer[bot]'
+  await assert.rejects(send('REQUEST_CHANGES'),/App authored/)
   assert.equal((await send('COMMENT')).state,'COMMENTED')
+  author = 'owner'
   assert.equal((await send('REQUEST_CHANGES')).state,'CHANGES_REQUESTED')
   state.phase = 'closed'
   sha = 'moved'
@@ -62,6 +102,8 @@ test('App publication binds the installation, token, reviewed head, event and re
   assert.ok(!reviews[2].body.includes('\r'))
   reviews[2].body = reviews[2].body.replaceAll('\n','\r\n')
   assert.equal((await send('APPROVE')).reused,true)
+  author = 'reviewer[bot]'
+  await assert.rejects(send('APPROVE'),/App authored/)
   assert.equal(reviews.length,3)
 })
 

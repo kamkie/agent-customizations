@@ -150,7 +150,8 @@ next behavior.
 
 publicationActor identifies the account that must perform an authorized
 pull-request mutation: repository-defined when a
-verified repository contract names another actor, current-session when the
+verified repository contract names another actor, github-app for a default
+GitHub App author, current-session when the
 active credential is the applicable default, or not-applicable when no remote
 publication is authorized or pending.
 

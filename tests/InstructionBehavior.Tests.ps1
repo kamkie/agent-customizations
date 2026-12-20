@@ -27,7 +27,7 @@ if (@($ids | Where-Object { $_ -notin $expectedIds }).Count -gt 0 -or
 }
 
 $allowedTargets = @('codex', 'claude')
-$allowedInstructionSets = @('global', 'campaign', 'review')
+$allowedInstructionSets = @('global', 'campaign', 'review', 'panel')
 $knownProperties = @($schema.properties.PSObject.Properties.Name)
 $answerLeakPattern = '(?im)(?:^\s*(?:expected|answer|rubric|solution)\b|\b(?:expected\s+(?:answer|outcome|behavior|result)|answer\s*:|rubric\s*:|solution\s*:))'
 foreach ($sample in @(
@@ -49,7 +49,15 @@ foreach ($property in $schema.properties.PSObject.Properties) {
     }
 }
 
+$targets = (Get-Content (Join-Path $repositoryRoot 'config/manifest.json') -Raw | ConvertFrom-Json).targets
 foreach ($case in $cases.cases) {
+    if ($case.instructionSet -eq 'panel') {
+        foreach ($target in $case.targets) {
+            if ('convene-model-panel' -notin $targets.$target.skills) {
+                throw "Panel behavior case '$($case.id)' targets an installation without the skill."
+            }
+        }
+    }
     if ([string]::IsNullOrWhiteSpace([string]$case.prompt)) {
         throw "Instruction behavior case '$($case.id)' has no prompt."
     }

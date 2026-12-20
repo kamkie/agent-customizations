@@ -38,9 +38,11 @@ deployment targets.
   - [review-by-change](skills/review-by-change/SKILL.md) — an agent groups
     a Git range by behavior and pairs related code, documentation and tests
     in a standalone HTML review with fragment progress. Requires Git and Python 3.10+.
-  - `skills/convene-model-panel` — a panel of named models that propose or
-    review in rounds, with version-bound approval,
-    coordinated from Claude Code.
+  - `skills/convene-model-panel` — Claude Code coordinates independent
+    investigations during requirements gathering, fresh design, design review and implementation
+    troubleshooting. Panelists can challenge assumptions and reframe the
+    problem. The user steers the next step after seeing each proposal.
+    Draft reviews track approval by version.
   - `skills/cross-agent-review` — [one to three independent reviewers](skills/cross-agent-review/references/panel.md)
     with per-finding triage, scoped repairs, automatic expansion after round three
     and a five-round ceiling. Requires Node 20+ and the selected clients.

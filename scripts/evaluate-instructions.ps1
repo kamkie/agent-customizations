@@ -93,6 +93,13 @@ function Write-CompiledInstructions {
 
     switch ($InstructionSet) {
         'global' { }
+        'panel' {
+            if ('convene-model-panel' -notin $targetProperty.Value.skills) {
+                throw "Target '$AgentTarget' does not receive convene-model-panel."
+            }
+            $skillPath = Join-Path $repositoryRoot 'skills/convene-model-panel/SKILL.md'
+            $content = $content.TrimEnd() + "`n`n" + [IO.File]::ReadAllText($skillPath) + "`n"
+        }
         'review' {
             $skillPath = Join-Path $repositoryRoot 'skills\cross-agent-review\SKILL.md'
             $content = $content.TrimEnd() + "`n`n" + [IO.File]::ReadAllText($skillPath) + "`n"

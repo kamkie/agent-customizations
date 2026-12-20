@@ -4,6 +4,7 @@ import errno
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -87,6 +88,48 @@ def timestamp(seconds):
     return f"{seconds//3600:02}:{seconds//60%60:02}:{seconds%60:02}"
 
 
+def comparison(step):
+    expected, actual = step["expected"], step["actual"]
+    if expected != actual and " ".join(expected.split()) == " ".join(actual.split()):
+        return repr(expected), repr(actual), True
+    return expected, actual, False
+
+
+def has_spacing(text):
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    return any(line != " ".join(line.split()) for line in normalized.split("\n"))
+
+
+def wrap_text(text, face, width, preserve=False):
+    lines = []
+    paragraphs = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    for paragraph in paragraphs:
+        tokens = re.findall(r"\s*\S+|\s+", paragraph) if preserve else paragraph.split()
+        if not tokens:
+            lines.append("")
+            continue
+        current = ""
+        for token in tokens:
+            candidate = (current + token) if preserve else (f"{current} {token}" if current else token)
+            if current and face.getlength(candidate) > width:
+                lines.append(current)
+                current = token
+            else:
+                current = candidate
+            while len(current) > 1 and face.getlength(current) > width:
+                low, high = 1, len(current)
+                while high - low > 1:
+                    mid = (low + high) // 2
+                    if face.getlength(current[:mid]) <= width:
+                        low = mid
+                    else:
+                        high = mid
+                lines.append(current[:low])
+                current = current[low:]
+        lines.append(current)
+    return lines
+
+
 def timeline(story):
     elapsed = 0
     notes = [f"# {story['title']}", story["run"], story["mode"]]
@@ -95,9 +138,11 @@ def timeline(story):
         start = timestamp(elapsed)
         elapsed += step.get("seconds", 5)
         lines = [step["caption"]]
+        values = comparison(step) if "actual" in step else None
         for field in ("expected", "actual", "confidence", "detail"):
             if field in step:
-                lines.append(f"{field.title()}: {step[field]}")
+                value = values[0 if field == "expected" else 1] if values and field in ("expected", "actual") else step[field]
+                lines.append(f"{field.title()}: {value}")
         notes.append(f"## {start} · {step['source']}\n\n" + "\n\n".join(lines))
         cues.append(f"{i}\n{start},000 --> {timestamp(elapsed)},000\n" + "\n".join(lines))
     return "\n\n".join(notes) + "\n", "\n\n".join(cues) + "\n"
@@ -148,28 +193,11 @@ def scene(story, index, base):
     teal, red, muted = "#65e4c4", "#ff947f", "#aec2df"
     accent = red if "actual" in step else "#fad37c" if "confidence" in step else teal
 
-    def label(box, text, size, color="white", bold=False):
+    def label(box, text, size, color="white", bold=False, preserve=False):
         x, y, w, h = box
         for points in range(size, 16, -2):
             face = font(points, bold, text)
-            lines = [""]
-            for word in text.split():
-                candidate = (lines[-1] + " " + word).strip()
-                if lines[-1] and face.getlength(candidate) > w:
-                    lines.append(word)
-                else:
-                    lines[-1] = candidate
-                while len(lines[-1]) > 1 and face.getlength(lines[-1]) > w:
-                    token = lines.pop()
-                    low, high = 1, len(token)
-                    while high - low > 1:
-                        mid = (low + high) // 2
-                        if face.getlength(token[:mid]) <= w:
-                            low = mid
-                        else:
-                            high = mid
-                    lines.extend([token[:low], token[low:]])
-            block = "\n".join(lines)
+            block = "\n".join(wrap_text(text, face, w, preserve=preserve))
             left, top, right, bottom = draw.multiline_textbbox((0, 0), block, font=face)
             if right-left <= w and bottom-top <= h:
                 draw.multiline_text((x-left, y-top+(h-bottom+top)//2), block, font=face, fill=color)
@@ -191,13 +219,15 @@ def scene(story, index, base):
         image = ImageOps.contain(image, (1140, 408))
         canvas.paste(image, ((1280-image.width)//2, 301-image.height//2))
     if "actual" in step and not image:
-        for pos, key, color in [(95, "expected", teal), (690, "actual", red)]:
-            label((pos, 165, 490, 38), key.upper(), 23, color, True)
-            label((pos, 220, 490, 185), step[key], 46, bold=True)
+        expected, actual, escaped = comparison(step)
+        for pos, title, value, color in [(95, "EXPECTED", expected, teal), (690, "ACTUAL", actual, red)]:
+            label((pos, 165, 490, 38), title, 23, color, True)
+            label((pos, 220, 490, 185), value, 46, bold=True, preserve=escaped or has_spacing(value))
         draw.line((640, 142, 640, 455), "#475877", 2)
     elif not image:
+        detail = step.get("detail", step["caption"])
         label((100, 145, 1080, 46), step.get("confidence", "Observation").upper(), 24, accent, True)
-        label((100, 203, 1080, 230), step.get("detail", step["caption"]), 50, bold=True)
+        label((100, 203, 1080, 230), detail, 50, bold=True, preserve=has_spacing(detail))
     label((50, 535, 1180, 81), step["caption"], 34, bold=True)
     label((50, 632, 575, 50), story["run"], 20, muted)
     label((650, 632, 580, 50), step["source"], 20, muted)

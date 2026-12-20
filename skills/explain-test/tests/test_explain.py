@@ -71,6 +71,50 @@ class Explanation(unittest.TestCase):
         items = list(explain.events(self.trace(b"")))
         self.assertEqual([(i["frame"], i["page"]) for i in items], [(1, "1"), (2, "2")])
 
+    def test_whitespace_sidecars(self):
+        self.story["steps"][-1]["expected"] = "Hello\n\nworld"
+        self.story["steps"][-1]["actual"] = "Hello world"
+        notes, cues = explain.timeline(self.story)
+        self.assertIn("Expected: 'Hello\\n\\nworld'", notes)
+        self.assertIn("Actual: 'Hello world'", notes)
+        self.assertEqual(len(cues.strip().split("\n\n")), 2)
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow unavailable")
+    def test_whitespace_rendering(self):
+        from PIL import ImageChops
+        pairs = [
+            ("Hello\nworld", "Hello world"),
+            ("Hello\r\nworld", "Hello\nworld"),
+            ("Hello ", "Hello"),
+            (" Hello", "Hello"),
+            ("Hello  world", "Hello world"),
+            ("Hello\tworld", "Hello world"),
+            ("The quick brown fox  jumps over the lazy dog",
+             "The quick brown fox jumps over the lazy dog"),
+            ("Line 1\nLine 2", "Line 1\nLine 3"),
+        ]
+        for expected, actual in pairs:
+            story = example("SKILL.md")
+            story["steps"][-1]["expected"] = expected
+            story["steps"][-1]["actual"] = actual
+            canvas = explain.scene(story, 1, self.base)
+            left = canvas.crop((95, 220, 585, 405))
+            right = canvas.crop((690, 220, 1180, 405))
+            self.assertIsNotNone(
+                ImageChops.difference(left, right).getbbox(),
+                f"Comparison card hid mismatch between {expected!r} and {actual!r}",
+            )
+        first = example("SKILL.md")
+        second = example("SKILL.md")
+        first["steps"][0]["detail"] = "Line 1\nLine 2"
+        second["steps"][0]["detail"] = "Line 1 Line 2"
+        self.assertIsNotNone(
+            ImageChops.difference(
+                explain.scene(first, 0, self.base),
+                explain.scene(second, 0, self.base),
+            ).getbbox()
+        )
+
     @unittest.skipUnless(importlib.util.find_spec("PIL") and
                          (shutil.which("ffmpeg") or importlib.util.find_spec("imageio_ffmpeg")),
                          "Media dependencies unavailable")

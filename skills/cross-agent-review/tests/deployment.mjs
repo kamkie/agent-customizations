@@ -49,7 +49,7 @@ for (let round=1; round<=5; round++) {
   const result = await run(round === 1 ? first : review, async (request, context)=>{
     assert.equal(context.head,head)
     assert.equal(context.base,previous)
-    assert.equal(context.fullRange,round === 1)
+    assert.equal(context.fullChange,round === 1)
     if (round === 1) assert.match(context.focus,/goal fit.*hardcoded examples or narrow heuristics/)
     if (round>1) {
       assert.match(context.focus,/missing boundary check/)
@@ -90,7 +90,7 @@ await assert.rejects(main(review,unused), /limit/)
 const restart = [...review,'--new-requirement','extra validation']
 const reset = await main(restart, (req,ctx) => {
   assert.equal(ctx.first,false)
-  assert.equal(ctx.fullRange,false)
+  assert.equal(ctx.fullChange,true)
   assert.equal(ctx.base,previous)
   assert.match(ctx.focus,/missing boundary check/)
   assert.match(ctx.focus,/goal fit.*hardcoded examples or narrow heuristics/)
@@ -112,7 +112,7 @@ const childHead1 = commit('stacked child commit 1')
 const stackedR1 = await main([...review,'--author','astra','--base','stacked-parent'], (req,ctx) => {
   assert.equal(ctx.base,parentHead)
   assert.equal(ctx.head,childHead1)
-  assert.equal(ctx.customBase,true)
+  assert.equal(ctx.fullChange,true)
   assert.equal(req.route,'claude')
   return {verdict:'Round 1 finding'}
 })
@@ -125,7 +125,7 @@ const childHead2 = commit('stacked child repair')
 const stackedR2 = await main([...review,'--count','2','--models','auto,sol'], (req,ctx) => {
   assert.equal(ctx.base,parentHead)
   assert.equal(ctx.head,childHead2)
-  assert.equal(ctx.fullRange,true)
+  assert.equal(ctx.fullChange,true)
   assert.match(ctx.focus,/full branch range/)
   assert.match(ctx.focus,/goal fit.*hardcoded examples or narrow heuristics/)
   return {verdict:'Clean'}

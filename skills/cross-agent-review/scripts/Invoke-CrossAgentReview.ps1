@@ -7,9 +7,11 @@ Run one cross-agent review round against a committed range.
 Resolves and pins the review range, invokes the opposite engine's reviewer, and
 fails the round rather than reporting a review that did not happen.
 
-For to-claude, an omitted base selects the built-in whole-PR reviewer for round
-1. An explicit base selects a prompt-driven, read-only review of exactly
-base..HEAD for every later round.
+For to-claude, every round runs a prompt-driven, read-only review over
+base..HEAD so the reviewer always receives the focus file, goal-fit criteria,
+and vote request. An omitted base or -FullChange reviews the full committed
+change; an explicit base without -FullChange scopes the prompt to an
+incremental repair range.
 
 The reviewer's own output goes to stderr; stdout carries exactly one JSON object
 describing the round, so a caller can parse the range that was actually
@@ -35,7 +37,7 @@ $ErrorActionPreference = 'Stop'
 function Show-Usage {
     @'
 Usage: Invoke-CrossAgentReview.ps1 -Direction <to-codex|to-claude> -FocusFile <path>
-                                   [-Base <ref>] [-NoPr] [-ModelAlias <alias>]
+                                   [-Base <ref>] [-FullChange] [-NoPr] [-ModelAlias <alias>]
                                    [-ExactModel <id>] [-Effort <level>]
 '@ | ForEach-Object { [Console]::Error.WriteLine($_) }
 }
@@ -67,17 +69,52 @@ function Assert-PullRequestHead {
     }
 }
 
-function New-ClaudeRangeReviewPrompt {
+function New-ClaudeReviewPrompt {
     param(
         [Parameter(Mandatory)][string]$ReviewBase,
         [Parameter(Mandatory)][string]$ReviewHead,
-        [Parameter(Mandatory)][string]$Focus
+        [Parameter(Mandatory)][string]$Focus,
+        [switch]$FullChange
     )
 
     $promptPath = Join-Path ([IO.Path]::GetTempPath()) (
         'cross-agent-review-{0}-{1}.md' -f $PID, [guid]::NewGuid().ToString('N')
     )
-    $prompt = @"
+    if ($FullChange) {
+        $prompt = @"
+You are performing an adversarial review of a committed change.
+
+Review: $ReviewBase..$ReviewHead
+
+Intent, goal, and carried findings:
+$Focus
+
+Scope rules:
+- Start with `git diff --find-renames --unified=80 $ReviewBase..$ReviewHead`.
+- Read unchanged code as context to verify callers, preserved behavior, and goal fit.
+- Check both code defects and goal fit against the stated intent: omitted or silently deferred requirements, hardcoded examples or narrow heuristics that fail on paraphrases or unseen realistic inputs, scope cuts that leave the workflow unusable, and unintended changes to existing behavior.
+- Report a finding only when this change introduces the defect or fails to meet the stated intent.
+- If the reported file:line is unchanged, name the exact changed line or omission that puts it in scope.
+- Do not report unrelated pre-existing behavior, formatting, style, or speculative wording interpretations without a concrete behavioral failure.
+- If the change introduces no defensible defect or goal-fit failure, report no findings.
+- Recommend another round only for concrete defects, goal-fit gaps, or meaningful risk introduced by this change.
+
+You are review-only. Do not modify files.
+
+For each finding give:
+1. file:line
+2. severity: critical, high, medium, or low
+3. confidence: 0.0 to 1.0
+4. one sentence stating the defect
+5. a concrete failure scenario
+6. the changed line, omission, or carried finding that puts it in scope
+7. a concrete recommendation
+
+Finish with one line:
+ANOTHER ROUND: yes or no, and one sentence of justification.
+"@
+    } else {
+        $prompt = @"
 You are performing an adversarial review of one committed repair range.
 
 Review only: $ReviewBase..$ReviewHead
@@ -88,6 +125,7 @@ $Focus
 Scope rules:
 - Start with `git diff --find-renames --unified=80 $ReviewBase..$ReviewHead`.
 - Read unchanged code only as context for the changed range.
+- Verify that each repair fixes the underlying defect class rather than only the cited example, without introducing regressions or dropping requirements.
 - Report a new finding only when the defect is introduced by this range.
 - If the reported file:line is unchanged, name the exact changed line that causes the defect.
 - You may discuss an older finding only when it is explicitly carried above.
@@ -110,6 +148,7 @@ For each finding give:
 Finish with one line:
 ANOTHER ROUND: yes or no, and one sentence of justification.
 "@
+    }
     [IO.File]::WriteAllText($promptPath, $prompt, [Text.UTF8Encoding]::new($false))
     return $promptPath
 }
@@ -121,6 +160,7 @@ $Base = ''
 $ModelAlias = 'opus'
 $Effort = 'medium'
 $ExactModel = ''
+$FullChange = $false
 $NoPr = $false
 $verdict = $null
 
@@ -138,6 +178,7 @@ $optionNames = @{
     '-ExactModel'  = 'exactmodel'; '--exact-model' = 'exactmodel'
 }
 $switchNames = @{
+    '-FullChange' = 'fullchange'; '--full-change' = 'fullchange'
     '-NoPr' = 'nopr'; '--no-pr' = 'nopr'
 }
 
@@ -147,7 +188,10 @@ while ($index -lt $args.Count) {
 
     if ($token -in @('-?', '-h', '--help')) { Show-Usage; exit 2 }
     if ($switchNames.ContainsKey($token)) {
-        $NoPr = $true
+        switch ($switchNames[$token]) {
+            'fullchange' { $FullChange = $true }
+            'nopr'       { $NoPr = $true }
+        }
         $index += 1
         continue
     }
@@ -302,31 +346,35 @@ if ($Direction -eq 'to-codex') {
         # alone would miss unpushed repairs or another actor's push.
         Assert-PullRequestHead -Number $pullRequest -ExpectedHead $reviewHead
     }
-    if (-not $baseWasSupplied) {
-        $reviewScope = 'pull-request'
-        [Console]::Error.WriteLine(
-            '[cross-agent-review] Round-1 Claude PR review cannot receive the focus file or vote request; record no reviewer vote.'
+    $isFullChange = $FullChange -or (-not $baseWasSupplied)
+    $reviewScope = if ($isFullChange) { 'full-change' } else { 'range' }
+    $reviewPrompt = New-ClaudeReviewPrompt -ReviewBase $reviewBase -ReviewHead $reviewHead -Focus $focus -FullChange:$isFullChange
+    $reviewAllowedTools = @(
+        'Read', 'Glob', 'Grep',
+        'Bash(git diff *)', 'Bash(git log *)', 'Bash(git rev-parse *)', 'Bash(git show *)', 'Bash(git status *)',
+        'PowerShell(git diff *)', 'PowerShell(git log *)', 'PowerShell(git rev-parse *)',
+        'PowerShell(git show *)', 'PowerShell(git status *)'
+    )
+    if (-not $NoPr) {
+        $reviewAllowedTools += @(
+            'Bash(gh pr view *)', 'Bash(gh pr diff *)',
+            'PowerShell(gh pr view *)', 'PowerShell(gh pr diff *)'
         )
-        & $runner -WorkingDirectory $repo -ReviewPr $pullRequest @modelOptions -Effort $Effort *>&1 |
+    }
+    $sessionName = if ($pullRequest -gt 0) {
+        if ($isFullChange) { "review-pr-$pullRequest" } else { "review-pr-$pullRequest-range" }
+    } elseif ($isFullChange) {
+        'review-full'
+    } else {
+        'review-range'
+    }
+    try {
+        & $runner -WorkingDirectory $repo -PromptFile $reviewPrompt @modelOptions -Effort $Effort `
+            -PermissionMode dontAsk -AllowedTools $reviewAllowedTools -Name $sessionName *>&1 |
             ForEach-Object { [Console]::Error.WriteLine([string]$_) }
         $reviewerExit = $LASTEXITCODE
-    } else {
-        $rangePrompt = New-ClaudeRangeReviewPrompt -ReviewBase $reviewBase -ReviewHead $reviewHead -Focus $focus
-        $rangeAllowedTools = @(
-            'Read', 'Glob', 'Grep',
-            'Bash(git diff *)', 'Bash(git log *)', 'Bash(git rev-parse *)', 'Bash(git show *)', 'Bash(git status *)',
-            'PowerShell(git diff *)', 'PowerShell(git log *)', 'PowerShell(git rev-parse *)',
-            'PowerShell(git show *)', 'PowerShell(git status *)'
-        )
-        $sessionName = if ($pullRequest -gt 0) { "review-pr-$pullRequest-range" } else { 'review-range' }
-        try {
-            & $runner -WorkingDirectory $repo -PromptFile $rangePrompt @modelOptions -Effort $Effort `
-                -PermissionMode dontAsk -AllowedTools $rangeAllowedTools -Name $sessionName *>&1 |
-                ForEach-Object { [Console]::Error.WriteLine([string]$_) }
-            $reviewerExit = $LASTEXITCODE
-        } finally {
-            Remove-Item -LiteralPath $rangePrompt -Force -ErrorAction SilentlyContinue
-        }
+    } finally {
+        Remove-Item -LiteralPath $reviewPrompt -Force -ErrorAction SilentlyContinue
     }
 }
 

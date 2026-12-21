@@ -132,14 +132,35 @@ exit 0
     $env:FAKE_RUNNER_RECORD = $runnerRecord
     $env:FAKE_PR_HEAD = $roundOneHead
 
+    $baseHead = (Invoke-Git $target @('rev-parse', 'origin/main') | Select-Object -First 1).Trim()
     $roundOne = Invoke-Controller @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-ModelAlias', 'opus', '-Effort', 'medium')
     Assert-True ($roundOne.ExitCode -eq 0) "Round 1 failed: $($roundOne.Stderr)"
     $roundOneJson = $roundOne.Stdout | ConvertFrom-Json
     $roundOneRecord = Get-Content -LiteralPath $runnerRecord -Raw | ConvertFrom-Json
-    Assert-True ($roundOneJson.scope -eq 'pull-request') 'Round 1 did not report pull-request scope.'
-    Assert-True ($roundOneRecord.ReviewPr -eq 85) 'Round 1 did not use the built-in PR reviewer.'
-    Assert-True ([string]::IsNullOrWhiteSpace([string]$roundOneRecord.PromptFile)) 'Round 1 unexpectedly used a range prompt.'
-    Assert-True ($roundOne.Stderr.Contains('cannot receive the focus file or vote request')) 'Round 1 did not disclose its focus limitation.'
+    $roundOneTools = @($roundOneRecord.AllowedTools) -join ','
+    Assert-True ($roundOneJson.scope -eq 'full-change') 'Round 1 did not report full-change scope.'
+    Assert-True ($roundOneRecord.ReviewPr -eq 0) 'Round 1 unexpectedly fell back to the built-in PR reviewer without focus.'
+    Assert-True ($roundOneRecord.PermissionMode -eq 'dontAsk') 'Round 1 did not use non-interactive read-only permissions.'
+    Assert-True ($roundOneRecord.Name -eq 'review-pr-85') 'Round 1 did not use the PR full-change session name.'
+    Assert-True ($roundOneRecord.PromptText.Contains("$baseHead..$roundOneHead")) 'Round 1 prompt omitted the resolved range.'
+    Assert-True ($roundOneRecord.PromptText.Contains('review intent')) 'Round 1 prompt omitted the focus text.'
+    Assert-True ($roundOneRecord.PromptText.Contains('hardcoded examples or narrow heuristics')) 'Round 1 prompt omitted goal-fit checks.'
+    Assert-True ($roundOneRecord.PromptText.Contains('ANOTHER ROUND: yes or no')) 'Round 1 prompt omitted the vote instruction.'
+    Assert-True (-not $roundOneRecord.PromptText.Contains('Do not re-review the pull request')) 'Round 1 prompt unexpectedly applied the repair-only scope rule.'
+    Assert-True ($roundOneTools.Contains('git diff') -and $roundOneTools.Contains('gh pr view')) 'Round 1 did not allow read-only Git and PR inspection.'
+    Assert-True (-not $roundOneTools.Contains('git push')) 'Round 1 allowed a mutating Git command.'
+    Assert-True (-not (Test-Path -LiteralPath ([string]$roundOneRecord.PromptFile))) 'Round 1 left its generated prompt behind.'
+
+    $explicitFull = Invoke-Controller @(
+        '-Direction', 'to-claude', '-FocusFile', $focusFile,
+        '-Base', $baseHead, '-FullChange', '-ModelAlias', 'opus', '-Effort', 'medium'
+    )
+    Assert-True ($explicitFull.ExitCode -eq 0) "Explicit -FullChange failed: $($explicitFull.Stderr)"
+    $explicitFullJson = $explicitFull.Stdout | ConvertFrom-Json
+    $explicitFullRecord = Get-Content -LiteralPath $runnerRecord -Raw | ConvertFrom-Json
+    Assert-True ($explicitFullJson.scope -eq 'full-change') 'Explicit -FullChange did not report full-change scope.'
+    Assert-True ($explicitFullRecord.PromptText.Contains('hardcoded examples or narrow heuristics')) 'Explicit -FullChange omitted goal-fit checks.'
+    Assert-True (-not $explicitFullRecord.PromptText.Contains('Do not re-review the pull request')) 'Explicit -FullChange used the repair-only prompt.'
 
     'round two' | Set-Content -LiteralPath (Join-Path $target 'change.txt') -Encoding utf8NoBOM
     Invoke-Git $target @('add', 'change.txt') | Out-Null
@@ -160,6 +181,7 @@ exit 0
     Assert-True ($roundTwoRecord.PermissionMode -eq 'dontAsk') 'Round 2 did not use non-interactive read-only permissions.'
     Assert-True ($roundTwoRecord.PromptText.Contains("$roundOneHead..$roundTwoHead")) 'Round 2 prompt omitted the exact range.'
     Assert-True ($roundTwoRecord.PromptText.Contains('review intent')) 'Round 2 prompt omitted the focus text.'
+    Assert-True ($roundTwoRecord.PromptText.Contains('underlying defect class')) 'Round 2 prompt omitted the defect-class repair check.'
     Assert-True ($roundTwoRecord.PromptText.Contains('Do not re-review the pull request')) 'Round 2 prompt omitted the no-tour rule.'
     Assert-True ($allowedTools.Contains('git diff')) 'Round 2 did not allow range inspection.'
     Assert-True (-not $allowedTools.Contains('git push')) 'Round 2 allowed a mutating Git command.'
@@ -187,6 +209,7 @@ exit 0
         Assert-True ($noPrJson.scope -eq 'range') '-NoPr did not report range scope.'
         Assert-True ($noPrRecord.ReviewPr -eq 0) '-NoPr unexpectedly set ReviewPr.'
         Assert-True ($noPrRecord.Name -eq 'review-range') '-NoPr did not use review-range session name.'
+        Assert-True (-not ((@($noPrRecord.AllowedTools) -join ',').Contains('gh pr'))) '-NoPr unexpectedly included gh PR tools.'
     } finally {
         $savedGh | Set-Content -LiteralPath $ghPath -Encoding utf8NoBOM
     }

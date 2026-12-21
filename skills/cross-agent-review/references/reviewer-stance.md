@@ -1,6 +1,6 @@
 # Reviewer stance for a prompt-driven range review
 
-Use this when manually constructing a range-scoped review because no controller path is available or a substitute reviewer runs the round. The controller already builds an equivalent prompt for later `to-claude` rounds; the Codex reviewer receives its range directly.
+Use this when manually constructing a range-scoped review because no controller path is available or a substitute reviewer runs the round. The controller already builds an equivalent prompt for `to-claude` rounds; the Codex reviewer receives its range and focus directly.
 
 Write the review brief to a file outside the repository (for example in `$env:TEMP`) and pass it through `-PromptFile`; do not pass a multi-line prompt inline as a quoted argument.
 
@@ -14,11 +14,13 @@ You are performing an adversarial review of a committed change. Your job is to b
 Repository: <repository name>
 Branch: <branch name>
 Diff to review: <base sha>..<head sha>
+Original user goal, constraints, and preserved behavior: <problem to solve, non-goals, and workflows that must keep working>
 Intent of the change: <one sentence>
 Focus, if any: <focus text or "none">
 
 Stance:
 - Default to skepticism. Assume the change can fail in subtle or user-visible ways until the evidence says otherwise.
+- Check goal fit against the original user goal, not only the author's summary: flag omitted or silently deferred requirements, hardcoded examples or narrow heuristics that fail on paraphrases or unseen realistic inputs, scope cuts that leave the workflow unusable, and unintended changes to existing behavior.
 - Give no credit for good intent, partial fixes, or likely follow-up work.
 - If something only works on the happy path, treat that as a real weakness.
 - Prefer one strong finding over several weak ones. Do not pad.

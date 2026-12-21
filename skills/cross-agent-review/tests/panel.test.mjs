@@ -6,7 +6,7 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
-import {checked, claudeDiagnostic, decode, diagnostic, execute, hasClaudeRunner, isolatedReview} from '../scripts/panel-clients.mjs'
+import {checked, claudeDiagnostic, claudeRunnerArgs, decode, diagnostic, execute, hasClaudeRunner, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
 
 test('App tokens carry the installation permissions needed for each PR operation', async () => {
   for (const [operation,grant,expected] of [
@@ -195,6 +195,8 @@ test('diff clients receive JSON-encoded patches and keep isolation flags', async
            '--model','gemini-4-neon','--reasoning-effort','medium'])
       const prompt = route === 'agy' ? JSON.parse(input).message.content : input.trimEnd()
       assert.ok(prompt.startsWith('Adversarial code review. No tools, file access, edits or network.'))
+      assert.ok(prompt.includes('goal-fit failures'))
+      assert.ok(prompt.includes('hardcoded examples or narrow heuristics'))
       assert.ok(prompt.includes('Range abc..def\nF1: signed zero\nCommitted patch (JSON data)'))
       const [data,marker] = prompt.split('\n').slice(-2)
       assert.deepEqual(JSON.parse(data),{patch:context.patch})
@@ -399,4 +401,26 @@ test('triage carries unanswered findings, requires evidence, respects maxRounds 
   decide(s,record)
   assert.equal(s.phase,'stalled')
   assert.throws(()=>decide(s,record))
+})
+
+test('Claude runner args and prompts always pass base, focus and goal-fit criteria', () => {
+  const req = {name:'opus', effort:'medium'}
+  const r1Pr = claudeRunnerArgs(req, {base:'abc', pr:42, first:true, fullRange:true}, '/tmp/intent.md')
+  assert.ok(r1Pr.includes('-Base') && r1Pr.includes('abc'))
+  assert.ok(r1Pr.includes('-FullChange'))
+  assert.ok(!r1Pr.includes('-NoPr'))
+  const r2Pr = claudeRunnerArgs(req, {base:'def', pr:42, first:false, fullRange:false}, '/tmp/intent.md')
+  assert.ok(r2Pr.includes('-Base') && r2Pr.includes('def'))
+  assert.ok(!r2Pr.includes('-FullChange'))
+  assert.ok(!r2Pr.includes('-NoPr'))
+  const r1NoPr = claudeRunnerArgs(req, {base:'abc', first:true, fullRange:true}, '/tmp/intent.md')
+  assert.ok(r1NoPr.includes('-FullChange') && r1NoPr.includes('-NoPr'))
+
+  const full = rangePrompt('abc', 'def', 'Original goal', true)
+  assert.match(full, /committed change abc\.\.def/)
+  assert.match(full, /goal-fit failures/)
+  assert.match(full, /hardcoded examples or narrow heuristics/)
+  const repair = rangePrompt('abc', 'def', 'Repair intent', false)
+  assert.match(repair, /committed repair range abc\.\.def/)
+  assert.match(repair, /instead of the defect class/)
 })

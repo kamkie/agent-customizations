@@ -12,7 +12,7 @@ description: Find who owes whom a reply, decision or action, what slipped throug
   migration this week, using work email only?” With no dates, use the current
   week to date in the user's time zone. A named thread or supplied excerpt
   defaults to its own span. Default to work accounts for connected searches.
-  Return a read-only answer in chat, independent of scheduled reports and memory.
+  Return the answer in chat, independent of scheduled reports and memory.
 - **Inside a report.** Use the caller's window, accounts, evidence, coverage
   and prior open items for that mode. Refresh carried items even when they
   originated before the window. Label later updates separately from activity
@@ -20,7 +20,8 @@ description: Find who owes whom a reply, decision or action, what slipped throug
 
 ## Reconcile each request
 
-1. Start with supplied evidence. For live checks, discover relevant message
+1. Review evidence read-only, starting with what the caller supplied.
+   For live checks, discover relevant message
    and tracker tools, inspect their schemas and follow local account and access
    guidance. Use `teams-graph-connector` for Teams where available. Look for
    requests in both directions, explicit commitments, deadlines and blockers.

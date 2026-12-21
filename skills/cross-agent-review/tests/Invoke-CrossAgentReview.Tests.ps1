@@ -22,6 +22,7 @@ $oldCopilotHome = $env:COPILOT_HOME
 $oldAntigravityHome = $env:ANTIGRAVITY_CONFIG_DIR
 $oldRunnerRecord = $env:FAKE_RUNNER_RECORD
 $oldPrHead = $env:FAKE_PR_HEAD
+$oldPrBase = $env:FAKE_PR_BASE
 $assertions = 0
 
 function Assert-True {
@@ -72,8 +73,9 @@ if ($args -contains 'headRefOid') {
     Write-Output $env:FAKE_PR_HEAD
     exit 0
 }
-if ($args -contains 'number') {
-    Write-Output '85'
+if ($args -contains 'number,baseRefName') {
+    $baseName = if ($env:FAKE_PR_BASE) { $env:FAKE_PR_BASE } else { 'main' }
+    @{ number = 85; baseRefName = $baseName } | ConvertTo-Json -Compress
     exit 0
 }
 Write-Error "Unexpected fake gh invocation: $($args -join ' ')"
@@ -142,7 +144,7 @@ exit 0
     Assert-True ($roundOneRecord.ReviewPr -eq 0) 'Round 1 unexpectedly fell back to the built-in PR reviewer without focus.'
     Assert-True ($roundOneRecord.PermissionMode -eq 'dontAsk') 'Round 1 did not use non-interactive read-only permissions.'
     Assert-True ($roundOneRecord.Name -eq 'review-pr-85') 'Round 1 did not use the PR full-change session name.'
-    Assert-True ($roundOneRecord.PromptText.Contains("$baseHead..$roundOneHead")) 'Round 1 prompt omitted the resolved range.'
+    Assert-True ($roundOneRecord.PromptText.Contains("``git diff --find-renames --unified=80 $baseHead..$roundOneHead``")) 'Round 1 prompt omitted backtick-delimited git diff command.'
     Assert-True ($roundOneRecord.PromptText.Contains('review intent')) 'Round 1 prompt omitted the focus text.'
     Assert-True ($roundOneRecord.PromptText.Contains('hardcoded examples or narrow heuristics')) 'Round 1 prompt omitted goal-fit checks.'
     Assert-True ($roundOneRecord.PromptText.Contains('ANOTHER ROUND: yes or no')) 'Round 1 prompt omitted the vote instruction.'
@@ -179,7 +181,7 @@ exit 0
     Assert-True ($roundTwoJson.scope -eq 'range') 'Round 2 did not report range scope.'
     Assert-True ($roundTwoRecord.ReviewPr -eq 0) 'Round 2 reused the whole-PR reviewer.'
     Assert-True ($roundTwoRecord.PermissionMode -eq 'dontAsk') 'Round 2 did not use non-interactive read-only permissions.'
-    Assert-True ($roundTwoRecord.PromptText.Contains("$roundOneHead..$roundTwoHead")) 'Round 2 prompt omitted the exact range.'
+    Assert-True ($roundTwoRecord.PromptText.Contains("``git diff --find-renames --unified=80 $roundOneHead..$roundTwoHead``")) 'Round 2 prompt omitted backtick-delimited git diff command.'
     Assert-True ($roundTwoRecord.PromptText.Contains('review intent')) 'Round 2 prompt omitted the focus text.'
     Assert-True ($roundTwoRecord.PromptText.Contains('underlying defect class')) 'Round 2 prompt omitted the defect-class repair check.'
     Assert-True ($roundTwoRecord.PromptText.Contains('Do not re-review the pull request')) 'Round 2 prompt omitted the no-tour rule.'
@@ -187,18 +189,41 @@ exit 0
     Assert-True (-not $allowedTools.Contains('git push')) 'Round 2 allowed a mutating Git command.'
     Assert-True (-not (Test-Path -LiteralPath ([string]$roundTwoRecord.PromptFile))) 'Round 2 left its generated prompt behind.'
 
+    # Stacked PR without -Base resolves against the PR's baseRefName, not origin/HEAD
+    Invoke-Git $target @('branch', 'parent-branch', $roundOneHead) | Out-Null
+    Invoke-Git $target @('push', 'origin', 'parent-branch') | Out-Null
+    $env:FAKE_PR_BASE = 'parent-branch'
+    try {
+        $stackedPr = Invoke-Controller @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-ModelAlias', 'opus', '-Effort', 'medium')
+        Assert-True ($stackedPr.ExitCode -eq 0) "Stacked PR review without -Base failed: $($stackedPr.Stderr)"
+        $stackedPrJson = $stackedPr.Stdout | ConvertFrom-Json
+        Assert-True ($stackedPrJson.base -eq $roundOneHead) "Stacked PR review resolved base $($stackedPrJson.base) instead of PR baseRefName $roundOneHead."
+        Assert-True ($stackedPrJson.scope -eq 'full-change') 'Stacked PR review did not report full-change scope.'
+    } finally {
+        Remove-Item Env:FAKE_PR_BASE -ErrorAction SilentlyContinue
+    }
+
     Remove-Item -LiteralPath $runnerRecord -Force
     $emptyRange = Invoke-Controller @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-Base', $roundTwoHead)
     Assert-True ($emptyRange.ExitCode -eq 1) 'An empty later-round range was not rejected.'
     Assert-True (-not (Test-Path -LiteralPath $runnerRecord)) 'The reviewer ran for an empty range.'
 
-    $noPrMissingBase = Invoke-Controller @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-NoPr')
-    Assert-True ($noPrMissingBase.ExitCode -eq 2) '-NoPr without -Base was not rejected.'
-
     $ghPath = Join-Path $fakeBin 'gh.ps1'
     $savedGh = Get-Content -LiteralPath $ghPath -Raw
     'Write-Error "gh should not be invoked with -NoPr"; exit 99' | Set-Content -LiteralPath $ghPath -Encoding utf8NoBOM
     try {
+        $noPrFull = Invoke-Controller @(
+            '-Direction', 'to-claude', '-FocusFile', $focusFile,
+            '-NoPr', '-ModelAlias', 'opus', '-Effort', 'medium'
+        )
+        Assert-True ($noPrFull.ExitCode -eq 0) "-NoPr full-change review without -Base failed: $($noPrFull.Stderr)"
+        $noPrFullJson = $noPrFull.Stdout | ConvertFrom-Json
+        $noPrFullRecord = Get-Content -LiteralPath $runnerRecord -Raw | ConvertFrom-Json
+        Assert-True ($noPrFullJson.scope -eq 'full-change') '-NoPr without -Base did not report full-change scope.'
+        Assert-True ($noPrFullJson.base -eq $baseHead) '-NoPr without -Base did not resolve origin/HEAD merge-base.'
+        Assert-True ($noPrFullRecord.Name -eq 'review-full') '-NoPr without -Base did not use review-full session name.'
+        Assert-True (-not ((@($noPrFullRecord.AllowedTools) -join ',').Contains('gh pr'))) '-NoPr full-change unexpectedly included gh PR tools.'
+
         $noPrRun = Invoke-Controller @(
             '-Direction', 'to-claude', '-FocusFile', $focusFile,
             '-Base', $roundOneHead, '-NoPr', '-ModelAlias', 'opus', '-Effort', 'medium'
@@ -210,6 +235,15 @@ exit 0
         Assert-True ($noPrRecord.ReviewPr -eq 0) '-NoPr unexpectedly set ReviewPr.'
         Assert-True ($noPrRecord.Name -eq 'review-range') '-NoPr did not use review-range session name.'
         Assert-True (-not ((@($noPrRecord.AllowedTools) -join ',').Contains('gh pr'))) '-NoPr unexpectedly included gh PR tools.'
+    } finally {
+        $savedGh | Set-Content -LiteralPath $ghPath -Encoding utf8NoBOM
+    }
+
+    '[Console]::Error.WriteLine("no pull requests found"); exit 1' | Set-Content -LiteralPath $ghPath -Encoding utf8NoBOM
+    try {
+        $missingPr = Invoke-Controller @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-ModelAlias', 'opus', '-Effort', 'medium')
+        Assert-True ($missingPr.ExitCode -eq 1) 'Missing PR without -NoPr was not rejected.'
+        Assert-True (($missingPr.Stderr -replace '\r?\n\s*\|\s*', ' ').Contains('pass -NoPr for a bare branch')) "Missing PR error did not guide bare-branch callers to -NoPr: $($missingPr.Stderr)"
     } finally {
         $savedGh | Set-Content -LiteralPath $ghPath -Encoding utf8NoBOM
     }
@@ -300,5 +334,6 @@ process.exitCode = 1
     if ($null -eq $oldAntigravityHome) { Remove-Item Env:ANTIGRAVITY_CONFIG_DIR -ErrorAction SilentlyContinue } else { $env:ANTIGRAVITY_CONFIG_DIR = $oldAntigravityHome }
     if ($null -eq $oldRunnerRecord) { Remove-Item Env:FAKE_RUNNER_RECORD -ErrorAction SilentlyContinue } else { $env:FAKE_RUNNER_RECORD = $oldRunnerRecord }
     if ($null -eq $oldPrHead) { Remove-Item Env:FAKE_PR_HEAD -ErrorAction SilentlyContinue } else { $env:FAKE_PR_HEAD = $oldPrHead }
+    if ($null -eq $oldPrBase) { Remove-Item Env:FAKE_PR_BASE -ErrorAction SilentlyContinue } else { $env:FAKE_PR_BASE = $oldPrBase }
     if (Test-Path -LiteralPath $testRoot) { Remove-Item -LiteralPath $testRoot -Recurse -Force }
 }

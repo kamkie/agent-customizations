@@ -90,7 +90,7 @@ Intent, goal, and carried findings:
 $Focus
 
 Scope rules:
-- Start with `git diff --find-renames --unified=80 $ReviewBase..$ReviewHead`.
+- Start with ``git diff --find-renames --unified=80 $ReviewBase..$ReviewHead``.
 - Read unchanged code as context to verify callers, preserved behavior, and goal fit.
 - Check both code defects and goal fit against the stated intent: omitted or silently deferred requirements, hardcoded examples or narrow heuristics that fail on paraphrases or unseen realistic inputs, scope cuts that leave the workflow unusable, and unintended changes to existing behavior.
 - Report a finding only when this change introduces the defect or fails to meet the stated intent.
@@ -123,7 +123,7 @@ Intent and carried findings:
 $Focus
 
 Scope rules:
-- Start with `git diff --find-renames --unified=80 $ReviewBase..$ReviewHead`.
+- Start with ``git diff --find-renames --unified=80 $ReviewBase..$ReviewHead``.
 - Read unchanged code only as context for the changed range.
 - Verify that each repair fixes the underlying defect class rather than only the cited example, without introducing regressions or dropping requirements.
 - Report a new finding only when the defect is introduced by this range.
@@ -219,9 +219,6 @@ if (-not (Test-Path -LiteralPath $FocusFile -PathType Leaf)) { Exit-Invalid "Foc
 $focus = (Get-Content -LiteralPath $FocusFile -Raw).Trim()
 if ([string]::IsNullOrWhiteSpace($focus)) { Exit-Invalid 'The focus file is empty. State the change intent at minimum.' }
 $baseWasSupplied = -not [string]::IsNullOrWhiteSpace($Base)
-if ($NoPr -and $Direction -eq 'to-claude' -and -not $baseWasSupplied) {
-    Exit-Invalid '-NoPr requires -Base for a range review.'
-}
 
 # --- preflight, in the same order as the shell implementation ----------------
 Assert-Dependency -Name 'git' -Purpose 'range resolution'
@@ -239,20 +236,78 @@ if (-not [string]::IsNullOrWhiteSpace($dirty)) {
     Exit-Failed 'Uncommitted changes present. Review runs on committed state; commit first.'
 }
 
+$reviewHead = Invoke-CheckedGit @('rev-parse', 'HEAD') 'Cannot resolve HEAD.'
+$pullRequest = 0
+$prBaseRef = ''
+$runner = ''
+
+if ($Direction -eq 'to-claude') {
+    $installedSkillsRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $installedHome = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath((Split-Path -Parent $installedSkillsRoot)))
+    $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+    $copilotHome = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { Join-Path $HOME '.copilot' }
+    $antigravityConfigDir = if ($env:ANTIGRAVITY_CONFIG_DIR) { $env:ANTIGRAVITY_CONFIG_DIR } else { Join-Path $HOME '.gemini/config' }
+    $antigravityPluginHome = Join-Path $antigravityConfigDir 'plugins/agent-customizations'
+    $normalizedAgentHomes = @($codexHome, $copilotHome, $antigravityPluginHome, $antigravityConfigDir) | ForEach-Object {
+        [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($_))
+    }
+    $runnerCandidates = @(
+        if ((Split-Path -Leaf $installedSkillsRoot) -eq 'skills' -and
+            @($normalizedAgentHomes | Where-Object { $installedHome.Equals($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) {
+            Join-Path $installedSkillsRoot 'claude-runner/scripts/Invoke-ClaudeRunner.ps1'
+        }
+        if ($env:CODEX_HOME) { Join-Path $env:CODEX_HOME 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1' }
+        if ($env:COPILOT_HOME) { Join-Path $env:COPILOT_HOME 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1' }
+        if ($env:ANTIGRAVITY_CONFIG_DIR) {
+            Join-Path $env:ANTIGRAVITY_CONFIG_DIR 'plugins/agent-customizations/skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
+            Join-Path $env:ANTIGRAVITY_CONFIG_DIR 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
+        }
+        Join-Path $codexHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
+        Join-Path $copilotHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
+        Join-Path $antigravityPluginHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
+    )
+    $runner = $runnerCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+    if (-not $runner) {
+        Exit-Failed 'Install the claude-runner skill before a cross-agent review.'
+    }
+
+    if (-not $NoPr) {
+        $prInfoRaw = & gh pr view --json 'number,baseRefName'
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($prInfoRaw)) {
+            Exit-Failed 'Cannot find an open pull request for this branch; open the PR for head verification or pass -NoPr for a bare branch.'
+        }
+        $prInfo = $prInfoRaw | ConvertFrom-Json
+        if (-not $prInfo.number) {
+            Exit-Failed 'Cannot read the pull request number; open the PR for head verification or pass -NoPr for a bare branch.'
+        }
+        $pullRequest = [int]$prInfo.number
+        $prBaseRef = [string]$prInfo.baseRefName
+
+        # The reviewer reads the pull request's remote head, so a local HEAD check
+        # alone would miss unpushed repairs or another actor's push.
+        Assert-PullRequestHead -Number $pullRequest -ExpectedHead $reviewHead
+    }
+}
+
 if ([string]::IsNullOrWhiteSpace($Base)) {
-    $defaultRef = Invoke-CheckedGit @('symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD') `
-        'Cannot resolve the default branch. Pass -Base explicitly instead of guessing a name.'
-    $defaultBranch = $defaultRef -replace '^origin/', ''
-    $reviewBase = Invoke-CheckedGit @('merge-base', "origin/$defaultBranch", 'HEAD') `
-        "No merge base between origin/$defaultBranch and HEAD."
+    if (-not [string]::IsNullOrWhiteSpace($prBaseRef)) {
+        $null = Invoke-CheckedGit @('rev-parse', '--verify', "refs/remotes/origin/$prBaseRef") `
+            "Fetch origin/$prBaseRef or pass -Base explicitly."
+        $reviewBase = Invoke-CheckedGit @('merge-base', "refs/remotes/origin/$prBaseRef", 'HEAD') `
+            "No merge base between origin/$prBaseRef and HEAD."
+    } else {
+        $defaultRef = Invoke-CheckedGit @('symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD') `
+            'Cannot resolve the default branch. Pass -Base explicitly instead of guessing a name.'
+        $defaultBranch = $defaultRef -replace '^origin/', ''
+        $reviewBase = Invoke-CheckedGit @('merge-base', "origin/$defaultBranch", 'HEAD') `
+            "No merge base between origin/$defaultBranch and HEAD."
+    }
 } else {
     $reviewBase = Invoke-CheckedGit @('rev-parse', '--verify', "$Base^{commit}") "Cannot resolve base ref: $Base"
 }
 
-$reviewHead = Invoke-CheckedGit @('rev-parse', 'HEAD') 'Cannot resolve HEAD.'
 if ($reviewBase -eq $reviewHead) { Exit-Failed 'Nothing committed to review in this range.' }
 
-$pullRequest = 0
 $reviewScope = 'range'
 
 if ($Direction -eq 'to-codex') {
@@ -306,46 +361,6 @@ if ($Direction -eq 'to-codex') {
     }
 } else {
     $modelOptions = if ($ExactModel) { @{ ExactModel = $ExactModel } } else { @{ ModelAlias = $ModelAlias } }
-    $installedSkillsRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    $installedHome = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath((Split-Path -Parent $installedSkillsRoot)))
-    $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-    $copilotHome = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { Join-Path $HOME '.copilot' }
-    $antigravityConfigDir = if ($env:ANTIGRAVITY_CONFIG_DIR) { $env:ANTIGRAVITY_CONFIG_DIR } else { Join-Path $HOME '.gemini/config' }
-    $antigravityPluginHome = Join-Path $antigravityConfigDir 'plugins/agent-customizations'
-    $normalizedAgentHomes = @($codexHome, $copilotHome, $antigravityPluginHome, $antigravityConfigDir) | ForEach-Object {
-        [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($_))
-    }
-    $runnerCandidates = @(
-        if ((Split-Path -Leaf $installedSkillsRoot) -eq 'skills' -and
-            @($normalizedAgentHomes | Where-Object { $installedHome.Equals($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) {
-            Join-Path $installedSkillsRoot 'claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-        }
-        if ($env:CODEX_HOME) { Join-Path $env:CODEX_HOME 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1' }
-        if ($env:COPILOT_HOME) { Join-Path $env:COPILOT_HOME 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1' }
-        if ($env:ANTIGRAVITY_CONFIG_DIR) {
-            Join-Path $env:ANTIGRAVITY_CONFIG_DIR 'plugins/agent-customizations/skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-            Join-Path $env:ANTIGRAVITY_CONFIG_DIR 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-        }
-        Join-Path $codexHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-        Join-Path $copilotHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-        Join-Path $antigravityPluginHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-    )
-    $runner = $runnerCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
-    if (-not $runner) {
-        Exit-Failed 'Install the claude-runner skill before a cross-agent review.'
-    }
-
-    if (-not $NoPr) {
-        $prNumberRaw = & gh pr view --json number --jq .number
-        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($prNumberRaw)) {
-            Exit-Failed 'Open the pull request first; the read-only reviewer mode reviews a PR, not a bare branch.'
-        }
-        $pullRequest = [int]$prNumberRaw.Trim()
-
-        # The reviewer reads the pull request's remote head, so a local HEAD check
-        # alone would miss unpushed repairs or another actor's push.
-        Assert-PullRequestHead -Number $pullRequest -ExpectedHead $reviewHead
-    }
     $isFullChange = $FullChange -or (-not $baseWasSupplied)
     $reviewScope = if ($isFullChange) { 'full-change' } else { 'range' }
     $reviewPrompt = New-ClaudeReviewPrompt -ReviewBase $reviewBase -ReviewHead $reviewHead -Focus $focus -FullChange:$isFullChange

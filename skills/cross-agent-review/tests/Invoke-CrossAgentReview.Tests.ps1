@@ -243,7 +243,8 @@ exit 0
     try {
         $missingPr = Invoke-Controller @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-ModelAlias', 'opus', '-Effort', 'medium')
         Assert-True ($missingPr.ExitCode -eq 1) 'Missing PR without -NoPr was not rejected.'
-        Assert-True (($missingPr.Stderr -replace '\r?\n\s*\|\s*', ' ').Contains('pass -NoPr for a bare branch')) "Missing PR error did not guide bare-branch callers to -NoPr: $($missingPr.Stderr)"
+        $cleanMissingPrStderr = (($missingPr.Stderr -replace '\x1b\[[0-9;]*m', '') -replace '\r?\n\s*\|\s*', ' ') -replace '\s+', ' '
+        Assert-True ($cleanMissingPrStderr.Contains('pass -NoPr for a bare branch')) "Missing PR error did not guide bare-branch callers to -NoPr: $($missingPr.Stderr)"
     } finally {
         $savedGh | Set-Content -LiteralPath $ghPath -Encoding utf8NoBOM
     }

@@ -35,10 +35,11 @@ description: Find who owes whom a reply, decision or action, what slipped throug
 3. Assign the next step from evidence of a request, commitment, decision,
    deadline or escalation duty. A copied recipient, alert or backup role alone
    leaves ownership unproven. Flag unclear ownership and missed triggers.
-4. Carry each unresolved item until evidence shows resolution, expiry or
-   supersession. An overdue promise still needs attention. When evidence is
-   stale, inaccessible or incomplete, mark the affected status unverified,
-   retaining the last successful verification date and the gap.
+4. Date each status by the latest successful check of that obligation.
+   When evidence is stale, inaccessible or incomplete, mark the status
+   unverified and give the gap and last successful check if known.
+   In reports, carry open items until evidence shows resolution, expiry
+   or supersession. An overdue promise still needs attention.
 
 ## Return the result
 

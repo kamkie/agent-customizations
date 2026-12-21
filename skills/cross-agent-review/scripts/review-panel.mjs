@@ -220,9 +220,7 @@ export async function main(args, run = invoke) {
     const base = (!state.head || useFullRange) ? resolveBase(v.base || state.baseRef, targetBranch, head) : state.head
     if (base === head) throw Error('No new committed range')
     git('merge-base','--is-ancestor',base,head)
-    let defaultBase
-    try { defaultBase = git('merge-base', 'refs/remotes/origin/HEAD', head) } catch { defaultBase = null }
-    const customBase = Boolean(v.base || state.baseRef || !defaultBase || base !== defaultBase)
+    const fullChange = !state.head || useFullRange || state.round === 0
     if (state.pending && (state.pending.head !== head || state.pending.base !== base ||
         state.pending.focus !== hash(focus))) {
       // Preserve charges after invalidation, never reuse stale responses.
@@ -238,8 +236,11 @@ export async function main(args, run = invoke) {
     if (useFullRange) {
       focusLines.push('Prior round auto-advanced on a new commit without recorded triage; reviewing the full branch range.')
     }
+    focusLines.push(fullChange
+      ? 'Audit both code defects and goal fit against the stated intent: check for omitted or silently deferred requirements, hardcoded examples or narrow heuristics that fail on paraphrases or unseen realistic inputs, scope cuts that leave the workflow unusable, and unintended changes to existing behavior.'
+      : 'Verify that each repair fixes the underlying defect class rather than only the cited example, without introducing regressions or dropping requirements.')
     focusLines.push('Finish with ANOTHER ROUND: yes or no and explain why.')
-    const context = {base, head, pr, mr, first: !state.head, customBase, focus: focusLines.join('\n')}
+    const context = {base, head, pr, mr, first: !state.head, fullChange, focus: focusLines.join('\n')}
     try {
       context.patch = execFileSync('git', ['diff','--no-ext-diff','--no-textconv','--no-color',base,head,'--'],
         {encoding:'utf8', maxBuffer:1024 * 1024})

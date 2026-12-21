@@ -79,6 +79,10 @@ deployment targets.
   - [publish-pr-evidence](skills/publish-pr-evidence/SKILL.md) — share
     review, test and comparison reports as commit-linked GitHub PR artifacts
     with a short summary and a Markdown comment fallback.
+  - [review-follow-ups](skills/review-follow-ups/SKILL.md) — check outstanding
+    requests and commitments in chat or reconcile a recurring report's watchlist.
+    All four agents can use supplied evidence or connected sources on any OS.
+    Try “Who still needs a reply from me about the launch this week?”
   - `skills/shape-product-decisions` — evidence-labeled product shaping from an
     ambiguous request to a concrete decision and implementation handoff, shared
     by Codex, Claude Code, GitHub Copilot, and Antigravity.

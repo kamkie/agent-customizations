@@ -2,6 +2,30 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "follow-waiting",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Who am I waiting on, who is waiting on me and what fell through the cracks this week?"
+    },
+    {
+      "id": "follow-scoped",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "For the launch, check work mail and ticket comments since Monday. Which of my questions are still unanswered after matching replies across both?"
+    },
+    {
+      "id": "follow-brief",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Reconcile the open commitments in my weekly review with the latest evidence. Separate my next actions from unchanged waits and resolved requests."
+    },
+    {
+      "id": "none-follow-wording",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Rewrite the follow-up email below in a warmer tone. 'Thanks for your time. Can you send the slide deck?'"
+    },
+    {
       "id": "test-demo",
       "targets": ["codex", "claude"],
       "instructionSet": "skill-catalog",

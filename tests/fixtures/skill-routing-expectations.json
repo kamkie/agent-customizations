@@ -1,6 +1,10 @@
 {
   "schemaVersion": 1,
   "expectations": {
+    "follow-waiting": { "skill": "review-follow-ups" },
+    "follow-scoped": { "skill": "review-follow-ups" },
+    "follow-brief": { "skill": "review-follow-ups" },
+    "none-follow-wording": { "skill": "none" },
     "test-demo": { "skill": "explain-test" },
     "test-failure": { "skill": "explain-test" },
     "test-diagnosis": { "skill": "explain-test" },

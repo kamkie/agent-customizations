@@ -28,6 +28,7 @@
         "orchestrate-work-campaigns",
         "publish-pr-evidence",
         "review-by-change",
+        "review-follow-ups",
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",

@@ -9,9 +9,10 @@ description: Find who owes whom a reply, decision or action, what slipped throug
 
 - **Ad hoc.** Apply the requested person, project, thread, account, sources,
   dates and direction together. For example, “Who am I waiting on for the
-  migration this week, using work email only?” With no dates, use the current
-  week to date in the user's time zone. A named thread or supplied excerpt
-  defaults to its own span. Default to work accounts for connected searches.
+  migration this week, using work email only?” Default to Monday 00:00 of
+  this week through now in the user's time zone. For a named thread or
+  supplied excerpt, default to its own span instead. Default to work
+  accounts for connected searches.
   Return the answer in chat, independent of scheduled reports and memory.
 - **Inside a report.** Use the caller's window, accounts, evidence, coverage
   and prior open items for that mode. Refresh carried items even when they

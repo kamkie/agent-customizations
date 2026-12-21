@@ -42,7 +42,7 @@ Assert-PolicyMatch -Case 'short campaign trigger defaults to Ready and honors re
     -Pattern '(?s)Start delivery campaign <tracker>.*remote branch pushes.*draft\s+pull or merge requests.*CI monitoring.*opposite-agent review.*default endpoint is Ready\. Include merge or deployment when requested'
 Assert-PolicyMatch -Case 'deliver the full scope and catch omissions' `
     -Content $global `
-    -Pattern 'Deliver the full requested scope.*mockup, prototype or pilot only when requested or chosen.*dependencies against actual results.*Complete missing work within scope'
+    -Pattern 'Deliver the full requested scope.*clarification leaves it in force.*mockup, prototype or pilot only when requested or chosen.*dependencies against actual results.*Complete missing work within scope'
 
 foreach ($policy in @($controller, $controllerTemplate)) {
     if ($policy -match 'Deliver one representative pilot|After the pilot gate passes|Do not fan out before the pilot passes') {

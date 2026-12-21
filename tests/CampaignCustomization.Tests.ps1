@@ -40,12 +40,9 @@ Assert-PolicyMatch -Case 'no publication authority stops before hidden fan-out' 
 Assert-PolicyMatch -Case 'short campaign trigger defaults to Ready and honors requested rollout' `
     -Content $global `
     -Pattern '(?s)Start delivery campaign <tracker>.*remote branch pushes.*draft\s+pull or merge requests.*CI monitoring.*opposite-agent review.*default endpoint is Ready\. Include merge or deployment when requested'
-Assert-PolicyMatch -Case 'lead the full scope and catch omissions without reminders' `
+Assert-PolicyMatch -Case 'deliver the full scope and catch omissions' `
     -Content $global `
-    -Pattern 'Never substitute a mockup, pilot or prototype for the requested work.*next authorized step without waiting.*prior decisions, dependencies and actual results.*Complete missing work within scope'
-Assert-PolicyMatch -Case 'clarifying scope leaves the requested work in force' `
-    -Content $global `
-    -Pattern 'may ask whether the user wants the full implementation, a mockup, a pilot or a prototype.*Asking leaves the original request in force.*Recommend, build or run a smaller alternative only when the user requests or chooses it'
+    -Pattern 'Deliver the full requested scope.*clarification leaves it in force.*mockup, prototype or pilot only when requested or chosen.*dependencies against actual results.*Complete missing work within scope'
 
 foreach ($policy in @($controller, $controllerTemplate)) {
     if ($policy -match 'Deliver one representative pilot|After the pilot gate passes|Do not fan out before the pilot passes') {

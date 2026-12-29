@@ -447,6 +447,10 @@ rl.on("line", (line) => {
             }
         }
         $nodeExe = (Get-Command node.exe).Source
+        # Leave the machine's PATH out so an installed Codex cannot mask a failed lookup.
+        $gitBin = Split-Path -Parent (Get-Command git.exe).Source
+        $launchDirectory = Join-Path $sandbox 'launch'
+        $null = New-Item -ItemType Directory -Path $launchDirectory
         # A junction outside the checkout that leads into it.
         $hostileLink = Join-Path $sandbox 'linked-bin'
         $null = New-Item -ItemType Junction -Path $hostileLink -Target $repo
@@ -454,18 +458,18 @@ rl.on("line", (line) => {
         $gitDirectory = Join-Path $sandbox 'external.git'
         Move-Item -LiteralPath (Join-Path $repo '.git') -Destination $gitDirectory
         try {
-            $external = Invoke-ProcessCaptured -FilePath $nodeExe -WorkingDirectory $trustedBin -Arguments @($nodeRunner, '--cwd', $repo, '--commit', $headSha, '--json') -EnvOverrides @{
-                PATH = "$repo;$trustedBin;$env:PATH"; CODEX_APP_REVIEW_BIN = ''; HOSTILE_MARK = $hostileMark; GIT_DIR = $gitDirectory; GIT_WORK_TREE = '.'
+            $external = Invoke-ProcessCaptured -FilePath $nodeExe -WorkingDirectory $launchDirectory -Arguments @($nodeRunner, '--cwd', $repo, '--commit', $headSha, '--json') -EnvOverrides @{
+                PATH = "$repo;$trustedBin;$gitBin"; CODEX_APP_REVIEW_BIN = ''; HOSTILE_MARK = $hostileMark; GIT_DIR = $gitDirectory; GIT_WORK_TREE = '.'
             }
         } finally {
             Move-Item -LiteralPath $gitDirectory -Destination (Join-Path $repo '.git')
         }
         Assert-True ($external.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $hostileMark)) "Trusted a checkout with an external Git directory: $($external.Stderr)"
         foreach ($case in @(
-                @{ Path = ".;;$trustedBin;$env:PATH"; Exit = 0; Label = 'trusted launcher on PATH' },
-                @{ Path = "$repo;$hostileLink;$trustedBin;$env:PATH"; Exit = 0; Label = 'checkout on PATH before a trusted launcher' },
-                @{ Path = "$repo;$hostileLink;$(Split-Path -Parent (Get-Command git.exe).Source)"; Exit = 1; Label = 'only the checkout on PATH' },
-                @{ Path = ".;$(Split-Path -Parent (Get-Command git.exe).Source)"; Exit = 1; Label = 'no launcher on PATH' })) {
+                @{ Path = ".;;$trustedBin;$gitBin"; Exit = 0; Label = 'trusted launcher on PATH' },
+                @{ Path = "$repo;$hostileLink;$trustedBin;$gitBin"; Exit = 0; Label = 'checkout on PATH before a trusted launcher' },
+                @{ Path = "$repo;$hostileLink;$gitBin"; Exit = 1; Label = 'only the checkout on PATH' },
+                @{ Path = ".;$gitBin"; Exit = 1; Label = 'no launcher on PATH' })) {
             $localRun = Invoke-ProcessCaptured -FilePath $nodeExe -WorkingDirectory $repo -Arguments @($nodeRunner, '--commit', $headSha, '--json') -EnvOverrides @{
                 PATH = $case.Path; CODEX_APP_REVIEW_BIN = ''; HOSTILE_MARK = $hostileMark
             }

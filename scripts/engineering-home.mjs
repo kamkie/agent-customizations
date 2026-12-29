@@ -7,7 +7,12 @@ import {mkdirSync, mkdtempSync, lstatSync, readFileSync, renameSync, rmSync, wri
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 
-const prefix = 'packages/sdlc/'
+const packages = new Set(['sdlc', 'sdlc-full', 'technologies', 'ops'])
+const prefixFor = id => 'packages/' + id + '/'
+function packageId(id) {
+  requireValue(packages.has(id), 'Unknown workflow package: ' + id)
+  return id
+}
 const receipt = 'UPSTREAM.json'
 const text = bytes => new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes)
 const lf = content => content.replaceAll('\r\n', '\n')
@@ -37,10 +42,10 @@ function portable(path) {
   return path
 }
 
-function select(workflow) {
-  requireValue(workflow.schema === 1 && workflow.id === 'sdlc' &&
+function select(workflow, id) {
+  requireValue(workflow.schema === 1 && workflow.id === id &&
     Array.isArray(workflow.requires) && workflow.examples && !Array.isArray(workflow.examples) &&
-    typeof workflow.examples === 'object' && Object.keys(workflow.examples).length, 'Invalid SDLC workflow')
+    typeof workflow.examples === 'object' && Object.keys(workflow.examples).length, 'Invalid workflow package: ' + id)
   const files = ['workflow.json', workflow.entry, ...workflow.requires]
   for (const {guide, test} of Object.values(workflow.examples)) files.push(guide, test)
   const names = new Set([receipt.toLowerCase(), 'license'])
@@ -52,7 +57,8 @@ function select(workflow) {
   return files.sort()
 }
 
-function release(repo, rev) {
+function release(repo, rev, id = 'sdlc') {
+  const prefix = prefixFor(packageId(id))
   const revision = git(repo, ['rev-parse', '--verify', '--end-of-options', rev + '^{commit}']).trim()
   const records = git(repo, ['ls-tree', '-rz', revision, '--', 'LICENSE', prefix]).split('\0')
   const tree = new Map()
@@ -65,7 +71,7 @@ function release(repo, rev) {
   const manifest = blob(prefix + 'workflow.json')
   const workflow = JSON.parse(manifest)
   const files = new Map([['LICENSE', blob('LICENSE')]])
-  for (const path of select(workflow)) {
+  for (const path of select(workflow, id)) {
     files.set(path, path === 'workflow.json' ? manifest : blob(prefix + path))
   }
   const metadata = {
@@ -94,30 +100,60 @@ function write(root, path, value) {
   writeFileSync(file, value, {flag: 'wx'})
 }
 
-function snapshot({repo, rev, out, home}) {
-  const {files, metadata, entry} = release(repo, rev)
+function snapshot({repo, rev, out, home, package: selected = ['sdlc']}) {
+  const selections = selected.map(value => {
+    const [id, pin, ...rest] = value.split('@')
+    requireValue(!rest.length && (pin === undefined || /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(pin)), 'Expected a full Git object ID: ' + value)
+    packageId(id)
+    return {id, pin}
+  })
+  requireValue(selections.length > 0 && new Set(selections.map(item => item.id)).size === selections.length, 'Duplicate workflow package')
+  requireValue(home || selections.length === 1, 'Multiple packages require --home')
+  const revision = git(repo, ['rev-parse', '--verify', '--end-of-options', rev + '^{commit}']).trim()
+  const releases = selections.map(({id, pin}) => {
+    const pack = release(repo, pin || revision, id)
+    requireValue(!pin || pack.metadata.revision === pin, 'Package pin must identify a commit: ' + pin)
+    return {id, ...pack}
+  })
+  const {id, files, metadata, entry} = releases[0]
   // Build next to the destination and publish the complete directory in one rename.
   const stage = mkdtempSync(join(dirname(out), '.engineering-'))
   try {
-    // Keep the staging area private, but create the export with the user's umask.
     const output = join(stage, 'output')
     mkdirSync(output)
-    const target = home ? join(output, 'sdlc') : output
-    for (const [path, value] of files) write(target, path, value)
+    for (const pack of releases) {
+      const target = home ? join(output, pack.id) : output
+      for (const [path, value] of pack.files) write(target, path, value)
+    }
     if (home) {
       for (const name of ['README.md', 'AGENTS.md', 'CLAUDE.md']) {
-        const page = readFileSync(new URL('./engineering-home/' + name + '.in', import.meta.url), 'utf8')
+        let page = readFileSync(new URL('./engineering-home/' + name + '.in', import.meta.url), 'utf8')
+          .replaceAll('sdlc/', id + '/')
+          .replaceAll('`sdlc`', '`' + id + '`')
           .replaceAll('{{entry}}', entry)
-          .replaceAll('{{handoff}}', files.has('handoff.md') ? '[handoff](sdlc/handoff.md)' : 'handoff')
-        for (const [, path] of page.matchAll(/\]\(sdlc\/([^)]+)\)/g)) {
+          .replaceAll('{{handoff}}', files.has('handoff.md') ? '[handoff](' + id + '/handoff.md)' : 'handoff')
+        for (const [, path] of page.matchAll(new RegExp('\\]\\(' + id + '/([^)]+)\\)', 'g'))) {
           requireValue(files.has(path), 'Missing starter link target: ' + path)
+        }
+        if (name === 'AGENTS.md' && releases.length > 1) {
+          page += '\nSee the [home page](README.md#other-selected-workflows) to choose among the other selected workflows.\n'
+        }
+        if (id !== 'sdlc' && name === 'README.md') {
+          page = page.replace('This exercises the supplied examples, including local HTTP.',
+            'This exercises the supplied examples.')
+        }
+        if (name === 'README.md' && releases.length > 1) {
+          page += '\n## Other selected workflows\n\n' + releases.slice(1).map(pack =>
+            '- [' + pack.id + '](' + pack.id + '/' + pack.entry + ')').join('\n') + '\n'
         }
         write(output, name, page)
       }
     }
     requireValue(!lstatSync(out, {throwIfNoEntry: false}), 'Destination already exists: ' + out)
     renameSync(output, out)
-    return {revision: metadata.revision, directory: home ? join(out, 'sdlc') : out, count: files.size}
+    const result = {revision: metadata.revision, directory: home ? join(out, id) : out, count: files.size}
+    if (releases.length > 1) result.directories = releases.map(pack => join(out, pack.id))
+    return result
   } finally {
     rmSync(stage, {recursive: true})
   }
@@ -125,16 +161,19 @@ function snapshot({repo, rev, out, home}) {
 
 function inspect(from, repo) {
   const metadata = JSON.parse(requireValue(local(from, receipt), 'Missing ' + receipt))
+  const match = /^packages\/(sdlc|sdlc-full|technologies|ops)\/$/.exec(metadata.source)
+  requireValue(match, 'Invalid ' + receipt)
+  const id = match[1]
   requireValue(metadata.schema === 1 && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(metadata.revision) &&
-    metadata.source === prefix && metadata.files?.['workflow.json'] && metadata.files.LICENSE, 'Invalid ' + receipt)
-  const base = repo && release(repo, metadata.revision)
+    metadata.source === prefixFor(id) && metadata.files?.['workflow.json'] && metadata.files.LICENSE, 'Invalid ' + receipt)
+  const base = repo && release(repo, metadata.revision, id)
   if (base) requireValue(isDeepStrictEqual(metadata, base.metadata), 'Import metadata differs from the pinned source')
   const changes = []
   for (const [path, digest] of Object.entries(metadata.files)) {
     const content = local(from, path)
     if (content === undefined || hash(content) !== digest) changes.push(path)
   }
-  return {base, revision: metadata.revision, changes}
+  return {base, id, revision: metadata.revision, changes}
 }
 
 function reconcile(dir, path, previous, current, next) {
@@ -152,8 +191,8 @@ function reconcile(dir, path, previous, current, next) {
 }
 
 function update({repo, rev, from, preview, resolved = []}) {
-  const {base, changes} = inspect(from, repo)
-  const next = release(repo, rev)
+  const {base, id, changes} = inspect(from, repo)
+  const next = release(repo, rev, id)
   const paths = new Set([...base.files.keys(), ...next.files.keys()])
   for (const path of resolved) {
     requireValue(paths.has(path) && path !== receipt && base.files.get(path) !== next.files.get(path),
@@ -210,11 +249,11 @@ function main() {
     options: {
       repo: {type: 'string'}, rev: {type: 'string'}, from: {type: 'string'},
       out: {type: 'string'}, home: {type: 'boolean'}, preview: {type: 'boolean'},
-      resolved: {type: 'string', multiple: true},
+      resolved: {type: 'string', multiple: true}, package: {type: 'string', multiple: true},
     },
   })
   const commands = {
-    export: {required: ['repo', 'rev', 'out'], optional: ['home'], run: snapshot},
+    export: {required: ['repo', 'rev', 'out'], optional: ['home', 'package'], run: snapshot},
     status: {required: ['from'], optional: ['repo'], run: ({from, repo}) => {
       const {revision, changes} = inspect(from, repo)
       return {revision, changes}

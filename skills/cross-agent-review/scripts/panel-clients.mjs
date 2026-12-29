@@ -80,11 +80,12 @@ export function diagnostic(file, code, stdout, stderr) {
   return stderr.trim().split(/\r?\n/).at(-1) || file + ' exited ' + code
 }
 
-const withoutGit = env => Object.fromEntries(Object.entries(env).filter(([key]) => !/^GIT_(?!CEILING_DIRECTORIES$)/i.test(key)))
+const withoutGit = env => Object.fromEntries(Object.entries(env).filter(([key]) => !/^GIT_/i.test(key)))
 
-export function clientEnv(file, env = process.env) {
-  // Diff-only reviewers must not reach the checkout through an inherited GIT_DIR.
-  if (['agy','copilot'].includes(file)) return withoutGit(env)
+export function clientEnv(file, env = process.env, cwd = process.cwd()) {
+  // Diff-only reviewers must not reach a checkout through an inherited GIT_DIR
+  // or by searching above their temporary directory.
+  if (['agy','copilot'].includes(file)) return {...withoutGit(env), GIT_CEILING_DIRECTORIES: dirname(resolve(cwd))}
   // Claude Desktop hides transcripts marked with the `claude -p` default,
   // sdk-cli. Name the real origin so the review appears in its session list.
   return file === 'claude' ? {...env, CLAUDE_CODE_ENTRYPOINT: 'cross-agent-review'} : env
@@ -92,7 +93,7 @@ export function clientEnv(file, env = process.env) {
 
 export function execute(file, args, cwd, input = '') {
   return new Promise((resolve, reject) => {
-    const env = clientEnv(file)
+    const env = clientEnv(file, process.env, cwd)
     const child = spawn(file, args, {cwd, env, windowsHide: true})
     let stdout = '', stderr = ''
     child.on('error', reject)
@@ -245,7 +246,6 @@ export function identifyRepository(dir, prUrl, checkout = process.cwd()) {
   const git = (cwd, ...args) => execFileSync('git', args,
     {cwd, env:withoutGit(process.env), encoding:'utf8', stdio:['ignore','pipe','ignore'], windowsHide:true}).trim()
   try {
-    // Even without an identity, this keeps Git from finding a checkout above the directory.
     git(dir, 'init', '--quiet', '--template=')
     // A fork's origin is not the reviewed project. Read the configured value
     // because `remote get-url` applies insteadOf mirrors. Git fetches from the first.

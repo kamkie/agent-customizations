@@ -256,8 +256,11 @@ test('the Copilot directory records only the repository identity', () => {
     assert.deepEqual(readdirSync(target), ['.git'])
     assert.equal(existsSync(join(target, '.git', 'hooks')), false)
     assert.equal(existsSync(join(root, 'elsewhere')), false)
-    // No origin: the review still runs, unlisted and without finding a checkout above it.
+    // A reviewer cannot find a checkout above its directory, even one that is no repository.
     git(root, 'init', '--quiet')
+    assert.throws(() => execFileSync('git', ['rev-parse', '--git-dir'],
+      {cwd:unlinked, env:clientEnv('copilot', process.env, unlinked), stdio:'ignore'}))
+    // No origin: the review still runs, only unlisted.
     identifyRepository(unlinked, undefined, plain)
     assert.equal(git(unlinked, 'rev-parse', '--show-cdup'), '')
     assert.equal(git(unlinked, 'remote'), '')
@@ -496,7 +499,8 @@ test('direct Claude reviews carry a visible origin and a recognizable session na
   assert.equal(inherited.CLAUDE_CODE_ENTRYPOINT, 'claude-desktop')
   assert.equal(clientEnv('codex', inherited), inherited)
   for (const file of ['agy','copilot'])
-    assert.deepEqual(clientEnv(file, {PATH:'bin', GIT_DIR:'checkout/.git', git_work_tree:'checkout'}), {PATH:'bin'})
+    assert.deepEqual(clientEnv(file, {PATH:'bin', GIT_DIR:'checkout/.git', git_work_tree:'checkout'}, join(tmpdir(), 'review')),
+      {PATH:'bin', GIT_CEILING_DIRECTORIES:tmpdir()})
   const session = context => {
     const args = claudeDirectArgs({name:'opus', effort:'medium'}, context)
     return args[args.indexOf('--name') + 1]

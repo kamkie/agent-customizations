@@ -742,7 +742,7 @@ async function runTurn(client, threadId, startFn) {
   let activeThreadId = threadId;
   const buffered = [];
   let lastAgentMessage = "";
-  let lastVoteMessage = "";
+  const finalAnswers = [];
   let reviewText = "";
   const commandsRun = [];
   let errorObj = null;
@@ -786,8 +786,7 @@ async function runTurn(client, threadId, startFn) {
           commandsRun.push(item.command);
         } else if (item.type === "agentMessage" && typeof item.text === "string") {
           lastAgentMessage = item.text;
-          // A Stop hook can add a short closing message after the review itself.
-          if (/ANOTHER ROUND:/i.test(item.text)) lastVoteMessage = item.text;
+          if (item.phase === "final_answer") finalAnswers.push(item.text);
         } else if (item.type === "exitedReviewMode" && typeof item.review === "string") {
           reviewText = item.review;
         } else if (item.type === "reasoning" && item.summary) {
@@ -850,7 +849,9 @@ async function runTurn(client, threadId, startFn) {
       threadId: activeThreadId,
       turnId: finalTurn?.id ?? turnId,
       status,
-      reviewText: reviewText || lastVoteMessage || lastAgentMessage,
+      // A Stop hook can add a closing message after the answer, so keep every
+      // final answer. Older servers report no phase; use their last message.
+      reviewText: reviewText || finalAnswers.join("\n\n") || lastAgentMessage,
       commandsRun,
       error: status === "completed" ? (finalTurn?.error ?? null) : (finalTurn?.error ?? errorObj ?? null)
     };

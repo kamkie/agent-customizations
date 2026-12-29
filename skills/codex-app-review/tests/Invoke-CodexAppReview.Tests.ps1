@@ -133,9 +133,13 @@ rl.on("line", (line) => {
       }
       send({ method: "item/started", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
       send({ method: "item/completed", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
-      send({ method: "item/completed", params: { threadId: tid, item: { type: "agentMessage", text: "No defects found.\n\nANOTHER ROUND: no — clean diff." } } });
+      const say = (text, phase) => send({ method: "item/completed", params: { threadId: tid, item: { type: "agentMessage", text, phase } } });
       if (behavior === "stop-hook") {
-        send({ method: "item/completed", params: { threadId: tid, item: { type: "agentMessage", text: "**Next:** no further action required" } } });
+        say("I will finish with ANOTHER ROUND: later.", "commentary");
+        say("VERDICT intro v3: CHANGES\nBLOCKING: fix the title.", "final_answer");
+        say("**Next:** no further action required", "final_answer");
+      } else {
+        say("No defects found.\n\nANOTHER ROUND: no — clean diff.");
       }
       if (behavior === "turn-failed") {
         send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "failed", error: { message: "429 quota exceeded" } } } });
@@ -327,12 +331,14 @@ rl.on("line", (line) => {
     Assert-True ($jsonTransient.status -eq 'completed') 'Expected completed status after transient retry.'
     Assert-True ($null -eq $jsonTransient.error) "Expected null error after successful completion, got: $($jsonTransient.error)"
 
-    # 5b2. A closing message added by a Stop hook does not replace the review
-    $hookRun = Invoke-NodeRunner @('--cwd', $repo, '--commit', $headSha, '--json') @{
+    # 5b2. A closing message added by a Stop hook does not replace the answer, and commentary is not part of it
+    $hookRun = Invoke-NodeRunner @('--cwd', $repo, '--prompt', 'Judge intro v3.', '--json') @{
         CODEX_APP_REVIEW_BIN = $fakeServer
         FAKE_BEHAVIOR = 'stop-hook'
     }
-    Assert-True (($hookRun.Stdout | ConvertFrom-Json).reviewText -match 'No defects found') "Lost the review behind a closing message: $($hookRun.Stdout)"
+    $hookReply = ($hookRun.Stdout | ConvertFrom-Json).reviewText
+    Assert-True ($hookReply.StartsWith('VERDICT intro v3: CHANGES') -and $hookReply.Contains('BLOCKING')) "Lost the answer behind a closing message: $hookReply"
+    Assert-True (-not $hookReply.Contains('ANOTHER ROUND')) "Commentary leaked into the answer: $hookReply"
 
     # 5b3. Custom prompts can use the configured sandbox and save the reply; reviews cannot loosen the sandbox
     $rpcLogPrompt = Join-Path $sandbox 'rpc-prompt.jsonl'

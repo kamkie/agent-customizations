@@ -67,6 +67,13 @@ function difference(before, after) {
 
 const normalize = path => process.platform === 'win32' ? path.replaceAll('\\', '/').toLowerCase() : path
 
+function commandRoot(path) {
+  const local = process.platform === 'win32' ? /^[a-z]:\//.test(path) : path.startsWith('/')
+  if (!local) return path
+  try { return normalize(realpathSync.native(path)) }
+  catch { return path }
+}
+
 // Normalize only recognized -File operands. A legacy installation has its
 // own root. A moved export must still expose commands aimed at the old one.
 function bindings(value, entries, home, relocate) {
@@ -80,7 +87,7 @@ function bindings(value, entries, home, relocate) {
       if (!entry) return full
       const suffix = '/' + normalize(entry.script)
       const root = actual.slice(0, -suffix.length)
-      return '-File "' + (relocate || root === prefix ? canonical : root) + suffix + '"'
+      return '-File "' + (relocate || root === prefix ? canonical : commandRoot(root)) + suffix + '"'
     })
   })
 }

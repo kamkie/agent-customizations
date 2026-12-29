@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
-import {copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs'
+import {copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import test from 'node:test'
 import {fileURLToPath} from 'node:url'
@@ -182,6 +182,27 @@ test('legacy comparison recognizes hooks at the other installation root', () => 
     assert.equal(inspect(base, name, 1, '--legacy-home', home).changed[0].state, 'modified')
     if (process.platform === 'win32') assert.ok(inspect(base.toLowerCase(), name).clean)
   }
+})
+
+test('a command rooted at an alias resolves only while it names this home', t => {
+  const alias = join(temp, 'alias parent')
+  const original = join(temp, 'Compatibility')
+  const legacy = join(temp, 'aliased install')
+  cpSync(join(original, 'codex'), legacy, {recursive: true})
+  const link = join(alias, 'codex')
+  mkdirSync(alias)
+  symlinkSync(legacy, link, process.platform === 'win32' ? 'junction' : 'dir')
+  t.after(() => { if (existsSync(link)) unlinkSync(link) })
+  const file = join(legacy, 'hooks.json')
+  const settings = JSON.parse(readFileSync(file), (key, value) =>
+    typeof value === 'string' ? value.replaceAll(join(original, 'codex'), link)
+      .replaceAll(join(original, 'codex').replaceAll('\\', '/'), link.replaceAll('\\', '/')) : value)
+  writeFileSync(file, JSON.stringify(settings))
+  assert.deepEqual(inspect(base, 'codex', 0, '--legacy-home', legacy).localSettings, [])
+  unlinkSync(link)
+  assert.ok(inspect(base, 'codex', 1, '--legacy-home', legacy).hooks.some(item => item.state === 'wrong-binding'))
+  symlinkSync(join(original, 'codex'), link, process.platform === 'win32' ? 'junction' : 'dir')
+  assert.ok(inspect(base, 'codex', 1, '--legacy-home', legacy).hooks.some(item => item.state === 'wrong-binding'))
 })
 
 test('retired Antigravity handlers are visible even when the script is gone', () => {

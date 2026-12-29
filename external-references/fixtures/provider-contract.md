@@ -21,3 +21,6 @@ Inspect the conditional request header, the declared 200 headers and whether
 A missing declaration is a contract difference. Reproduce the actual read to
 determine its effect. Record any untested version pair, including the rollback
 combination.
+
+Use the [worked comparison](contract-evidence.md) to distinguish a stale
+generated client from a current client that mishandles the wire response.

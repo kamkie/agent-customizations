@@ -115,6 +115,11 @@ independent examples. A missing series leaves the outcome open. A failed
 migration and a committed deletion need different recovery checks. A shared
 fixture can make an otherwise independent test fail.
 
+## Contract evidence across implementations
+
+B011 compares [what each observation establishes](fixtures/contract-evidence.md)
+and exercises a stale client view before regeneration.
+
 ## Batch records
 
 ```json
@@ -375,6 +380,32 @@ fixture can make an otherwise independent test fail.
       "Synthetic fixtures do not establish live service health or actual recovery."
     ],
     "next": "Compare equivalent observations and exercise recovery in the owning environment."
+  },
+  {
+    "id": "B011",
+    "owner": "API contracts",
+    "question": "Which observable behavior can a mock, a predicate, an HTTP check or a generated client establish?",
+    "checkpoint": "extracted",
+    "sources": {
+      "HTTP-SEM": "RFC 9110",
+      "OAS301": "3.0.1"
+    },
+    "consumers": [
+      {
+        "id": "contract-evidence",
+        "units": [
+          "HTTP-SEM-U3",
+          "HTTP-SEM-U1",
+          "OAS301-U1",
+          "OAS301-U2"
+        ],
+        "adoption": "proposed"
+      }
+    ],
+    "gaps": [
+      "Only the owning project can establish gateway behavior and compatibility of its generated clients."
+    ],
+    "next": "Compare a known item across readers. Substitute the next provider schema and replay the real consumer."
   }
 ]
 ```

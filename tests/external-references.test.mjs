@@ -55,6 +55,23 @@ test('a stale reading exposes affected consumers without changing adoption', () 
   assert.deepEqual(unit.uses, JSON.parse(saved).units[0].uses)
 })
 
+test('a question can precede discovery of the first source', () => {
+  const pending = {
+    id: 'B001', owner: 'HTTP', question: 'Which status is returned?', checkpoint: 'in-progress',
+    sources: {}, consumers: [], gaps: ['No primary source yet'], next: 'Identify the standard',
+  }
+  const data = {register: [], digests: [], fixtures: new Map(), batches: [pending]}
+  assert.deepEqual(buildIndex(data).units, [])
+  pending.gaps = []
+  assert.throws(() => buildIndex(data), /expected consumers or an explicit gap/)
+  pending.gaps = ['No primary source yet']
+  pending.checkpoint = 'extracted'
+  assert.throws(() => buildIndex(data), /missing source editions/)
+  pending.checkpoint = 'in-progress'
+  pending.sources = []
+  assert.throws(() => buildIndex(data), /invalid sources map/)
+})
+
 test('an interrupted batch can identify a precise gap and later reuse a shared fact', () => {
   const copy = structuredClone(catalog)
   const pending = {

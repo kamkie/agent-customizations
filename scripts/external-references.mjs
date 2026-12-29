@@ -47,7 +47,7 @@ export function readCatalog() {
 }
 
 export function buildIndex({register, batches, digests, fixtures}) {
-  check(Array.isArray(register) && register.length, 'Empty source register')
+  check(Array.isArray(register), 'Invalid source register')
   check(Array.isArray(batches) && batches.length, 'Empty batch tracker')
   const sources = new Map()
   const urls = new Map()
@@ -99,10 +99,11 @@ export function buildIndex({register, batches, digests, fixtures}) {
     check(/^B[0-9]{3,}$/.test(id), 'Invalid batch ID: ' + id)
     add(questions, id, batch, 'tracker')
     check(['in-progress', 'extracted'].includes(batch.checkpoint), id + ': invalid checkpoint')
-    check(scope && typeof scope === 'object' && !Array.isArray(scope) && Object.keys(scope).length,
-      id + ': missing source editions')
     check(Array.isArray(gaps) && gaps.every(gap => typeof gap === 'string' && gap.trim()), id + ': invalid gaps')
     check(Array.isArray(consumers) && (consumers.length || gaps.length), id + ': expected consumers or an explicit gap')
+    check(scope && typeof scope === 'object' && !Array.isArray(scope), id + ': invalid sources map')
+    const discovering = batch.checkpoint === 'in-progress' && !consumers.length && gaps.length
+    check(Object.keys(scope).length || discovering, id + ': missing source editions')
     const seen = new Set()
     const covered = new Set()
     for (const consumer of consumers) {

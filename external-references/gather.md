@@ -10,7 +10,9 @@ Example request
 
 1. Read the [tracker](batches.md). Reuse the batch ID and its checkpoint when
    continuing. For a new question, add an `in-progress` entry with its
-   intended evidence, owner and next step. A batch can start with a gap.
+   intended evidence, owner and next step. Before discovering the first
+   source, start with `"sources": {}`, `"consumers": []` and a gap describing
+   the missing evidence. Add the source editions as you identify them.
 2. Check the [register](register.md) for the publisher, canonical URL, aliases
    and edition. Prefer original standards, release notes, implementation
    sources and tests. Resolve redirects during this step. Record an older URL

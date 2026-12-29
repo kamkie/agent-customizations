@@ -105,6 +105,22 @@ test('campaign and comparison text follow available procedures', () => {
   }
 })
 
+test('comparison hints follow single extras, dependency expansion and combined choices', () => {
+  for (const [extra, expected] of [
+    ['compare-code', '`compare-code`'],
+    ['compare-screenshots', '`compare-screenshots`'],
+    ['ux-review', '`compare-screenshots`'],
+    ['review-by-change', '`compare-code` and `review-by-change`'],
+  ]) {
+    const {out, targets: {codex}} = build('extra-' + extra, 'source', '-Target', 'Codex', '-IncludeSkill', extra)
+    const text = read(join(out, codex.directory, codex.instructions))
+    assert.ok(text.includes('evidence, ' + expected + ' for interactive comparisons, `modernize-pr`'), extra)
+  }
+  const all = full.targets.codex
+  const body = read(join(full.out, all.directory, all.instructions))
+  assert.ok(body.includes('`compare-code`, `compare-screenshots` and `review-by-change` for interactive comparisons,'))
+})
+
 test('dependency closure handles cycles, unavailable mappings and manual additions', () => {
   const {targets: selected} = build('extra', 'planning', '-IncludeSkill', 'execute-campaign-work-item')
   for (const [name, current] of Object.entries(selected)) {

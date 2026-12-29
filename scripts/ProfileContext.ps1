@@ -49,7 +49,6 @@ function Get-ProfileContext($Config, $spec) {
         Helpers = $helpers
         Unavailable = @($requested | Where-Object { $_ -cnotin $Config.skills } | Sort-Object)
         Campaign = 'orchestrate-work-campaigns' -cin $visible
-        Comparisons = 'review-by-change' -cin $visible
     }
 }
 
@@ -59,10 +58,13 @@ function Get-ContextInstructions([string]$Text, $Selection) {
     if (!$Selection.Campaign) {
         $Text = Remove-ProfileSpan $Text '(?m)^`Start delivery campaign <tracker>`[^\n]*\n\n'
     }
-    if (!$Selection.Comparisons) {
-        $Text = Remove-ProfileSpan $Text ' `compare-code`, `compare-screenshots` and `review-by-change` for interactive comparisons,'
-    } elseif ('compare-screenshots' -notin $Selection.Visible) {
-        $Text = Remove-ProfileSpan $Text ', `compare-screenshots`'
+    $clause = ' `compare-code`, `compare-screenshots` and `review-by-change` for interactive comparisons,'
+    $names = @('compare-code', 'compare-screenshots', 'review-by-change' |
+        Where-Object { $_ -cin $Selection.Visible } | ForEach-Object { '`' + $_ + '`' })
+    if (!$names.Count) {
+        $Text = Remove-ProfileSpan $Text ([regex]::Escape($clause))
+    } elseif ($names.Count -lt 3) {
+        $Text = $Text.Replace($clause, ' ' + ($names -join ' and ') + ' for interactive comparisons,')
     }
     $Text
 }

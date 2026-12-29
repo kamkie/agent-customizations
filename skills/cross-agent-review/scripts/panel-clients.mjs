@@ -55,7 +55,24 @@ export function claudeDiagnostic(log) {
   return log.trim().split(/\r?\n/).findLast(line => line && !line.trimStart().startsWith('{'))
 }
 
+// Turn codex-app-review's structured error into text that failure() classifies.
+export function codexFailure(stdout) {
+  let error
+  try { error = JSON.parse(stdout).error } catch { return }
+  if (!error) return
+  const info = error.codexErrorInfo
+  const kind = typeof info === 'string' ? info : Object.keys(info ?? {})[0] ?? ''
+  const status = info?.[kind]?.httpStatusCode
+  const hint = kind === 'unauthorized' ? 'authentication failed'
+    : /(Limit|Budget)Exceeded$/.test(kind) ? 'quota exceeded'
+    : /^(serverOverloaded|flexUnavailable|policyCapacityUnavailable|internalServerError)$/.test(kind) ? 'unavailable'
+    : status ? 'HTTP ' + status : ''
+  return [error.message, error.additionalDetails, hint].filter(Boolean).join('\n')
+}
+
 export function diagnostic(file, code, stdout, stderr) {
+  const codexCause = file === process.execPath && codexFailure(stdout)
+  if (codexCause) return codexCause
   const events = lines(stdout)
   if (file === 'pwsh' && events.at(-1)?.transportError) return events.at(-1).transportError
   const error = events.findLast(e => e.type === 'session.error' || e.event === 'result' && e.result?.error)
@@ -70,7 +87,7 @@ export function diagnostic(file, code, stdout, stderr) {
       if (cause) return cause
     } catch { /* The wrapper's own diagnostic is still available. */ }
   }
-  const codexError = /^\[codex-app-review\]\s*(?:Codex error|Failed):\s*(.+)$/m.exec(stderr)?.[1]?.trim()
+  const codexError = /^\[codex-app-review\]\s*(?:Codex error|Failed):\s*([^]+?)\s*(?=^\[codex-app-review\]|(?![^]))/m.exec(stderr)?.[1]
   if (codexError) return codexError
   return stderr.trim().split(/\r?\n/).at(-1) || file + ' exited ' + code
 }

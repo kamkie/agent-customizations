@@ -353,6 +353,11 @@ if ($Direction -eq 'to-codex') {
         }
         [Console]::Error.WriteLine($verdict)
     } else {
+        try { $failure = ($reply | Out-String | ConvertFrom-Json).error } catch { $failure = $null }
+        if ($failure) {
+            $diagnostics = @($failure.message, $failure.additionalDetails, ($failure.codexErrorInfo | ConvertTo-Json -Compress)) |
+                Where-Object { $_ -and $_ -ne 'null' }
+        }
         @{transportError = ($diagnostics -join [Environment]::NewLine)} | ConvertTo-Json -Compress
     }
 } else {

@@ -232,6 +232,21 @@ test('native diagnostics survive generic exit messages, even before a final resu
   }
 })
 
+test('Codex failures keep the details that decide a retry', () => {
+  const failed = error => failure(diagnostic(process.execPath, 1, JSON.stringify({status:'failed', error}), '[codex-app-review] Failed: x'))
+  assert.deepEqual(failed({message:'429 quota exceeded\nRetry-After: 12'}), {kind:'transient', delay:12})
+  assert.deepEqual(failed({message:'429', additionalDetails:'Retry-After: 12'}), {kind:'transient', delay:12})
+  assert.equal(failed({message:'Request failed', codexErrorInfo:{httpConnectionFailed:{httpStatusCode:403}}}).kind, 'access')
+  assert.equal(failed({message:'Sign in', codexErrorInfo:'unauthorized'}).kind, 'access')
+  assert.equal(failed({message:'Stopped', codexErrorInfo:'usageLimitExceeded'}).kind, 'quota')
+  assert.equal(failed({message:'Busy', codexErrorInfo:'serverOverloaded'}).kind, 'transient')
+  assert.equal(failed({message:'Too long', codexErrorInfo:'contextWindowExceeded'}).kind, 'failed')
+  const startup = text => failure(diagnostic(process.execPath, 1, '', text))
+  assert.equal(startup('[codex-app-review] Failed: Request failed\nHTTP 403 forbidden\n').kind, 'access')
+  assert.equal(startup("[codex-app-review] Codex error: You've hit your usage limit. Try again later.").kind, 'quota')
+  assert.equal(startup('[codex-app-review] Codex error: Request failed\n[codex-app-review] Reasoning: billing').kind, 'failed')
+})
+
 test('review text cannot disable a provider on an unrelated wrapper failure', () => {
   const output = 'Review covers authentication, quota and 429.\nPR head mismatch'
   assert.equal(failure(diagnostic('pwsh',1,'',output)).kind,'failed')

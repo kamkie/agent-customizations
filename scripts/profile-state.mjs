@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {lstatSync, readFileSync} from 'node:fs'
+import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {isDeepStrictEqual, parseArgs} from 'node:util'
 
@@ -63,6 +63,26 @@ function difference(before, after) {
   const omitted = Object.keys(before).filter(k => !Object.hasOwn(after, k))
   const changed = Object.keys(after).filter(k => Object.hasOwn(before, k) && before[k] !== after[k])
   return {added, omitted, changed}
+}
+
+const normalize = path => path.replaceAll('\\', '/')
+
+// Normalize only recognized -File operands. A legacy installation has its
+// own root. A moved export must still expose commands aimed at the old one.
+function bindings(value, entries, home, relocate) {
+  const prefix = normalize(home)
+  const canonical = normalize(realpathSync.native(home))
+  return JSON.parse(JSON.stringify(value ?? null), (key, text) => {
+    if (!['command', 'commandWindows'].includes(key) || typeof text !== 'string') return text
+    return text.replace(/-File "([^"]+)"/, (full, path) => {
+      const actual = normalize(path)
+      const entry = entries.find(item => actual.endsWith('/' + normalize(item.script)))
+      if (!entry) return full
+      const suffix = '/' + normalize(entry.script)
+      const root = actual.slice(0, -suffix.length)
+      return '-File "' + (relocate || root === prefix ? canonical : root) + suffix + '"'
+    })
+  })
 }
 
 function audit(selected, previous, name, legacy) {
@@ -139,8 +159,9 @@ function audit(selected, previous, name, legacy) {
       continue
     }
     const commands = []
+    const current = bindings(parsed.hooks, active, home, false)
     if (file === config.hooks?.destination && selection.bindings &&
-        isDeepStrictEqual(parsed.hooks, selection.bindings)) {
+        isDeepStrictEqual(current, bindings(selection.bindings, active, home, Boolean(legacy)))) {
       const index = changed.findIndex(item => item.file === file && item.state === 'modified')
       if (index >= 0) {
         changed.splice(index, 1)
@@ -151,19 +172,20 @@ function audit(selected, previous, name, legacy) {
       if (!value || typeof value !== 'object') return
       for (const [key, child] of Object.entries(value)) {
         if (['command', 'commandWindows'].includes(key) && typeof child === 'string') {
-          commands.push(child.replaceAll('\\', '/'))
+          commands.push(child)
         } else collect(child)
       }
     }
-    collect(parsed.hooks)
+    collect(current)
     for (const entry of [...active, ...(config.retiredHooks?.entries ?? [])]) {
       const expected = selection.hooks.includes(entry.id)
       const tagged = commands.filter(command => command.includes('-ManagedHookId "' + entry.id + '"'))
-      const script = commands.some(command => !command.includes('-ManagedHookId') && command.includes('/' + entry.script + '"'))
+      const script = commands.some(command => !command.includes('-ManagedHookId') &&
+        normalize(command).includes('/' + normalize(entry.script) + '"'))
       if (!expected && (tagged.length || script)) {
         hooks.push({id: entry.id, state: active.includes(entry) ? 'deselected-active' : 'retired-active'})
       } else if (expected && file === config.hooks.destination) {
-        const path = '"' + join(home, entry.script).replaceAll('\\', '/') + '"'
+        const path = '"' + normalize(join(realpathSync.native(home), entry.script)) + '"'
         if (!tagged.length || tagged.some(command => !command.includes(path))) {
           hooks.push({id: entry.id, state: 'wrong-binding'})
         }

@@ -150,3 +150,25 @@ test('a different checkout manifest does not invalidate the original generation'
   const command = [alternate, 'run', ...options, '--', process.execPath, '-p', 'process.env.CODEX_HOME']
   assert.equal(execFileSync(process.execPath, command, {encoding: 'utf8'}).trim(), join(temp, 'Compatibility', 'codex'))
 })
+
+test('legacy comparison recognizes hooks at the other installation root', () => {
+  const install = join(dirname(tool), 'install.ps1')
+  const folder = join(temp, 'installed')
+  const roots = ['codex', 'claude', 'copilot', 'antigravity'].flatMap(name => ['-' + name + 'Home', join(folder, name)])
+  execFileSync('pwsh', ['-NoProfile', '-File', install, '-Target', 'All', ...roots,
+    '-AllowNonMain', '-AllowDirty', '-Confirm:$false'], {stdio: 'pipe'})
+  for (const name of ['codex', 'claude']) {
+    const home = join(folder, name)
+    const result = inspect(base, name, 0, '--legacy-home', home)
+    assert.equal(result.clean, true)
+    assert.equal(result.ownership, 'unknown')
+    const file = join(home, name === 'codex' ? 'hooks.json' : 'settings.json')
+    const settings = JSON.parse(readFileSync(file))
+    settings.theme = 'night'
+    writeFileSync(file, JSON.stringify(settings))
+    assert.deepEqual(inspect(base, name, 0, '--legacy-home', home).localSettings, [name === 'codex' ? 'hooks.json' : 'settings.json'])
+    settings.hooks.Stop[0].hooks[0].timeout++
+    writeFileSync(file, JSON.stringify(settings))
+    assert.equal(inspect(base, name, 1, '--legacy-home', home).changed[0].state, 'modified')
+  }
+})

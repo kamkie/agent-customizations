@@ -34,6 +34,10 @@ and receipt with its exact commit. The exporter checks every package at
 its selected revision before writing the home. A missing or invalid package
 leaves the destination untouched.
 
+For several selections, the command prints a `packages` array with the ID,
+revision, directory and file count of each package. The count includes the
+receipt. A single selection prints its revision, directory and count directly.
+
 Open the new home and name the project you want to work in. The starter home
 contains a README and local agent entry points. Add aliases for the projects
 you use often. Two homes can point to different projects in parallel.

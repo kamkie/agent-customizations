@@ -111,9 +111,13 @@ function snapshot({repo, rev, out, home, package: selected = ['sdlc']}) {
   requireValue(home || selections.length === 1, 'Multiple packages require --home')
   const revision = git(repo, ['rev-parse', '--verify', '--end-of-options', rev + '^{commit}']).trim()
   const releases = selections.map(({id, pin}) => {
-    const pack = release(repo, pin || revision, id)
-    requireValue(!pin || pack.metadata.revision === pin, 'Package pin must identify a commit: ' + pin)
-    return {id, ...pack}
+    try {
+      const pack = release(repo, pin || revision, id)
+      requireValue(!pin || pack.metadata.revision === pin, 'Package pin must identify a commit: ' + pin)
+      return {id, ...pack}
+    } catch (error) {
+      throw new Error(id + '@' + (pin || revision) + ': ' + error.message, {cause: error})
+    }
   })
   const {id, files, metadata, entry} = releases[0]
   // Build next to the destination and publish the complete directory in one rename.
@@ -151,9 +155,12 @@ function snapshot({repo, rev, out, home, package: selected = ['sdlc']}) {
     }
     requireValue(!lstatSync(out, {throwIfNoEntry: false}), 'Destination already exists: ' + out)
     renameSync(output, out)
-    const result = {revision: metadata.revision, directory: home ? join(out, id) : out, count: files.size}
-    if (releases.length > 1) result.directories = releases.map(pack => join(out, pack.id))
-    return result
+    if (releases.length === 1) {
+      return {revision: metadata.revision, directory: home ? join(out, id) : out, count: files.size}
+    }
+    return {packages: releases.map(pack => ({
+      id: pack.id, revision: pack.metadata.revision, directory: join(out, pack.id), count: pack.files.size,
+    }))}
   } finally {
     rmSync(stage, {recursive: true})
   }

@@ -332,8 +332,12 @@ test('optional packages coexist and update independently', t => {
   put(join(folder, 'guide.md'), 'Later default guide\n')
   const later = commit(source, 'later default')
   const home = join(root, 'combined')
-  cli('export', '--repo', source, '--rev', 'HEAD', '--out', home, '--home',
+  const exported = cli('export', '--repo', source, '--rev', 'HEAD', '--out', home, '--home',
     '--package', 'sdlc', '--package', 'sdlc-full@' + additional, '--package', 'technologies', '--package', 'ops')
+  assert.deepEqual(exported, {packages: ['sdlc', 'sdlc-full', 'technologies', 'ops'].map(id => ({
+    id, revision: id === 'sdlc-full' ? additional : later, directory: join(home, id),
+    count: Object.keys(JSON.parse(read(join(home, id, 'UPSTREAM.json'))).files).length + 1,
+  }))})
   assert.equal(JSON.parse(read(join(home, 'sdlc/UPSTREAM.json'))).revision, later)
   assert.equal(JSON.parse(read(join(home, 'sdlc-full/UPSTREAM.json'))).revision, additional)
   assert.match(read(join(home, 'AGENTS.md')), /README.md#other-selected-workflows/)
@@ -344,7 +348,8 @@ test('optional packages coexist and update independently', t => {
     assert.deepEqual(cli('status', '--from', join(home, id), '--repo', source).changes, [])
   }
   const standalone = join(root, 'raw')
-  cli('export', '--repo', source, '--rev', 'HEAD', '--out', standalone, '--package', 'ops')
+  const single = cli('export', '--repo', source, '--rev', 'HEAD', '--out', standalone, '--package', 'ops')
+  assert.deepEqual(single, {revision: later, directory: standalone, count: exported.packages[3].count})
   assert.equal(read(join(standalone, 'README.md')), 'ops\n')
   const singleHome = join(root, 'single')
   cli('export', '--repo', source, '--rev', 'HEAD', '--out', singleHome, '--home', '--package', 'ops')
@@ -375,6 +380,10 @@ test('optional packages coexist and update independently', t => {
   assert.equal(read(join(home, 'personal.md')), 'Personal\n')
   const bad = join(root, 'bad')
   assert.throws(() => cli('export', '--repo', source, '--rev', 'HEAD', '--out', bad, '--package', 'ops@HEAD'), /full Git object ID/)
+  const missing = 'e'.repeat(first.length)
+  assert.throws(() => cli('export', '--repo', source, '--rev', 'HEAD', '--out', bad, '--home',
+    '--package', 'sdlc', '--package', 'ops@' + missing), new RegExp('ops@' + missing))
+  assert.ok(!readdirSync(root).includes('bad'))
   assert.throws(() => cli('export', '--repo', source, '--rev', first, '--out', bad, '--home', '--package', 'sdlc', '--package', 'ops'), /Missing regular file/)
   assert.ok(!readdirSync(root).includes('bad'))
   assert.throws(() => cli('export', '--repo', source, '--rev', 'HEAD', '--out', bad, '--package', 'ops', '--package', 'sdlc'), /Multiple packages require --home/)

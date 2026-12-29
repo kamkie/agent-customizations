@@ -1,0 +1,131 @@
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Sandbox)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../scripts/AgentCustomization.Common.ps1')
+
+# The caller owns the disposable parent and its cleanup.
+$root = Join-Path $Sandbox ('hook transition ' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $root
+$preview = Join-Path $PSScriptRoot '../scripts/preview-hook-transition.ps1'
+$file = Join-Path $root 'candidate.json'
+$homes = @{ CodexHome = Join-Path $root 'codex'; ClaudeHome = Join-Path $root 'claude' }
+$id = 'closing-phrase-stop'
+$scriptPath = 'hooks/closing-phrase/ClosingPhrase.StopHook.ps1'
+$baseline = Get-CustomizationManifest
+
+function Assert-True($Condition, $Message) {
+    if (-not $Condition) { throw $Message }
+}
+
+function Get-Snapshot {
+    foreach ($item in Get-ChildItem -LiteralPath $root -Force -Recurse) {
+        if ($item.PSIsContainer) { $item.FullName }
+        else { $item.FullName + ' ' + (Get-FileHash -LiteralPath $item.FullName).Hash }
+    }
+}
+
+function Get-Preview($Candidate, [hashtable]$Options = @{}) {
+    $Candidate | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $file
+    $before = @(Get-Snapshot)
+    $result = & $preview -CandidateManifest $file @Options
+    Assert-True ($result -notmatch 'local-only|my-secret') 'Local settings leaked into preview.'
+    Assert-True (-not (Compare-Object $before @(Get-Snapshot))) 'Preview changed local files.'
+    ($result | ConvertFrom-Json).changes
+}
+
+Assert-True (@(Get-Preview $baseline).Count -eq 0) 'Unchanged selection reported changes.'
+$omitted = Get-CustomizationManifest
+foreach ($name in 'codex', 'claude') {
+    $hooks = $omitted.targets.$name.hooks
+    $hooks.entries = @($hooks.entries | Where-Object id -ne $id)
+}
+$rows = @(Get-Preview $omitted)
+Assert-True ($rows.Count -eq 2) 'Expected both closing bindings only.'
+foreach ($row in $rows) {
+    Assert-True ($row.id -ceq $id -and $row.change -eq 'Omitted' -and $null -eq $row.after) 'Wrong omission.'
+    Assert-True ($null -eq $row.previousHomeState) 'Implicit home lookup.'
+    Assert-True ($row.before.entry.event -eq 'Stop' -and $row.before.entry.script -eq $scriptPath) 'Missing old binding.'
+    Assert-True ($row.instructionSources -join ',' -eq "global/shared.md,global/agents/$($row.target).md") 'Missing sources.'
+}
+
+$rows = @(Get-Preview $omitted $homes)
+Assert-True ($rows.Count -eq 2) 'Omission disappeared for empty homes.'
+foreach ($row in $rows) {
+    Assert-True ($row.previousHomeState.registration -eq 'Missing' -and $row.previousHomeState.script -eq 'Missing') 'Empty home.'
+}
+$other = Join-Path $root 'unowned'
+$null = New-Item -ItemType Directory -Path (Join-Path $other 'settings.json'), (Join-Path $other 'hooks/closing-phrase')
+Set-Content -LiteralPath (Join-Path $other $scriptPath) -Value '# local-only'
+Set-Content -LiteralPath (Join-Path $other 'hooks.json') -Value '{"hooks":{"Stop":[{"hooks":[{"command":"local-only"}]}]}}'
+$rows = @(Get-Preview $omitted @{ CodexHome = $other; ClaudeHome = $other })
+Assert-True ($rows[0].previousHomeState.registration -eq 'Missing' -and $rows[0].previousHomeState.script -eq 'Different') 'Local hook mistaken for the managed binding.'
+Assert-True ($rows[1].previousHomeState.registration -eq 'Unknown') 'Non-file settings reported as absent.'
+
+foreach ($name in 'codex', 'claude') {
+    $target = $baseline.targets.$name
+    $dir = $homes[$name + 'Home']
+    $settings = Join-Path $dir $target.hooks.destination
+    $installed = Join-Path $dir $scriptPath
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $installed)
+    Copy-Item -LiteralPath (Join-Path (Get-CustomizationRepositoryRoot) 'hooks/shared/closing-phrase/ClosingPhrase.StopHook.ps1') -Destination $installed
+    $local = @{ type = 'command'; command = 'local-only'; timeout = 8 }
+    @{ hooks = @{ Stop = @(@{ hooks = @($local) }) }; env = @{ TOKEN = 'my-secret' } } |
+        ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $settings
+    Update-CustomizationHookFile -HooksPath $settings -Entries $target.hooks.entries -HomePath $dir -Format (Get-CustomizationHookHandlerFormat $target)
+}
+$rows = @(Get-Preview $omitted $homes)
+Assert-True ($rows[0].before.destination -eq 'hooks.json' -and $rows[1].before.destination -eq 'settings.json') 'Wrong homes.'
+foreach ($row in $rows) {
+    Assert-True ($row.previousHomeState.registration -eq 'InSync' -and $row.previousHomeState.script -eq 'InSync') 'Missed surviving hook.'
+}
+foreach ($name in 'codex', 'claude') {
+    $dir = $homes[$name + 'Home']
+    $settings = Join-Path $dir $baseline.targets.$name.hooks.destination
+    $data = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json
+    $handler = $data.hooks.Stop.hooks | Where-Object { $_.command.Contains($id) }
+    $handler.timeout = 9
+    $data | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $settings
+    Add-Content -LiteralPath (Join-Path $dir $scriptPath) -Value '# local-only'
+}
+$rows = @(Get-Preview $omitted $homes)
+Assert-True ($rows.Count -eq 2) 'Omission disappeared for edited homes.'
+foreach ($row in $rows) {
+    Assert-True ($row.previousHomeState.registration -eq 'Different' -and $row.previousHomeState.script -eq 'Different') 'Local edits overlooked.'
+}
+
+$changed = Get-CustomizationManifest
+($changed.targets.claude.hooks.entries | Where-Object id -eq $id).timeout = 11
+$rows = @(Get-Preview $changed @{ CodexHome = $homes.CodexHome })
+Assert-True ($rows.Count -eq 1 -and $rows[0].change -eq 'Changed' -and $rows[0].after.entry.timeout -eq 11) 'Changed timeout missed.'
+Assert-True ($null -eq $rows[0].previousHomeState) 'Unselected Claude home inspected.'
+$retirement = [pscustomobject]@{ id = $id; script = $scriptPath }
+$omitted.targets.codex.retiredHooks.entries += $retirement
+$omitted.targets.claude.retiredHooks.entries += $retirement
+$rows = @(Get-Preview $omitted $homes)
+Assert-True ($rows.Count -eq 2) 'Retirements disappeared.'
+foreach ($row in $rows) {
+    Assert-True ($row.change -eq 'Retired' -and $row.previousHomeState.script -eq 'Different') 'Retirement hid an edit.'
+}
+$omitted.targets.codex.retiredHooks.destination = 'another.json'
+$omitted.targets.claude.hooks.entries = $baseline.targets.claude.hooks.entries
+$rows = @(Get-Preview $omitted)
+Assert-True ($rows.Count -eq 2) 'Retirement conflicts disappeared.'
+foreach ($row in $rows) {
+    Assert-True ($row.change -eq 'Conflict') 'Mismatched or still active retirement.'
+}
+$shared = Get-CustomizationManifest
+$claude = $shared.targets.claude
+$claude.hooks.entries = @($claude.hooks.entries | Where-Object id -ne 'managed-jobs-stop-failure')
+$claude.retiredHooks.entries += @{ id = 'managed-jobs-stop-failure'; script = 'hooks/managed-jobs/ManagedJob.StopHook.ps1' }
+$rows = @(Get-Preview $shared)
+Assert-True ($rows.Count -eq 2 -and @($rows | Where-Object change -ne 'Conflict').Count -eq 0) 'Shared Stop script retirement went unnoticed.'
+$skill = Get-CustomizationManifest
+$codex = $skill.targets.codex
+$start = $codex.hooks.entries | Where-Object event -eq 'SessionStart'
+$codex.hooks.entries = @($codex.hooks.entries | Where-Object id -ne $start.id)
+$codex.retiredHooks.entries += @{ id = $start.id; script = $start.script }
+$rows = @(Get-Preview $skill)
+Assert-True ($rows.Count -eq 1 -and $rows[0].change -eq 'Conflict') 'Retirement would remove an installed skill script.'
+
+Write-Host 'Hook transition preview: OK'

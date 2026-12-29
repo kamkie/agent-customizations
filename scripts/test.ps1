@@ -60,6 +60,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Claude managed-job hook lifecycle test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\hooks\shared\closing-phrase\tests\ClosingPhrase.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Closing-phrase Stop hook test failed.' }
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\tests\HookTransition.Tests.ps1') -Sandbox $resolvedSandbox
+    if ($LASTEXITCODE -ne 0) { throw 'Hook transition preview test failed.' }
 
     $null = New-Item -ItemType Directory -Path $codexSandbox -Force
     $lookalikeStopCommand = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "' +

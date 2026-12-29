@@ -6,7 +6,8 @@ import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, readFileSync
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
-import {checked, claudeDiagnostic, claudeDirectArgs, claudeDirectReview, claudeRunnerArgs, clientEnv, codexReview, codexReviewScript, decode, diagnostic, execute, hasClaudeRunner, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
+import {codexReviewScript} from '../scripts/codex-review-script.mjs'
+import {checked, claudeDiagnostic, claudeDirectArgs, claudeDirectReview, claudeRunnerArgs, clientEnv, codexReview, decode, diagnostic, execute, hasClaudeRunner, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
 
 test('App tokens carry the installation permissions needed for each PR operation', async () => {
   for (const [operation,grant,expected] of [
@@ -486,8 +487,7 @@ test('the Codex review script comes from an agent home, never from the reviewed 
   try {
     const checkout = join(home, 'repo')
     install(checkout)
-    mkdirSync(join(checkout, '.git'))
-    const from = (base, env = {}) => codexReviewScript(env, home, join(base, 'skills', 'cross-agent-review'), join(checkout, 'skills'))
+    const from = (base, env = {}) => codexReviewScript(checkout, env, home, join(base, 'skills', 'cross-agent-review'))
     assert.throws(() => from(checkout), /Install the codex-app-review skill/)
     const copilot = install(join(home, '.copilot'))
     assert.equal(from(join(home, '.codex')), copilot)

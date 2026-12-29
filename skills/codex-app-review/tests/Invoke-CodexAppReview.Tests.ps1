@@ -431,6 +431,16 @@ rl.on("line", (line) => {
         $hostileLink = Join-Path $sandbox 'linked-bin'
         $null = New-Item -ItemType Junction -Path $hostileLink -Target $repo
         Set-Content -LiteralPath (Join-Path $repo 'git.exe') -Value 'not a program'
+        $gitDirectory = Join-Path $sandbox 'external.git'
+        Move-Item -LiteralPath (Join-Path $repo '.git') -Destination $gitDirectory
+        try {
+            $external = Invoke-ProcessCaptured -FilePath $nodeExe -WorkingDirectory $repo -Arguments @($nodeRunner, '--commit', $headSha, '--json') -EnvOverrides @{
+                PATH = "$repo;$trustedBin;$env:PATH"; CODEX_APP_REVIEW_BIN = ''; HOSTILE_MARK = $hostileMark; GIT_DIR = $gitDirectory; GIT_WORK_TREE = $repo
+            }
+        } finally {
+            Move-Item -LiteralPath $gitDirectory -Destination (Join-Path $repo '.git')
+        }
+        Assert-True ($external.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $hostileMark)) "Trusted a checkout with an external Git directory: $($external.Stderr)"
         foreach ($case in @(
                 @{ Path = ".;;$trustedBin;$env:PATH"; Exit = 0; Label = 'trusted launcher on PATH' },
                 @{ Path = "$repo;$hostileLink;$trustedBin;$env:PATH"; Exit = 0; Label = 'checkout on PATH before a trusted launcher' },

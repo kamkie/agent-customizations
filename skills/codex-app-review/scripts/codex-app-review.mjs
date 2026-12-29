@@ -250,6 +250,7 @@ function parseArgs(argv) {
 const checkouts = new Set();
 
 function excludeCheckout(dir) {
+  if (process.env.GIT_WORK_TREE) checkouts.add(canonicalCwd(process.env.GIT_WORK_TREE));
   for (let current = canonicalCwd(dir); ; current = path.dirname(current)) {
     if (fs.existsSync(path.join(current, ".git"))) {
       checkouts.add(current);
@@ -330,6 +331,7 @@ function resolveScope(cwd, opts) {
       if (!opts.prompt) throw err;
     }
   }
+  if (gitTop) checkouts.add(canonicalCwd(gitTop));
   const effectiveCwd = !opts.noGitRoot && gitTop ? canonicalCwd(gitTop) : canonicalCwd(cwd);
   const repoName = path.basename(effectiveCwd);
 

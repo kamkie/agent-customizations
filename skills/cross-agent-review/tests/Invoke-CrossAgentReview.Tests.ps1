@@ -319,12 +319,12 @@ console.log(JSON.stringify({status: 'completed', base: value('--base'), head: 'H
     $installedSkill = "$testRoot/skills/codex-app-review"
     $hostileSkill = Join-Path $target '.git/hostile-skill'
     Move-Item -LiteralPath $installedSkill -Destination $hostileSkill
-    $null = New-Item -ItemType Junction -Path $installedSkill -Target $hostileSkill
     try {
+        $null = New-Item -ItemType ($IsWindows ? 'Junction' : 'SymbolicLink') -Path $installedSkill -Target $hostileSkill
         $linkedRun = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
         Assert-True (($linkedRun.Stdout | ConvertFrom-Json).verdict -like 'Trusted.*') "The checkout supplied the reviewer: $($linkedRun.Stderr)"
     } finally {
-        [IO.Directory]::Delete((Resolve-Path -LiteralPath $installedSkill).ProviderPath)
+        if (Test-Path -LiteralPath $installedSkill) { (Get-Item -LiteralPath $installedSkill).Delete() }
         Move-Item -LiteralPath $hostileSkill -Destination $installedSkill
     }
     $codexReport | Set-Content $codexScript

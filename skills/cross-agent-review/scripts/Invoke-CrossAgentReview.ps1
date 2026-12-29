@@ -311,26 +311,12 @@ if ($reviewBase -eq $reviewHead) { Exit-Failed 'Nothing committed to review in t
 $reviewScope = 'range'
 
 if ($Direction -eq 'to-codex') {
-    # Prefer a sibling installed in the same agent home. A repository checkout
-    # is not trusted to supply the reviewer that judges it.
-    $claudeHome = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }
-    $copilotHome = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { Join-Path $HOME '.copilot' }
-    $antigravityConfigDir = if ($env:ANTIGRAVITY_CONFIG_DIR) { $env:ANTIGRAVITY_CONFIG_DIR } else { Join-Path $HOME '.gemini/config' }
-    $skillRoots = @($claudeHome, $copilotHome, (Join-Path $antigravityConfigDir 'plugins/agent-customizations'), $antigravityConfigDir) |
-        ForEach-Object { [IO.Path]::GetFullPath((Join-Path $_ 'skills')) }
-    $ownRoot = [IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
-    $reviewScript = @($skillRoots | Where-Object { $_ -eq $ownRoot }) + $skillRoots |
-        ForEach-Object { Join-Path $_ 'codex-app-review/scripts/codex-app-review.mjs' } |
-        Where-Object {
-            if (-not (Test-Path -LiteralPath $_ -PathType Leaf)) { return $false }
-            # An agent home, or a link in one, can lead into the checkout.
-            $real = & node -p 'const f=require("node:fs"),p=require("node:path"),[r,s]=process.argv.slice(1).map(x=>f.realpathSync.native(x)),d=p.relative(r,s);p.isAbsolute(d)||d.split(p.sep)[0]===".."' $repo $_
-            $real -eq 'true'
-        } | Select-Object -First 1
-    if (-not $reviewScript) { Exit-Failed 'Install the codex-app-review skill outside the reviewed checkout before reviewing with Codex.' }
+    $reviewScript = & node (Join-Path $PSScriptRoot 'codex-review-script.mjs') $repo
+    if ($LASTEXITCODE -ne 0 -or -not $reviewScript) { Exit-Failed 'Cannot find an installed codex-app-review skill outside the reviewed checkout.' }
 
     $reviewArguments = @($reviewScript, '--cwd', $repo, '--base', $reviewBase,
-        '--focus-file', (Resolve-Path -LiteralPath $FocusFile).ProviderPath, '--client-name', 'cross-agent-review', '--json')
+        '--focus-file', (Resolve-Path -LiteralPath $FocusFile).ProviderPath, '--client-name', 'cross-agent-review', '--json',
+        '--title', $(if ($FullChange -or -not $baseWasSupplied) { 'review-full' } else { 'review-range' }))
     if ($ExactModel) { $reviewArguments += @('--model', $ExactModel) }
     # Keep progress live on stderr and parse the final report separately.
     $diagnostics = [Collections.Generic.List[string]]::new()

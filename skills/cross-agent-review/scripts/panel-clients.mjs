@@ -1,9 +1,10 @@
-import {spawn, spawnSync} from 'node:child_process'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
+import {existsSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
 import {homedir, tmpdir} from 'node:os'
-import {dirname, isAbsolute, join, relative, resolve} from 'node:path'
+import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {codexReviewScript} from './codex-review-script.mjs'
 import {family, ids, matchesModel} from './panel-policy.mjs'
 
 const primitive = fileURLToPath(new URL('./Invoke-CrossAgentReview.ps1', import.meta.url))
@@ -133,29 +134,6 @@ export function decode(route, name, stdout, marker) {
   return checked(name, answer?.model, answer?.content, marker)
 }
 
-// Prefer a sibling installed in the same agent home. A repository checkout is
-// not trusted to supply the reviewer that judges it.
-export function codexReviewScript(env = process.env, home = homedir(), skillDir = dirname(dirname(primitive)), checkout = process.cwd()) {
-  const agyDir = env.ANTIGRAVITY_CONFIG_DIR || join(home, '.gemini', 'config')
-  const homes = [env.CLAUDE_CONFIG_DIR || join(home, '.claude'), env.COPILOT_HOME || join(home, '.copilot'),
-    join(agyDir, 'plugins', 'agent-customizations'), agyDir]
-  const skillsRoot = dirname(skillDir)
-  const normalized = path => path.replace(/[\\/]+$/, '').toLowerCase()
-  const sibling = homes.filter(path => normalized(join(path, 'skills')) === normalized(skillsRoot))
-  let root = realpathSync.native(checkout)
-  while (!existsSync(join(root, '.git')) && dirname(root) !== root) root = dirname(root)
-  // An agent home, or a link in one, can lead into the checkout.
-  const outside = path => {
-    const step = relative(root, realpathSync.native(path))
-    return dirname(root) === root || isAbsolute(step) || /^\.\.([\\/]|$)/.test(step)
-  }
-  const script = [...sibling, ...homes]
-    .map(path => join(path, 'skills', 'codex-app-review', 'scripts', 'codex-app-review.mjs'))
-    .find(path => existsSync(path) && outside(path))
-  if (!script) throw Error('Install the codex-app-review skill outside the reviewed checkout before reviewing with Codex')
-  return script
-}
-
 function sessionName({pr, first, fullChange}) {
   const full = Boolean(fullChange ?? first)
   return (pr ? 'review-pr-' + pr : 'review') + (full ? (pr ? '' : '-full') : '-range')
@@ -167,7 +145,8 @@ function reviewCriteria(full) {
     : 'Report only concrete introduced defects, repairs that only patch the cited example instead of the defect class, or carried issues with severity, file, line, failure case, and repair.'
 }
 
-export async function codexReview({name}, context, cwd, run = execute, script = codexReviewScript()) {
+export async function codexReview({name}, context, cwd, run = execute, script) {
+  script ??= codexReviewScript(execFileSync('git', ['rev-parse', '--show-toplevel'], {encoding:'utf8'}).trim())
   const {base, head, first, fullChange, focus} = context
   const path = join(cwd, 'intent.md')
   writeFileSync(path, reviewCriteria(Boolean(fullChange ?? first)) + '\n\n' + focus, {flag:'wx', mode:0o600})

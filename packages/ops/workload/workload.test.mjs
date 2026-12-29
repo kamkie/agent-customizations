@@ -6,8 +6,8 @@ function deployment(pod, objects) {
   for (const kind of ['ReplicaSet', 'Deployment']) {
     const ref = current.owner;
     if (!ref || ref.kind !== kind) return null;
-    current = objects.find(o => o.cluster === current.cluster && o.namespace === current.namespace && o.kind === kind &&
-      o.uid === ref.uid && o.name === ref.name);
+    current = objects.find(o => o.cluster === current.cluster && o.namespace === current.namespace &&
+      ['kind', 'uid', 'name'].every(field => o[field] === ref[field]));
     if (!current) return null;
   }
   return `${current.cluster}/${current.namespace}/${current.uid}`;

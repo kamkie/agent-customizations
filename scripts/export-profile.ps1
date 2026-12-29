@@ -1,0 +1,171 @@
+#Requires -Version 7.2
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidateSet('Compatibility', 'WithoutClosing', 'Team', 'ProjectOnly')][string]$Profile,
+    [ValidateSet('All', 'Codex', 'Claude', 'Copilot', 'Antigravity')][string]$Target = 'All',
+    [Parameter(Mandatory)][string]$OutputDirectory
+)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'AgentCustomization.Common.ps1')
+
+# Cut the coupled group out of the original text at build time. Changes to
+# its boundaries need a fresh comparison with the installed behavior.
+function Remove-ProfileSpan([string]$Text, [string]$Pattern) {
+    $span = [regex]::Matches($Text, $Pattern)
+    if ($span.Count -ne 1) { throw "Expected one closing span matching $Pattern" }
+    $Text.Remove($span[0].Index, $span[0].Length)
+}
+
+function Get-ProfileInstructions($Config, $Name) {
+    if ($Profile -eq 'Team') {
+        $shared = [IO.File]::ReadAllLines((Join-Path $root 'global/shared.md'))
+        $prefixes = @(
+            '## Authority', '', '- Use decisions already made.', '- When the user steers work',
+            '', '## Execution', '', '- At each milestone', '- Check mechanisms,', '- Scale validation',
+            '', '## Cleanup', '', 'Preserve dirty, divergent,'
+        )
+        $lines = foreach ($prefix in $prefixes) {
+            if (!$prefix) { ''; continue }
+            $match = @($shared | Where-Object { $_.StartsWith($prefix, [StringComparison]::Ordinal) })
+            if ($match.Count -ne 1) { throw "Expected one shared line for $prefix" }
+            $match[0]
+        }
+        return ($lines -join "`n") + "`n"
+    }
+    $content = Get-CustomizationInstructionContent -Target $Config
+    if ($Profile -eq 'Compatibility') { return $content }
+
+    $content = Remove-ProfileSpan $content ' Keep blocked cleanup in [^\n]+? and finish independent steps\.'
+    $content = Remove-ProfileSpan $content '(?<=Report blocked work) below(?=\.)'
+    $content = Remove-ProfileSpan $content 'End every user-facing final answer,[\s\S]*?(?=Never ask whether to continue)'
+    if ($Name -eq 'claude') {
+        $content = Remove-ProfileSpan $content 'After a Stop reprompt [^\n]*?unchanged footer\. '
+    }
+    return $content
+}
+
+function Write-ProfileFile($Folder, [string]$Relative, [string]$Text, [string]$Source) {
+    $path = Join-Path $Folder $Relative
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+    if ($Source) {
+        [IO.File]::Copy($Source, $path)
+    } else {
+        [IO.File]::WriteAllText($path, $Text)
+    }
+}
+
+function Copy-ProfileItem($Folder, $Item, $Name) {
+    if ($Item.Kind -eq 'Skill') {
+        $map = Get-CustomizationSkillContentMap -SkillRoot $Item.Source -TargetName $Name
+        if (!$map.ContainsKey('SKILL.md')) { throw "Missing skill $($Item.Name)" }
+        foreach ($pair in $map.GetEnumerator()) {
+            $relative = Join-Path $Item.Destination $pair.Key
+            if ($Profile -eq 'WithoutClosing' -and $Item.Name -eq 'closeout-merged-pr' -and $pair.Key -eq 'SKILL.md') {
+                $text = if ($pair.Value.Kind -eq 'File') {
+                    [IO.File]::ReadAllText($pair.Value.SourcePath)
+                } else { $pair.Value.Content }
+                $span = 'keep only the blocked item in `Not done`'
+                if ([regex]::Matches($text, [regex]::Escape($span)).Count -ne 1) {
+                    throw 'Review the closeout workflow closing reference.'
+                }
+                Write-ProfileFile $folder $relative -Text $text.Replace($span, 'report the blocked item as unfinished')
+            } elseif ($pair.Value.Kind -eq 'File') {
+                Write-ProfileFile $Folder $relative -Source $pair.Value.SourcePath
+            } else {
+                Write-ProfileFile $Folder $relative -Text $pair.Value.Content
+            }
+        }
+    } else {
+        $map = Get-RelativeFileMap -Root $Item.Source -ExcludePrefix $Item.ExcludePrefix
+        if (!$map.Count) { throw "Missing plugin $($Item.Name)" }
+        foreach ($pair in $map.GetEnumerator()) {
+            Write-ProfileFile $Folder (Join-Path $Item.Destination $pair.Key) -Source $pair.Value
+        }
+    }
+}
+
+function Export-ProfileTarget([string]$Name) {
+    $config = Get-CustomizationTarget -Name $Name
+    $folder = Join-Path $stage $Name
+    $null = [IO.Directory]::CreateDirectory($folder)
+    $info = [ordered]@{
+        instructions = $null
+        skills = @()
+        plugins = @()
+        hooks = @()
+        files = [ordered]@{}
+    }
+    if ($Profile -eq 'ProjectOnly') { return $info }
+    $info.instructions = $config.instructions.destination
+    Write-ProfileFile $folder $info.instructions -Text (Get-ProfileInstructions $config $Name)
+    if ($config.PSObject.Properties['pluginBundle']) {
+        $manifest = Join-Path $config.pluginBundle.root 'plugin.json'
+        Write-ProfileFile $folder $manifest -Text (Get-CustomizationPluginBundleContent -Target $config)
+    }
+
+    if ($Profile -ne 'Team') {
+        foreach ($item in Get-CustomizationDirectoryItems -TargetName $Name) {
+            Copy-ProfileItem $folder $item $Name
+            if ($item.Kind -eq 'Skill') { $info.skills += $item.Name }
+            else { $info.plugins += $item.Name }
+        }
+        if ($config.PSObject.Properties['hooks']) {
+            $entries = @($config.hooks.entries)
+            if ($Profile -eq 'WithoutClosing') {
+                $closing = @($entries | Where-Object id -CEQ 'closing-phrase-stop')
+                if ($closing.Count -ne 1 -or $closing[0].event -cne 'Stop' -or
+                    $closing[0].source -cne 'hooks/shared/closing-phrase/ClosingPhrase.StopHook.ps1' -or
+                    $closing[0].script -cne 'hooks/closing-phrase/ClosingPhrase.StopHook.ps1') {
+                    throw "Review the closing binding for $Name"
+                }
+                $entries = @($entries | Where-Object id -CNE $closing[0].id)
+            }
+            foreach ($entry in $entries) {
+                $source = Join-Path $root $entry.source
+                $path = Join-Path $folder $entry.script
+                # A skill may already have supplied the same script.
+                if ([IO.File]::Exists($path)) {
+                    if (!(Test-FilesEqual -Source $source -Target $path)) { throw "Conflicting script $path" }
+                } else {
+                    Write-ProfileFile $folder $entry.script -Source $source
+                }
+                $info.hooks += $entry.id
+            }
+            # Hook commands must refer to the final home, even during staging.
+            Update-CustomizationHookFile -HooksPath (Join-Path $folder $config.hooks.destination) `
+                -HomePath (Join-Path $outputPath $Name) -Entries $entries `
+                -Format (Get-CustomizationHookHandlerFormat -Target $config)
+        }
+    }
+
+    $files = Get-RelativeFileMap -Root $folder
+    foreach ($key in $files.Keys | Sort-Object) {
+        $info.files[$key] = (Get-FileHash -LiteralPath $files[$key]).Hash.ToLowerInvariant()
+    }
+    return $info
+}
+
+$root = Get-CustomizationRepositoryRoot
+$outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+if (Test-Path -LiteralPath $outputPath) { throw "Destination already exists: $outputPath" }
+$parent = [IO.Path]::GetDirectoryName([IO.Path]::TrimEndingDirectorySeparator($outputPath))
+if (![IO.Directory]::Exists($parent)) { throw "Missing parent directory: $parent" }
+$stage = Join-Path $parent ('.profile-' + [guid]::NewGuid().ToString('N'))
+$receipt = [ordered]@{
+    schema = 1
+    profile = $Profile
+    targets = [ordered]@{}
+}
+try {
+    $null = New-Item -ItemType Directory -Path $stage
+    foreach ($name in Get-CustomizationTargetNames -Target $Target) {
+        $receipt.targets[$name] = Export-ProfileTarget $name
+    }
+    $json = ($receipt | ConvertTo-Json -Depth 10).Replace("`r`n", "`n") + "`n"
+    Write-ProfileFile $stage 'profile.json' -Text $json
+    [IO.Directory]::Move($stage, $outputPath)
+} catch {
+    throw "Profile export failed during staging at $stage. $($_.Exception.Message)"
+}
+Join-Path $outputPath 'profile.json'

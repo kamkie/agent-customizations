@@ -62,6 +62,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Closing-phrase Stop hook test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\tests\HookTransition.Tests.ps1') -Sandbox $resolvedSandbox
     if ($LASTEXITCODE -ne 0) { throw 'Hook transition preview test failed.' }
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\tests\Profile.Tests.ps1') -Sandbox $resolvedSandbox
+    if ($LASTEXITCODE -ne 0) { throw 'Profile export tests failed.' }
 
     $null = New-Item -ItemType Directory -Path $codexSandbox -Force
     $lookalikeStopCommand = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "' +

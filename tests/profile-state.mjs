@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import {execFile, spawnSync} from 'node:child_process'
+import {copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
+import {join, resolve} from 'node:path'
+import test from 'node:test'
+import {fileURLToPath} from 'node:url'
+import {promisify} from 'node:util'
+
+const temp = mkdtempSync(join(resolve(process.argv[2]), 'profile state '))
+const exporter = fileURLToPath(new URL('../scripts/export-profile.ps1', import.meta.url))
+const tool = fileURLToPath(new URL('../scripts/profile-state.mjs', import.meta.url))
+const run = promisify(execFile)
+
+async function build(profile, folder = profile) {
+  const out = join(temp, folder)
+  const {stdout} = await run('pwsh', ['-NoProfile', '-File', exporter,
+    '-OutputDirectory', out, '-NativeLayout', '-Profile', profile])
+  assert.equal(stdout.trim(), join(out, 'profile.json'))
+  return join(out, 'profile.json')
+}
+
+function cli(code, ...args) {
+  const child = spawnSync(process.execPath, [tool, ...args], {encoding: 'utf8'})
+  assert.ifError(child.error)
+  assert.equal(child.status, code, child.stdout + child.stderr)
+  return code === 2 ? child.stderr : JSON.parse(child.stdout)
+}
+
+const inspect = (receipt, name, code = 0, ...args) =>
+  cli(code, 'inspect', '--receipt', receipt, '--target', name, ...args)
+const [base, next, team, empty] = await Promise.all(
+  ['Compatibility', 'WithoutClosing', 'Team', 'ProjectOnly'].map(profile => build(profile)))
+
+test('independent selection, comparison, and reversal preserve the old generation', () => {
+  for (const target of ['codex', 'claude', 'copilot', 'antigravity']) {
+    const original = inspect(base, target)
+    const result = inspect(next, target, 0, '--previous', base)
+    assert.equal(result.catalogMatches, true)
+    assert.ok(result.delta.changed.some(key => /closeout-merged-pr\/SKILL\.md$/.test(key)))
+    const omitted = result.delta.omitted.filter(file => file.includes('closing-phrase'))
+    assert.equal(omitted.length, Number(['codex', 'claude'].includes(target)))
+    const back = inspect(base, target, 0, '--previous', next)
+    assert.deepEqual(back.delta.added, result.delta.omitted)
+    assert.equal(back.receiptHash, original.receiptHash)
+    assert.equal(inspect(empty, target, 0, '--previous', team).clean, true)
+  }
+})
+
+test('old and edited homes reveal stale, retired and unrelated entries', () => {
+  const home = join(temp, 'legacy')
+  cpSync(join(temp, 'Compatibility', 'codex'), home, {recursive: true})
+  const personal = join(home, 'notes.txt')
+  writeFileSync(personal, 'mine')
+  mkdirSync(join(home, 'skills', 'session-ledger'))
+  const status = inspect(next, 'codex', 1, '--legacy-home', home, '--previous', base)
+  assert.equal(status.ownership, 'unknown')
+  assert.ok(status.changed.some(item => item.state === 'deselected' && item.file.includes('closing-phrase')))
+  assert.ok(status.changed.some(item => item.state === 'retired' && item.file === 'skills/session-ledger'))
+  assert.ok(status.hooks.some(item => item.id === 'closing-phrase-stop' && item.state === 'deselected-active'))
+  assert.ok(!JSON.stringify(status).includes('notes.txt'))
+  assert.equal(readFileSync(personal, 'utf8'), 'mine')
+  assert.ok(inspect(base, 'codex', 1, '--legacy-home', home).hooks.some(item => item.state === 'wrong-binding'))
+  const settings = join(home, 'hooks.json')
+  writeFileSync(settings, '{')
+  assert.ok(inspect(team, 'codex', 1, '--legacy-home', home).changed.some(item => item.state === 'unreadable-settings'))
+})
+
+test('unrelated client settings survive while hook changes stay visible', () => {
+  const settings = join(temp, 'WithoutClosing', 'claude', 'settings.json')
+  const original = readFileSync(settings)
+  const data = JSON.parse(original)
+  data.theme = 'dark'
+  writeFileSync(settings, JSON.stringify(data))
+  assert.deepEqual(inspect(next, 'claude').localSettings, ['settings.json'])
+  data.hooks.Stop.length = 0
+  writeFileSync(settings, JSON.stringify(data))
+  const status = inspect(next, 'claude', 1)
+  assert.ok(status.changed.some(item => item.state === 'modified'))
+  assert.ok(status.hooks.some(item => item.state === 'wrong-binding'))
+  assert.equal(JSON.parse(readFileSync(settings)).theme, 'dark')
+  writeFileSync(settings, original)
+  assert.equal(inspect(next, 'claude').clean, true)
+})
+
+test('child environments remain independent, including Antigravity discovery', async () => {
+  const start = (receipt, name) => run(process.execPath, [tool, 'run', '--receipt', receipt,
+    '--target', name, '--', process.execPath, '-p',
+    'JSON.stringify([process.env.CODEX_HOME,process.env.HOME,process.env.ANTIGRAVITY_CONFIG_DIR])'])
+  const saved = process.env.CODEX_HOME
+  const children = await Promise.all([start(base, 'codex'), start(next, 'codex'), start(team, 'antigravity')])
+  const [a, b, plugin] = children.map(child => JSON.parse(child.stdout))
+  assert.equal(a[0], join(temp, 'Compatibility', 'codex'))
+  assert.equal(b[0], join(temp, 'WithoutClosing', 'codex'))
+  assert.equal(plugin[1], join(temp, 'Team', 'antigravity'))
+  assert.equal(plugin[2], join(plugin[1], '.gemini', 'config'))
+  assert.equal(process.env.CODEX_HOME, saved)
+})
+
+test('pins, changed user files, missing files and incomplete work are recoverable', () => {
+  const args = ['--receipt', team, '--target', 'codex']
+  const {receiptHash} = inspect(team, 'codex')
+  assert.match(cli(2, 'inspect', ...args, '--expect', '0'.repeat(64)), /receipt changed/)
+  const path = join(temp, 'Team', 'codex', 'AGENTS.md')
+  const saved = path + '.old'
+  renameSync(path, saved)
+  assert.equal(inspect(team, 'codex', 1).changed[0].state, 'missing')
+  writeFileSync(path, 'local')
+  assert.equal(inspect(team, 'codex', 1).changed[0].state, 'modified')
+  assert.match(cli(2, 'run', ...args, '--', process.execPath, '--version'), /profile drift/)
+  assert.equal(readFileSync(path, 'utf8'), 'local')
+  copyFileSync(saved, path)
+  assert.equal(inspect(team, 'codex', 0, '--expect', receiptHash).clean, true)
+  const pending = join(temp, '.profile-partial')
+  mkdirSync(pending)
+  assert.match(inspect(join(pending, 'profile.json'), 'codex', 2), /ENOENT/)
+  const bad = JSON.parse(readFileSync(team))
+  bad.targets.codex.files['../escape'] = receiptHash
+  const invalid = join(temp, 'Team', 'invalid.json')
+  writeFileSync(invalid, JSON.stringify(bad))
+  assert.match(inspect(invalid, 'codex', 2), /Invalid receipt path/)
+  assert.equal(inspect(base, 'codex').clean, true)
+})
+
+test('simultaneous writers publish exactly one complete directory', async () => {
+  const outcomes = await Promise.allSettled([build('Team', 'race'), build('ProjectOnly', 'race')])
+  const winners = outcomes.filter(item => item.status === 'fulfilled')
+  assert.equal(winners.length, 1)
+  for (const target of ['codex', 'claude', 'copilot', 'antigravity']) {
+    assert.equal(inspect(winners[0].value, target).clean, true)
+  }
+})

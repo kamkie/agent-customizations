@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Compatibility', 'WithoutClosing', 'Team', 'ProjectOnly')][string]$Profile,
     [ValidateSet('All', 'Codex', 'Claude', 'Copilot', 'Antigravity')][string]$Target = 'All',
+    [switch]$NativeLayout,
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 
@@ -87,9 +88,11 @@ function Copy-ProfileItem($Folder, $Item, $Name) {
 
 function Export-ProfileTarget([string]$Name) {
     $config = Get-CustomizationTarget -Name $Name
-    $folder = Join-Path $stage $Name
+    $directory = if ($NativeLayout -and $Name -eq 'antigravity') { "$Name/.gemini/config" } else { $Name }
+    $folder = Join-Path $stage $directory
     $null = [IO.Directory]::CreateDirectory($folder)
     $info = [ordered]@{
+        directory = $directory
         instructions = $null
         skills = @()
         plugins = @()
@@ -134,8 +137,10 @@ function Export-ProfileTarget([string]$Name) {
             }
             # Hook commands must refer to the final home, even during staging.
             Update-CustomizationHookFile -HooksPath (Join-Path $folder $config.hooks.destination) `
-                -HomePath (Join-Path $outputPath $Name) -Entries $entries `
+                -HomePath (Join-Path $outputPath $directory) -Entries $entries `
                 -Format (Get-CustomizationHookHandlerFormat -Target $config)
+            $generated = Get-Content -LiteralPath (Join-Path $folder $config.hooks.destination) -Raw | ConvertFrom-Json
+            $info.bindings = $generated.hooks
         }
     }
 
@@ -144,6 +149,15 @@ function Export-ProfileTarget([string]$Name) {
         $info.files[$key] = (Get-FileHash -LiteralPath $files[$key]).Hash.ToLowerInvariant()
     }
     return $info
+}
+
+# An archive or a modified working copy still has exact output fingerprints.
+function Get-ProfileSourceCommit {
+    if (!(Test-Path -LiteralPath (Join-Path $root '.git')) -or !(Get-Command git -ErrorAction SilentlyContinue)) { return }
+    $commit = git -C $root rev-parse --verify HEAD
+    if ($LASTEXITCODE) { return }
+    $changes = git -C $root status --porcelain --untracked-files=all -- config global hooks plugins skills scripts
+    if (!$LASTEXITCODE -and !$changes) { return $commit }
 }
 
 $root = Get-CustomizationRepositoryRoot
@@ -155,6 +169,8 @@ $stage = Join-Path $parent ('.profile-' + [guid]::NewGuid().ToString('N'))
 $receipt = [ordered]@{
     schema = 1
     profile = $Profile
+    sourceCommit = Get-ProfileSourceCommit
+    manifestHash = (Get-FileHash -LiteralPath (Join-Path $root 'config/manifest.json')).Hash.ToLowerInvariant()
     targets = [ordered]@{}
 }
 try {
@@ -162,7 +178,7 @@ try {
     foreach ($name in Get-CustomizationTargetNames -Target $Target) {
         $receipt.targets[$name] = Export-ProfileTarget $name
     }
-    $json = ($receipt | ConvertTo-Json -Depth 10).Replace("`r`n", "`n") + "`n"
+    $json = ($receipt | ConvertTo-Json -Depth 24).Replace("`r`n", "`n") + "`n"
     Write-ProfileFile $stage 'profile.json' -Text $json
     [IO.Directory]::Move($stage, $outputPath)
 } catch {

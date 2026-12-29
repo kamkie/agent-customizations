@@ -584,6 +584,20 @@ foreach ($file in $markdownFiles | Sort-Object) {
         $errors.Add("Missing local Markdown anchor: $relativeSource -> $($missingAnchor.Target)")
     }
 
+    if ($relativeFile -like 'packages/sdlc/*') {
+        $selection = (Join-Path $packageRoot 'sdlc') + [IO.Path]::DirectorySeparatorChar
+        $html = (ConvertFrom-Markdown -LiteralPath $file).Html
+        foreach ($link in Get-HtmlAnchorHrefValues -Html $html) {
+            if ($link -match '^(https?://|#)') { continue }
+            $path = [Uri]::UnescapeDataString(($link -split '[?#]', 2)[0])
+            $folder = Split-Path -Parent $file
+            if ($path -match '^[a-z][a-z0-9+.-]*:' -or [IO.Path]::IsPathRooted($path) -or
+                -not [IO.Path]::GetFullPath($path, $folder).StartsWith($selection, [StringComparison]::Ordinal)) {
+                $errors.Add("Link leaves SDLC package: $relativeFile -> $link")
+            }
+        }
+    }
+
     if ($relativeFile -match '^skills/([^/]+)/(.+)$') {
         $sourceSkillName = $Matches[1]
         $sourceSkillSubPath = $Matches[2]

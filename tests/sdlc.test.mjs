@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
-import {readdirSync, readFileSync} from 'node:fs'
-import {join, relative} from 'node:path'
+import {spawnSync} from 'node:child_process'
+import {copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {dirname, join, relative} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import test from 'node:test'
 
@@ -32,4 +34,19 @@ test('the guide routes to each portable example and the handoff', () => {
   }
 })
 
-for (const example of cases) await import(new URL(example.test, root))
+test('all examples work in the detached selection', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'sdlc copy '))
+  t.after(() => rmSync(cwd, {recursive: true, maxRetries: 3}))
+  copyFileSync(new URL('../../LICENSE', root), join(cwd, 'LICENSE'))
+  for (const file of files) {
+    const destination = join(cwd, file)
+    mkdirSync(dirname(destination), {recursive: true})
+    copyFileSync(new URL(file, root), destination)
+  }
+  const env = {...process.env}
+  delete env.NODE_TEST_CONTEXT
+  const run = spawnSync(process.execPath, ['--test', ...cases.map(item => item.test)],
+    {cwd, env, encoding: 'utf8'})
+  assert.ifError(run.error)
+  assert.equal(run.status, 0, run.stdout + run.stderr)
+})

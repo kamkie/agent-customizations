@@ -128,4 +128,32 @@ $codex.retiredHooks.entries += @{ id = $start.id; script = $start.script }
 $rows = @(Get-Preview $skill)
 Assert-True ($rows.Count -eq 1 -and $rows[0].change -eq 'Conflict') 'Retirement would remove an installed skill script.'
 
+foreach ($name in 'codex', 'claude') {
+    $move = Get-CustomizationManifest
+    $target = $move.targets.$name
+    $entry = $target.hooks.entries | Where-Object id -eq $id
+    $entry.script = $target.retiredHooks.entries[0].script.Replace('/', '\')
+    $rows = @(Get-Preview $move)
+    Assert-True ($rows.Count -eq 1 -and $rows[0].change -eq 'Conflict') "$name moved onto a retired script."
+
+    $entry.script = 'hooks/new/Stop.ps1'
+    $target.retiredHooks.entries += @{ id = 'closing-phrase-old-path'; script = $scriptPath }
+    $rows = @(Get-Preview $move)
+    Assert-True ($rows.Count -eq 1 -and $rows[0].change -eq 'Changed') "$name released the old path."
+    $target.hooks.entries = @($target.hooks.entries | Where-Object id -ne $id)
+    $rows = @(Get-Preview $move)
+    Assert-True ($rows.Count -eq 1 -and $rows[0].change -eq 'Conflict') "$name omitted the binding while dropping its script."
+
+    $removed = Get-CustomizationManifest
+    $target = $removed.targets.$name
+    $target.skills = @($target.skills | Where-Object { $_ -ne 'managed-jobs' })
+    $target.retiredSkills += 'managed-jobs'
+    $rows = @(Get-Preview $removed)
+    $ids = @($rows | Where-Object change -eq 'Conflict' | ForEach-Object { $_.before.entry.event } | Sort-Object)
+    Assert-True ($rows.Count -eq 2 -and $ids -join ',' -eq 'PreToolUse,SessionStart') "$name kept scripts in a retired skill."
+    ($target.hooks.entries | Where-Object id -eq $id).script = 'skills/managed-jobs/another.ps1'
+    $rows = @(Get-Preview $removed)
+    Assert-True ($rows.Count -eq 3 -and @($rows | Where-Object change -ne 'Conflict').Count -eq 0) "$name moved into a retired skill."
+}
+
 Write-Host 'Hook transition preview: OK'

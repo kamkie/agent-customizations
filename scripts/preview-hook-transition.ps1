@@ -54,36 +54,48 @@ $changes = foreach ($name in $homes.Keys) {
     $next = if ($property) { $property.Value }
     $active = @()
     $retired = $null
+    $retiredScripts = @()
+    $retiredSkills = @()
+    $skillRoot = 'skills'
     if ($next) {
         if ($next.PSObject.Properties['hooks']) { $active = @($next.hooks.entries) }
         $retired = Get-CustomizationRetiredHooksSpec -Target $next
+        if ($retired) {
+            $retiredScripts = @($retired.Entries | ForEach-Object { $_.script.Replace('\', '/') })
+        }
+        $retiredSkills = @(Get-CustomizationRetiredSkillNames -Target $next)
+        if ($next.PSObject.Properties['skillsDestination'] -and $next.skillsDestination) {
+            $skillRoot = $next.skillsDestination.Replace('\', '/').TrimEnd('/')
+        }
     }
+    $skillPattern = '^' + [regex]::Escape($skillRoot) + '/([^/]+)/'
+    $activeScripts = @($active | ForEach-Object { $_.script.Replace('\', '/') })
     foreach ($entry in $old.hooks.entries) {
         $before = Get-HookBinding $old $entry
         $matchesById = @($active | Where-Object id -eq $entry.id)
         $after = if ($matchesById.Count -eq 1) { Get-HookBinding $next $matchesById[0] }
         $script = $entry.script.Replace('\', '/')
         $retirements = @()
-        $scriptRetired = $false
         if ($retired) {
             $retirements = @($retired.Entries | Where-Object id -eq $entry.id)
-            $scriptRetired = @($retired.Entries | Where-Object { $_.script.Replace('\', '/') -eq $script }).Count -gt 0
         }
+        # A moved binding needs its destination. An omitted binding can still
+        # be registered against its original path in an existing home.
+        $needed = if ($after) { $after.entry.script.Replace('\', '/') } else { $script }
+        $losesSkill = $needed -match $skillPattern -and $Matches[1] -in $retiredSkills
+        $oldPathUsed = $script -in $activeScripts -or
+            ($next -and $script -match $skillPattern -and $Matches[1] -in $next.skills)
         $change = if ($matchesById.Count -gt 1 -or $retirements.Count -gt 1) {
             'Conflict'
-        } elseif ($scriptRetired -and -not $retirements.Count) {
-            # A different retired ID would still remove the script at this path.
+        } elseif ($script -in $retiredScripts -and $oldPathUsed) {
             'Conflict'
         } elseif ($retirements.Count) {
-            $stillUsed = @($active | Where-Object { $_.script.Replace('\', '/') -eq $script })
-            $skillRoot = if ($next.PSObject.Properties['skillsDestination']) {
-                $next.skillsDestination.Replace('\', '/').TrimEnd('/')
-            } else { 'skills' }
-            $inSkill = $script -match ('^' + [regex]::Escape($skillRoot) + '/([^/]+)/') -and $Matches[1] -in $next.skills
-            if ($after -or $stillUsed.Count -or $inSkill -or $retirements[0].script.Replace('\', '/') -ne $script -or
+            if ($after -or $retirements[0].script.Replace('\', '/') -ne $script -or
                 $retired.Destination.Replace('\', '/') -ne $before.destination.Replace('\', '/') -or
                 $retired.Format -ne $before.format) { 'Conflict' }
             else { 'Retired' }
+        } elseif ($needed -in $retiredScripts -or $losesSkill) {
+            'Conflict'
         } elseif (-not $after) {
             'Omitted'
         } elseif (($before | ConvertTo-Json -Compress) -cne ($after | ConvertTo-Json -Compress)) {

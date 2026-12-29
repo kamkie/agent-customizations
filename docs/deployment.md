@@ -156,7 +156,9 @@ pwsh ./scripts/preview-hook-transition.ps1 -CandidateManifest ./.tmp/candidate.j
 The JSON lists changes to current Codex and Claude Code bindings by target and ID.
 `Omitted` means the binding disappeared, `Retired` identifies explicit cleanup,
 and `Changed` shows the old and new definitions. Review `Conflict` for duplicate
-IDs, inconsistent retirement details or a script still in use. Copilot and
+IDs, inconsistent retirement details or cleanup that would remove a needed
+script or its containing skill. Moving a binding can free the old path for
+cleanup under a separate ID when no other entry uses it. Copilot and
 Antigravity currently have no active bindings. New IDs alone fall outside this comparison.
 
 `previousHomeState` is null for an unspecified home. `InSync` means the previous

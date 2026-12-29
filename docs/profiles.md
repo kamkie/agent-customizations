@@ -55,6 +55,79 @@ exporter makes no client selection and leaves the [deployment
 procedure](deployment.md) unchanged. A real switch also depends on the
 client's discovery, session and hook trust behavior.
 
+## Check and use a selection
+
+The optional Node.js 20+ command compares an export with its own receipt.
+Pass the previous receipt to see the file selection change. It reports both
+the managed file differences on disk and the change between the two receipts.
+Use the ignored directories created above.
+
+```powershell
+$tool = './scripts/profile-state.mjs'
+$base = './.tmp/baseline/profile.json'
+$next = './.tmp/alternate/profile.json'
+node $tool inspect --receipt $next --target codex --previous $base
+node $tool inspect --receipt $next --target codex --legacy-home ./.tmp/baseline/codex
+```
+
+In the first result, `delta.omitted` includes the closing script. In the
+second, the baseline still contains the script and its active registration.
+The comparison reports that difference and returns 1. `--legacy-home`
+examines known paths at an explicit location with unknown ownership. It
+preserves the original files. The inspector reports missing and modified
+files, deselected entries, retired paths and mismatched hook commands.
+Unrelated files stay outside this inventory. A settings edit outside the
+generated hooks appears under `localSettings`. A malformed input or a
+failed precondition returns 2.
+
+The receipt records the target mapping, manifest fingerprint, generated
+bindings, relative directory and, for an unmodified source checkout, its
+Git commit. An archive, edited checkout or ignored input in an exported
+source tree results in file hashes and a null source commit. A linked parent
+appears as blocked when its contents cannot be inspected.
+The printed receipt hash lets you compare with a value recorded when you
+reviewed the selection. It identifies bytes and carries no publisher identity.
+
+### Start a process in a separate home
+
+```powershell
+$pin = (Get-FileHash -LiteralPath $next).Hash.ToLowerInvariant()
+node $tool run --receipt $next --target codex --expect $pin -- node -p process.env.CODEX_HOME
+node $tool run --receipt $base --target codex -- node -p process.env.CODEX_HOME
+```
+
+Replace the command after `--` with the desired client executable and
+arguments. On Windows a PowerShell command shim can run through
+`pwsh -NoProfile -Command 'codex --version'`. The launcher checks the
+receipt and managed files, sets the selected client's environment for
+that child and returns its exit code. The second example selects the old
+directory again. The receipt's original mapping supports rollback across
+catalog changes. `catalogMatches` reports whether the current manifest
+matches that build. No shared pointer changes. A local modification stays in
+its directory for inspection and reconciliation. Export a clean sibling
+to try the source again. If a build stops during staging, its temporary
+directory stays separate from the published selections.
+
+| Target | Child process settings |
+| --- | --- |
+| Codex | `CODEX_HOME` |
+| Claude Code | `CLAUDE_CONFIG_DIR` |
+| Copilot CLI | `COPILOT_HOME` and a separate `COPILOT_CACHE_HOME` |
+| Antigravity | With `-NativeLayout`, the exported plugin sits under `antigravity/.gemini/config`. The process gets the corresponding `ANTIGRAVITY_CONFIG_DIR`, `USERPROFILE`, `HOME` and `XDG_CONFIG_HOME` |
+
+For Antigravity, try discovery in a new selection.
+
+```powershell
+pwsh ./scripts/export-profile.ps1 -Profile Team -NativeLayout -Target Antigravity -OutputDirectory ./.tmp/native
+node $tool run --receipt ./.tmp/native/profile.json --target antigravity -- agy plugin list --json
+```
+
+Use the reported plugin path to confirm which home was read. A new process
+inherits its working directory and other environment variables. Project
+instructions, client login, hook trust, server reuse and external plugin
+directories can still affect behavior. Check those separately when comparing
+real clients. An export provides the selected files only.
+
 ## Maintaining the choices
 
 The core uses a short list of unique source line prefixes. The closing

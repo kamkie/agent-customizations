@@ -33,6 +33,10 @@ Example request
    the evidence in the owning change, including any result that favored the
    earlier approach.
 
+If work stops between extraction and the first check, record a gap for the
+source edition in that batch. The index keeps the facts visible with an
+empty `uses` list. When the check is ready, link its units and clear the gap.
+
 ## Keep the record small
 
 Each register, tracker and digest document has one fenced JSON block.

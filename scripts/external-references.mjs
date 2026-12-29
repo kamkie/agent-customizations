@@ -92,6 +92,7 @@ export function buildIndex({register, batches, digests, fixtures}) {
 
   const questions = new Map()
   const expectedCitations = new Map()
+  const sourcesWithGaps = new Set()
   for (const batch of batches) {
     fields(batch, ['id', 'owner', 'question', 'checkpoint', 'next'], 'tracker')
     const {id, sources: scope, consumers, gaps} = batch
@@ -129,6 +130,7 @@ export function buildIndex({register, batches, digests, fixtures}) {
       check(sources.has(source) && sources.get(source).revision === edition, id + ': unknown source edition ' + source)
       const gap = gaps.some(text => text.startsWith(source + ': ') && text.slice(source.length + 2).trim())
       check(covered.has(source) || gap, id + ': no use or gap for ' + source)
+      if (gap) sourcesWithGaps.add(source)
     }
   }
   // A check reused by several batches cites the union of their declared units.
@@ -143,7 +145,9 @@ export function buildIndex({register, batches, digests, fixtures}) {
     }
     for (const key of expected) check(cited.has(key), fixture + ': missing citation ' + key)
   }
-  for (const unit of units.values()) check(unit.uses.length, 'No consumer for ' + unit.id)
+  for (const unit of units.values()) {
+    check(unit.uses.length || sourcesWithGaps.has(unit.source), 'No consumer or source gap for ' + unit.id)
+  }
   return {register, batches, units: [...units.values()]}
 }
 

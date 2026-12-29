@@ -76,6 +76,26 @@ test('an interrupted batch can identify a precise gap and later reuse a shared f
   assert.equal(index.units.length, buildIndex(catalog).units.length)
 })
 
+test('a new reading can wait for its first consumer at a scoped gap', () => {
+  const copy = structuredClone(catalog)
+  copy.register.push({...copy.register[0], id: 'NEXT', revision: 'v2'})
+  copy.digests.push({path: 'digests/next.md', data: {
+    ...reading(copy), source: 'NEXT', revision: 'v2', units: [{...fact('NEXT-U1', 'status'), scope: 'v2'}],
+  }})
+  batch(copy).gaps.push('NEXT: outside this batch')
+  assert.throws(() => buildIndex(copy), /No consumer or source gap for NEXT-U1/)
+  const pending = {
+    id: 'B002', owner: 'HTTP', question: 'Does v2 change the response?', checkpoint: 'in-progress',
+    sources: {NEXT: 'v2'}, gaps: ['NEXT: awaiting trace'], consumers: [], next: 'Collect trace',
+  }
+  copy.batches.push(pending)
+  assert.deepEqual(buildIndex(copy).units.at(-1).uses, [])
+  pending.gaps = []
+  pending.consumers.push({id: 'probe', units: ['NEXT-U1'], adoption: 'proposed'})
+  copy.fixtures.set('fixtures/probe.md', '[NEXT-U1](../digests/next.md)')
+  assert.equal(buildIndex(copy).units.at(-1).uses[0].consumer, 'probe')
+})
+
 test('an alias and canonical URL identify the same edition after a redirect', () => {
   const copy = structuredClone(catalog)
   const source = copy.register[0]

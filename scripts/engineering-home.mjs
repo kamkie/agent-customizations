@@ -130,6 +130,10 @@ function snapshot({repo, rev, out, home, package: selected = ['sdlc']}) {
       for (const [path, value] of pack.files) write(target, path, value)
     }
     if (home) {
+      // The database container reads the checkout directly, before any text normalization.
+      if (releases.some(pack => pack.id === 'ops' && pack.files.has('migration/restore.sh'))) {
+        writeFileSync(join(output, '.gitattributes'), 'ops/migration/restore.sh text eol=lf\n', {flag: 'wx'})
+      }
       for (const name of ['README.md', 'AGENTS.md', 'CLAUDE.md']) {
         let page = readFileSync(new URL('./engineering-home/' + name + '.in', import.meta.url), 'utf8')
           .replaceAll('sdlc/', id + '/')

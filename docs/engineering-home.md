@@ -42,6 +42,19 @@ Open the new home and name the project you want to work in. The starter home
 contains a README and local agent entry points. Add aliases for the projects
 you use often. Two homes can point to different projects in parallel.
 
+An exported home that includes the PostgreSQL rehearsal also contains
+`.gitattributes`. Commit that file with the home. It keeps
+`ops/migration/restore.sh` in LF when Git converts other text files to
+CRLF on Windows. The container reads the script directly. A normalized
+fingerprint alone cannot confirm that the shell can run it.
+
+For a raw selection or an earlier home that gains the rehearsal during an
+update, keep the line ending with the receiving project's Git settings.
+For example, add `tools/ops/migration/restore.sh text eol=lf` to the root
+`.gitattributes` for a selection under `tools/ops`. Check the working
+copy with `git ls-files --eol -- tools/ops/migration/restore.sh` in a
+fresh clone. Expect `w/lf`.
+
 For an existing repository, export the selection directly and link its entry
 from that project's own documentation. For example, with a sibling checkout
 named `catalog` and an existing `tools` directory, use the following command.

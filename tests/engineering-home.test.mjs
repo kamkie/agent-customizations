@@ -318,6 +318,31 @@ test('incomplete selections and invalid import receipts fail before writing', t 
   assert.throws(() => cli('update', '--repo', source, '--rev', 'HEAD', '--from', pack), /metadata differs/)
 })
 
+test('a Windows clone preserves the Linux restore script in an engineering home', t => {
+  const {root, source, git, commit, cli, manifest} = lab(t)
+  const ops = join(source, 'packages', 'ops')
+  const script = 'migration/restore.sh'
+  put(join(ops, 'workflow.json'), JSON.stringify({...manifest, id: 'ops', requires: [script]}))
+  put(join(ops, 'README.md'), 'Guide\n')
+  put(join(ops, script), '#!/bin/sh\nset -eu\n')
+  put(join(ops, 'fix/README.md'), 'Example\n')
+  put(join(ops, 'fix/example.test.mjs'), 'export {}\n')
+  const revision = commit(source, 'include Linux rehearsal')
+  const home = join(root, 'mixed')
+  cli('export', '--repo', source, '--rev', revision, '--out', home, '--home',
+    '--package', 'sdlc', '--package', 'ops')
+  git(home, 'init', '-q')
+  commit(home, 'adopt the home')
+  const desk = join(root, 'colleague')
+  git(root, 'clone', '-q', '--no-local', '--config', 'core.autocrlf=true', home, desk)
+  assert.equal(read(join(desk, 'ops', script)), '#!/bin/sh\nset -eu\n')
+  assert.equal(read(join(desk, 'ops/README.md')), 'Guide\r\n')
+  assert.equal(git(desk, 'status', '--porcelain'), '')
+  const raw = join(root, 'raw ops')
+  cli('export', '--repo', source, '--rev', revision, '--out', raw, '--package', 'ops')
+  assert.ok(!readdirSync(raw).includes('.gitattributes'))
+})
+
 test('optional packages coexist and update independently', t => {
   const {root, source, folder, git, commit, cli, manifest, first} = lab(t)
   for (const id of ['sdlc-full', 'technologies', 'ops']) {

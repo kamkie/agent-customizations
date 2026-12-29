@@ -11,6 +11,8 @@ that maintains the digest. The following links open the local readings.
 - Code review — [Cursor deslop](digests/technologies/code-review/cursor-deslop.md)
 - Verification — [pstack](digests/technologies/verification/pstack.md), [feature map](digests/technologies/verification/feature-map.md)
 - Operations — [Kstack](digests/technologies/operations/kstack.md), [owner references](digests/technologies/operations/owner-reference.md), [events](digests/technologies/operations/event.md)
+- Image and recovery — [Docker](digests/technologies/operations/image-digest.md), [rule tests](digests/technologies/operations/prom-rules.md), [pg_dump](digests/technologies/operations/pg-dump.md), [pg_restore](digests/technologies/operations/pg-restore.md)
+- Recovery — [Prometheus](digests/technologies/operations/prom-query.md), [PostgreSQL](digests/technologies/operations/pg-rollback.md), [pytest](digests/technologies/operations/pytest-fixture.md)
 
 ```json
 [
@@ -189,6 +191,62 @@ that maintains the digest. The following links open the local readings.
     "revision": "Yarn Classic 1",
     "url": "https://classic.yarnpkg.com/en/docs/cli/why",
     "owner": "Dependencies"
+  },
+  {
+    "id": "PROM-QUERY",
+    "publisher": "Prometheus",
+    "kind": "documentation",
+    "revision": "v3.0.0",
+    "url": "https://github.com/prometheus/prometheus/blob/v3.0.0/docs/querying/basics.md",
+    "owner": "Operations"
+  },
+  {
+    "id": "PG-ROLLBACK",
+    "publisher": "PostgreSQL",
+    "kind": "documentation",
+    "revision": "16",
+    "url": "https://www.postgresql.org/docs/16/sql-rollback.html",
+    "owner": "Operations"
+  },
+  {
+    "id": "PYTEST-FIXTURE",
+    "publisher": "pytest",
+    "kind": "documentation",
+    "revision": "8.3.x",
+    "url": "https://docs.pytest.org/en/8.3.x/reference/reference.html",
+    "owner": "Operations"
+  },
+  {
+    "id": "IMAGE-DIGEST",
+    "publisher": "Docker",
+    "kind": "documentation",
+    "revision": "CLI documentation 2026-12-29",
+    "url": "https://docs.docker.com/reference/cli/docker/image/pull/",
+    "owner": "Operations"
+  },
+  {
+    "id": "PG-DUMP",
+    "publisher": "PostgreSQL",
+    "kind": "documentation",
+    "revision": "16",
+    "url": "https://www.postgresql.org/docs/16/app-pgdump.html",
+    "owner": "Operations"
+  },
+  {
+    "id": "PG-RESTORE",
+    "publisher": "PostgreSQL",
+    "kind": "documentation",
+    "revision": "16",
+    "url": "https://www.postgresql.org/docs/16/app-pgrestore.html",
+    "owner": "Operations"
+  },
+  {
+    "id": "PROM-RULES",
+    "publisher": "Prometheus",
+    "kind": "documentation",
+    "revision": "v3.0.0",
+    "url": "https://github.com/prometheus/prometheus/blob/v3.0.0/docs/configuration/unit_testing_rules.md",
+    "owner": "Operations"
   }
 ]
 ```

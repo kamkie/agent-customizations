@@ -7,21 +7,23 @@ import {fileURLToPath} from 'node:url'
 import test from 'node:test'
 import {buildIndex, readCatalog} from '../scripts/external-references.mjs'
 
-test('source impact covers every technology guide citation', () => {
-  const {units} = buildIndex(readCatalog())
-  const ids = units.filter(unit => unit.uses.some(use => use.consumer === 'technology-discovery'))
-    .map(unit => unit.id)
-  const source = fileURLToPath(new URL('../packages/technologies/', import.meta.url))
-  const cited = new Set()
-  for (const path of readdirSync(source, {recursive: true}).filter(path => path.endsWith('.md'))) {
-    const body = readFileSync(join(source, path), 'utf8')
-    for (const [key] of body.matchAll(/\b[A-Z][A-Z0-9-]*-U\d+\b/g)) cited.add(key)
-  }
-  assert.ok(cited.size)
-  assert.deepEqual([...cited].sort(), ids.sort())
-})
+for (const [id, consumer] of [['technologies', 'technology-discovery'], ['ops', 'ops-outcome']]) {
+  test('source impact covers every ' + id + ' guide citation', () => {
+    const {units} = buildIndex(readCatalog())
+    const ids = units.filter(unit => unit.uses.some(use => use.consumer === consumer))
+      .map(unit => unit.id)
+    const source = fileURLToPath(new URL('../packages/' + id + '/', import.meta.url))
+    const cited = new Set()
+    for (const path of readdirSync(source, {recursive: true}).filter(path => path.endsWith('.md'))) {
+      const body = readFileSync(join(source, path), 'utf8')
+      for (const [key] of body.matchAll(/\b[A-Z][A-Z0-9-]*-U\d+\b/g)) cited.add(key)
+    }
+    assert.ok(cited.size)
+    assert.deepEqual([...cited].sort(), ids.sort())
+  })
+}
 
-for (const id of ['technologies']) {
+for (const id of ['technologies', 'ops']) {
   test(id + ' examples work from the declared portable files', t => {
     const source = fileURLToPath(new URL('../packages/' + id + '/', import.meta.url))
     const read = path => readFileSync(join(source, path), 'utf8')

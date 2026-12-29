@@ -108,6 +108,13 @@ a recorded example without connecting to a cluster.
 
 B009 links version-specific observations to the [technology discovery check](fixtures/technology-discovery.md). It distinguishes installed workspace paths from the libraries shipped inside a Spring Boot artifact.
 
+## Outcome and recovery
+
+B010 links a [release observation](fixtures/ops-outcome.md) to three
+independent examples. A missing series leaves the outcome open. A failed
+migration and a committed deletion need different recovery checks. A shared
+fixture can make an otherwise independent test fail.
+
 ## Batch records
 
 ```json
@@ -332,6 +339,42 @@ B009 links version-specific observations to the [technology discovery check](fix
       "The included native replay exercises Gradle, Java and npm with synthetic inputs. Spring Boot and Yarn have separate synthetic checks. An owning project still needs its own build and runtime evidence."
     ],
     "next": "Compare the selected graph, packaged runtime and lifecycle in an owning checkout."
+  },
+  {
+    "id": "B010",
+    "owner": "Operations",
+    "question": "When do observations support a user outcome and recovery?",
+    "checkpoint": "extracted",
+    "sources": {
+      "PROM-QUERY": "v3.0.0",
+      "PG-ROLLBACK": "16",
+      "PYTEST-FIXTURE": "8.3.x",
+      "IMAGE-DIGEST": "CLI documentation 2026-12-29",
+      "PG-DUMP": "16",
+      "PG-RESTORE": "16",
+      "PROM-RULES": "v3.0.0",
+      "K8S-OWNER": "v0.35.0"
+    },
+    "consumers": [
+      {
+        "id": "ops-outcome",
+        "units": [
+          "PROM-QUERY-U1",
+          "PG-ROLLBACK-U1",
+          "PYTEST-FIXTURE-U1",
+          "IMAGE-DIGEST-U1",
+          "PG-DUMP-U1",
+          "PG-RESTORE-U1",
+          "PROM-RULES-U1",
+          "K8S-OWNER-U1"
+        ],
+        "adoption": "proposed"
+      }
+    ],
+    "gaps": [
+      "Synthetic fixtures do not establish live service health or actual recovery."
+    ],
+    "next": "Compare equivalent observations and exercise recovery in the owning environment."
   }
 ]
 ```

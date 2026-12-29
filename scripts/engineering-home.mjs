@@ -61,8 +61,9 @@ function release(repo, rev) {
   }
   const blob = path => git(repo, ['cat-file', 'blob', requireValue(tree.get(path), 'Missing regular file: ' + path)])
   const manifest = blob(prefix + 'workflow.json')
+  const workflow = JSON.parse(manifest)
   const files = new Map([['LICENSE', blob('LICENSE')]])
-  for (const path of select(JSON.parse(manifest))) {
+  for (const path of select(workflow)) {
     files.set(path, path === 'workflow.json' ? manifest : blob(prefix + path))
   }
   const metadata = {
@@ -70,7 +71,7 @@ function release(repo, rev) {
     files: Object.fromEntries([...files].map(([path, value]) => [path, hash(value)])),
   }
   files.set(receipt, JSON.stringify(metadata, null, 2) + '\n')
-  return {files, metadata}
+  return {files, metadata, entry: workflow.entry}
 }
 
 function local(root, path) {
@@ -92,7 +93,7 @@ function write(root, path, value) {
 }
 
 function snapshot({repo, rev, out, home}) {
-  const {files, metadata} = release(repo, rev)
+  const {files, metadata, entry} = release(repo, rev)
   // Build next to the destination and publish the complete directory in one rename.
   const stage = mkdtempSync(join(dirname(out), '.engineering-'))
   try {
@@ -100,7 +101,13 @@ function snapshot({repo, rev, out, home}) {
     for (const [path, value] of files) write(target, path, value)
     if (home) {
       for (const name of ['README.md', 'AGENTS.md', 'CLAUDE.md']) {
-        write(stage, name, readFileSync(new URL('./engineering-home/' + name + '.in', import.meta.url)))
+        const page = readFileSync(new URL('./engineering-home/' + name + '.in', import.meta.url), 'utf8')
+          .replaceAll('{{entry}}', entry)
+          .replaceAll('{{handoff}}', files.has('handoff.md') ? '[handoff](sdlc/handoff.md)' : 'handoff')
+        for (const [, path] of page.matchAll(/\]\(sdlc\/([^)]+)\)/g)) {
+          requireValue(files.has(path), 'Missing starter link target: ' + path)
+        }
+        write(stage, name, page)
       }
     }
     requireValue(!lstatSync(out, {throwIfNoEntry: false}), 'Destination already exists: ' + out)

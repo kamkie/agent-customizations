@@ -9,8 +9,8 @@ Name the project checkout and the outcome. A path works even when the project
 lives outside this directory. For example, “In the catalog UI, keep my selected
 language when I change pages. Check that sorting still works.”
 
-Follow [Engineering changes](sdlc/README.md). Pick the relevant example for
-the situation. Carry [a short handoff](sdlc/handoff.md) to another checkout
+Follow [Engineering changes](sdlc/{{entry}}). Pick the relevant example for
+the situation. Carry a short {{handoff}} to another checkout
 when the work crosses owners.
 
 ## Try the examples

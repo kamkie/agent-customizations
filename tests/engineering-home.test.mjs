@@ -71,6 +71,7 @@ test('standalone home comes from committed files and runs disconnected', t => {
   const pack = exportTo(out, '--home').directory
   assert.deepEqual(readdirSync(out).sort(), ['AGENTS.md', 'CLAUDE.md', 'README.md', 'sdlc'])
   assert.match(read(join(out, 'AGENTS.md')), /sdlc\/README.md/)
+  assert.doesNotMatch(read(join(out, 'AGENTS.md')), /handoff\.md/)
   assert.equal(read(join(out, 'CLAUDE.md')).trim(), '@AGENTS.md')
   assert.deepEqual(readdirSync(pack).sort(), ['LICENSE', 'README.md', 'UPSTREAM.json', 'fix', 'guide.md', 'workflow.json'])
   assert.equal(read(join(pack, 'LICENSE')), 'Example license')
@@ -81,6 +82,24 @@ test('standalone home comes from committed files and runs disconnected', t => {
   run(pack, process.execPath, ['--test'])
   assert.deepEqual(cli('status', '--from', pack), {revision: first, changes: []})
   assert.deepEqual(readdirSync(home), [])
+})
+
+test('starter links follow a nested entry and selected handoff', t => {
+  const {root, source, folder, cli, commit, save, manifest} = lab(t)
+  const out = join(root, 'new home')
+  manifest.entry = 'guides/start.md'
+  manifest.requires.push('handoff.md')
+  put(join(folder, manifest.entry), 'Start here')
+  put(join(folder, 'handoff.md'), 'Handoff')
+  save()
+  commit(source, 'move entry')
+  cli('export', '--repo', source, '--rev', 'HEAD', '--out', out, '--home')
+  for (const name of ['AGENTS.md', 'README.md']) {
+    const page = read(join(out, name))
+    assert.ok(page.includes('](sdlc/guides/start.md)'))
+    assert.ok(page.includes('](sdlc/handoff.md)'))
+    for (const [, path] of page.matchAll(/\]\(([^)]+)\)/g)) assert.ok(read(join(out, path)))
+  }
 })
 
 test('ordinary pulls keep a local contribution through update, conflict and rollback', t => {

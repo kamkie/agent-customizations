@@ -45,7 +45,7 @@ function receipt(file, name, pin) {
   check(pin === undefined || hash === pin, 'The reviewed receipt changed')
   const data = JSON.parse(bytes)
   const selection = data.targets?.[name]
-  check(data.schema === 1 && typeof data.profile === 'string' && selection &&
+  check(data.schema === 1 && typeof data.profile === 'string' && selection && Object.hasOwn(data.targets, name) &&
     ['skills', 'plugins', 'hooks'].every(key => Array.isArray(selection[key])) &&
     selection.files && typeof selection.files === 'object' && !Array.isArray(selection.files),
   'Unsupported receipt or unavailable target: ' + name)
@@ -213,7 +213,8 @@ function audit(selected, previous, name, legacy) {
 
 function environment(selected, name) {
   const {home, native} = selected
-  const overrides = {[targets[name].homeEnvironmentVariable]: home}
+  const mapping = selected.selection.mapping ?? targets[name]
+  const overrides = {[mapping.homeEnvironmentVariable]: home}
   if (name === 'copilot') overrides.COPILOT_CACHE_HOME = join(home, 'cache')
   if (name === 'antigravity') {
     check(native, 'Export with -NativeLayout for Antigravity discovery')
@@ -234,7 +235,7 @@ function main() {
   const [action] = positionals
   const name = values.target
   check(positionals.length === 1 && ['inspect', 'run'].includes(action) &&
-    values.receipt && Object.hasOwn(targets, name), 'Use inspect or run with --receipt <file> --target <client>')
+    values.receipt && name, 'Use inspect or run with --receipt <file> --target <client>')
   const selected = receipt(values.receipt, name, values.expect)
   const previous = values.previous && receipt(values.previous, name)
   const result = audit(selected, previous, name, values['legacy-home'])

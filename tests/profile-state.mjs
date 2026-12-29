@@ -140,6 +140,7 @@ test('a different checkout manifest does not invalidate the original generation'
   copyFileSync(tool, alternate)
   const manifest = JSON.parse(readFileSync(join(dirname(tool), '../config/manifest.json')))
   const client = manifest.targets.codex
+  client.homeEnvironmentVariable = 'FUTURE_HOME'
   client.retiredSkills.push(client.skills.shift())
   client.retiredHooks.entries.push(client.hooks.entries.pop())
   writeFileSync(join(config, 'manifest.json'), JSON.stringify(manifest))
@@ -148,7 +149,15 @@ test('a different checkout manifest does not invalidate the original generation'
   assert.equal(result.catalogMatches, false)
   assert.equal(result.clean, true)
   const command = [alternate, 'run', ...options, '--', process.execPath, '-p', 'process.env.CODEX_HOME']
-  assert.equal(execFileSync(process.execPath, command, {encoding: 'utf8'}).trim(), join(temp, 'Compatibility', 'codex'))
+  for (const drop of [false, true]) {
+    if (drop) {
+      delete manifest.targets.codex
+      writeFileSync(join(config, 'manifest.json'), JSON.stringify(manifest))
+    }
+    const env = {...process.env, CODEX_HOME: join(temp, 'other generation')}
+    assert.equal(execFileSync(process.execPath, command, {env, encoding: 'utf8'}).trim(), join(temp, 'Compatibility', 'codex'))
+  }
+  assert.match(inspect(base, 'absent', 2), /unavailable target/)
 })
 
 test('legacy comparison recognizes hooks at the other installation root', () => {

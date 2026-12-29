@@ -116,6 +116,9 @@ deployment targets.
 - `docs/maintaining-customizations.md` — maintenance rules for agent
   instructions, skill entrypoints, references, and progressive-disclosure
   validation.
+- [External references](external-references/README.md) — repository-only
+  research batches, source digests and reproducible checks. Start with
+  [conditional reads](external-references/batches.md#conditional-reads).
 - `scripts/verify.ps1` — validates structure and scans managed sources for
   common publication hazards.
 - `scripts/evaluate-instructions.ps1` — runs input-only scenarios in fresh,

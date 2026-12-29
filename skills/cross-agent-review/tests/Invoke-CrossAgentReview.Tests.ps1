@@ -299,27 +299,33 @@ exit 0
     $antigravitySiblingRecord = Get-Content -LiteralPath $runnerRecord -Raw | ConvertFrom-Json
     Assert-True ([IO.Path]::GetFullPath([string]$antigravitySiblingRecord.RunnerPath).Equals([IO.Path]::GetFullPath($antigravityRunnerPath), [StringComparison]::OrdinalIgnoreCase)) 'Installed Antigravity plugin controller did not invoke its sibling claude-runner.'
 
-    $null = New-Item -ItemType Directory -Path "$testRoot/plugins","$testRoot/scripts"
-    @{plugins=@{'codex@openai-codex'=@(@{installPath=$testRoot})}} | ConvertTo-Json -Depth 5 |
-        Set-Content "$testRoot/plugins/installed_plugins.json"
-    @'
-if (process.argv.includes('--json') || !process.argv.includes('gpt-6.3-astra')) process.exit(1)
-console.error('Thread ready')
-console.log('Target: branch\nVerdict: approve\n\nNo defects.')
-'@ | Set-Content "$testRoot/scripts/codex-companion.mjs"
+    # Invoke-Controller sets CLAUDE_CONFIG_DIR to $testRoot.
+    $codexScript = "$testRoot/skills/codex-app-review/scripts/codex-app-review.mjs"
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $codexScript)
+    $codexReport = @'
+const value = name => process.argv[process.argv.indexOf(name) + 1]
+if (!process.argv.includes('--json') || !value('--focus-file')) process.exit(1)
+console.error('[codex-app-review] Thread ready: thread-1')
+console.log(JSON.stringify({status: 'completed', base: value('--base'), head: 'HEAD_SHA', reviewText: 'No defects. ' + value('--model')}))
+'@
+    $codexReport.Replace('HEAD_SHA', $env:FAKE_PR_HEAD) | Set-Content $codexScript
     $pinned = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
-    Assert-True ($pinned.ExitCode -eq 0 -and $pinned.Stderr.Contains('Thread ready')) 'Missing live Codex progress.'
-    Assert-True (($pinned.Stdout | ConvertFrom-Json).verdict.Contains('No defects.')) 'Missing Codex verdict.'
+    Assert-True ($pinned.ExitCode -eq 0 -and $pinned.Stderr.Contains('Thread ready')) "Missing live Codex progress: $($pinned.Stderr)"
+    Assert-True (($pinned.Stdout | ConvertFrom-Json).verdict -eq 'No defects. gpt-6.3-astra') 'Missing Codex verdict.'
+    $codexReport | Set-Content $codexScript
+    $wrongRange = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile)
+    Assert-True ($wrongRange.ExitCode -eq 1 -and $wrongRange.Stderr.Contains('different range')) 'A review of another range was accepted.'
     @'
-console.error('[codex] Assistant message captured: authentication failed')
-console.error('[codex] Codex error: 429 quota exceeded')
-console.log('Review about billing')
+console.error('[codex-app-review] Reasoning: authentication failed')
+console.error('[codex-app-review] Codex error: 429 quota exceeded')
+console.error('[codex-app-review] Failed: 429 quota exceeded')
+console.log('{"reviewText":"Review about billing"}')
 process.exitCode = 1
-'@ | Set-Content "$testRoot/scripts/codex-companion.mjs"
+'@ | Set-Content $codexScript
     $failure = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
     Assert-True ($failure.ExitCode -ne 0) 'A transport failure counted as a review.'
     Assert-True (($failure.Stdout | ConvertFrom-Json).transportError -eq '429 quota exceeded') 'Lost or mixed Codex diagnostic.'
-    "console.error('HTTP 503'); process.exitCode = 1" | Set-Content "$testRoot/scripts/codex-companion.mjs"
+    "console.error('HTTP 503'); process.exitCode = 1" | Set-Content $codexScript
     $startup = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
     Assert-True (($startup.Stdout | ConvertFrom-Json).transportError -eq 'HTTP 503') 'Lost top-level Codex failure.'
 

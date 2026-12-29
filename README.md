@@ -30,7 +30,8 @@ deployment targets.
     and Antigravity.
   - `skills/codex-app-review` — read-only Codex code reviews through
     `codex app-server` with persisted threads visible in Codex Desktop, shared
-    by Claude Code, GitHub Copilot, and Antigravity.
+    by Claude Code, GitHub Copilot, and Antigravity. Also starts the Codex
+    reviewers and members of `cross-agent-review` and `convene-model-panel`.
   - [compare-code](skills/compare-code/SKILL.md) — a searchable split or
     unified HTML diff for a PR, a repair range or selected files.
   - [compare-screenshots](skills/compare-screenshots/SKILL.md) — matched

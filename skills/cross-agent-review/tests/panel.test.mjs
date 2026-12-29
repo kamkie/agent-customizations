@@ -2,11 +2,11 @@ import {test} from 'node:test'
 import {appClient, configuredFor, publishReview, readAppConfig} from '../scripts/github-review.mjs'
 import {authorPull,validateArgs} from '../scripts/github-pr.mjs'
 import assert from 'node:assert/strict'
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
-import {checked, claudeDiagnostic, claudeDirectArgs, claudeDirectReview, claudeRunnerArgs, clientEnv, decode, diagnostic, execute, hasClaudeRunner, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
+import {checked, claudeDiagnostic, claudeDirectArgs, claudeDirectReview, claudeRunnerArgs, clientEnv, codexReview, codexReviewScript, decode, diagnostic, execute, hasClaudeRunner, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
 
 test('App tokens carry the installation permissions needed for each PR operation', async () => {
   for (const [operation,grant,expected] of [
@@ -225,7 +225,7 @@ test('native diagnostics survive generic exit messages, even before a final resu
     const report = JSON.stringify({transportError:cause})
     assert.equal(failure(diagnostic('pwsh',1,report,cause+'\n'+wrapper)).kind,kind)
     assert.equal(failure(diagnostic('claude',1,JSON.stringify({type:'result',is_error:true,result:cause}),'')).kind,kind)
-    assert.equal(failure(diagnostic('node',1,'',`[codex] Codex error: ${cause}\n${wrapper}`)).kind,kind)
+    assert.equal(failure(diagnostic('node',1,'',`[codex-app-review] Codex error: ${cause}\n${wrapper}`)).kind,kind)
     assert.equal(failure(claudeDiagnostic(cause)).kind,kind)
     assert.equal(failure(claudeDiagnostic(JSON.stringify({type:'error',error:{message:cause}}))).kind,kind)
     assert.equal(claudeDiagnostic(JSON.stringify({type:'assistant',message:cause})),undefined)
@@ -412,11 +412,10 @@ test('triage carries unanswered findings, requires evidence, respects maxRounds 
 })
 
 test('direct Claude reviews carry a visible origin and a recognizable session name', () => {
-  const inherited = {CLAUDE_CODE_ENTRYPOINT:'claude-desktop', ComSpec:'cmd.exe'}
-  assert.equal(clientEnv('claude', ['-p'], inherited, 'linux').CLAUDE_CODE_ENTRYPOINT, 'cross-agent-review')
+  const inherited = {CLAUDE_CODE_ENTRYPOINT:'claude-desktop'}
+  assert.equal(clientEnv('claude', inherited).CLAUDE_CODE_ENTRYPOINT, 'cross-agent-review')
   assert.equal(inherited.CLAUDE_CODE_ENTRYPOINT, 'claude-desktop')
-  assert.equal(clientEnv('copilot', [], inherited, 'win32'), inherited)
-  assert.deepEqual(clientEnv('node', ['adversarial-review'], inherited, 'win32'), {...inherited, SHELL:'cmd.exe'})
+  assert.equal(clientEnv('copilot', inherited), inherited)
   const session = context => {
     const args = claudeDirectArgs({name:'opus', effort:'medium'}, context)
     return args[args.indexOf('--name') + 1]
@@ -425,6 +424,53 @@ test('direct Claude reviews carry a visible origin and a recognizable session na
   assert.equal(session({pr:42, fullChange:false}), 'review-pr-42-range')
   assert.equal(session({fullChange:true}), 'review-full')
   assert.equal(session({fullChange:false}), 'review-range')
+})
+
+test('Codex reviews use the persisted app thread and reject a wrong range or incomplete turn', async () => {
+  const context = {base:'abc', head:'def', pr:42, first:true, focus:'Original goal'}
+  const report = {status:'completed', base:'abc', head:'def', reviewText:'No defects.\nANOTHER ROUND: no'}
+  const review = async (reply, inspect = () => {}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'codex-review-'))
+    try {
+      return await codexReview({name:'astra'}, context, dir, async (file, args) => {
+        inspect(args)
+        return {stdout: JSON.stringify(reply)}
+      }, 'codex-app-review.mjs')
+    } finally { rmSync(dir, {recursive:true}) }
+  }
+  const {verdict} = await review(report, args => {
+    const value = name => args[args.indexOf(name) + 1]
+    assert.equal(args[0], 'codex-app-review.mjs')
+    assert.equal(value('--base'), 'abc')
+    assert.equal(value('--model'), 'gpt-6.3-astra')
+    assert.equal(value('--title'), 'review-pr-42')
+    assert.match(readFileSync(value('--focus-file'), 'utf8'), /goal-fit failures[^]*Original goal/)
+  })
+  assert.match(verdict, /No defects/)
+  await assert.rejects(review({...report, head:'moved'}), /range mismatch/)
+  await assert.rejects(review({...report, status:'interrupted'}), /did not complete/)
+  await assert.rejects(review({...report, reviewText:''}), /No verdict/)
+})
+
+test('the Codex review script comes from an agent home, never from the reviewed checkout', () => {
+  const home = mkdtempSync(join(tmpdir(), 'codex-script-'))
+  const install = base => {
+    const dir = join(base, 'skills', 'codex-app-review', 'scripts')
+    mkdirSync(dir, {recursive:true})
+    writeFileSync(join(dir, 'codex-app-review.mjs'), '')
+    return join(dir, 'codex-app-review.mjs')
+  }
+  try {
+    const checkout = join(home, 'repo')
+    install(checkout)
+    const from = base => codexReviewScript({}, home, join(base, 'skills', 'cross-agent-review'))
+    assert.throws(() => from(checkout), /Install the codex-app-review skill/)
+    const copilot = install(join(home, '.copilot'))
+    assert.equal(from(join(home, '.codex')), copilot)
+    const claude = install(join(home, '.claude'))
+    assert.equal(from(checkout), claude)
+    assert.equal(from(join(home, '.copilot')), copilot)
+  } finally { rmSync(home, {recursive:true}) }
 })
 
 test('direct Claude reviews print their session ID before launch, even when the client fails', async t => {

@@ -45,6 +45,8 @@ Options:
   --model <model>        Optional Codex model override
   --effort <level>       Reasoning effort: none|minimal|low|medium|high|xhigh (adversarial mode)
   --no-git-root          Use --cwd as-is instead of resolving to git top-level
+  --configured-sandbox   Use the sandbox from the Codex config (custom prompts only)
+  --output-file <path>   Also write the final message to a UTF-8 file
   --json                 Emit a single structured JSON result to stdout
   -h, --help             Show this help
 `);
@@ -68,6 +70,8 @@ function parseArgs(argv) {
     model: null,
     effort: null,
     noGitRoot: false,
+    configuredSandbox: false,
+    outputFile: null,
     json: false
   };
 
@@ -85,7 +89,8 @@ function parseArgs(argv) {
     "--title",
     "--client-name",
     "--model",
-    "--effort"
+    "--effort",
+    "--output-file"
   ]);
 
   const validEfforts = new Set(["none", "minimal", "low", "medium", "high", "xhigh"]);
@@ -102,6 +107,10 @@ function parseArgs(argv) {
     }
     if (arg === "--no-git-root") {
       opts.noGitRoot = true;
+      continue;
+    }
+    if (arg === "--configured-sandbox") {
+      opts.configuredSandbox = true;
       continue;
     }
     if (arg === "--json") {
@@ -162,6 +171,9 @@ function parseArgs(argv) {
       case "--effort":
         opts.effort = val.toLowerCase();
         break;
+      case "--output-file":
+        opts.outputFile = val;
+        break;
     }
   }
 
@@ -208,6 +220,10 @@ function parseArgs(argv) {
 
   if (opts.prompt && (opts.focus || scopeCount > 0 || opts.head)) {
     logStderr("--prompt/--prompt-file cannot be combined with --focus/--focus-file or scope flags (--base, --head, --commit, --uncommitted).");
+    process.exit(2);
+  }
+  if (opts.configuredSandbox && (!opts.prompt || opts.mode === "native")) {
+    logStderr("--configured-sandbox requires --prompt or --prompt-file in adversarial mode; reviews stay read-only.");
     process.exit(2);
   }
   if (opts.mode === "native") {
@@ -739,6 +755,7 @@ async function runTurn(client, threadId, startFn) {
   let activeThreadId = threadId;
   const buffered = [];
   let lastAgentMessage = "";
+  let lastVoteMessage = "";
   let reviewText = "";
   const commandsRun = [];
   let errorObj = null;
@@ -782,6 +799,8 @@ async function runTurn(client, threadId, startFn) {
           commandsRun.push(item.command);
         } else if (item.type === "agentMessage" && typeof item.text === "string") {
           lastAgentMessage = item.text;
+          // A Stop hook can add a short closing message after the review itself.
+          if (/ANOTHER ROUND:/i.test(item.text)) lastVoteMessage = item.text;
         } else if (item.type === "exitedReviewMode" && typeof item.review === "string") {
           reviewText = item.review;
         } else if (item.type === "reasoning" && item.summary) {
@@ -844,7 +863,7 @@ async function runTurn(client, threadId, startFn) {
       threadId: activeThreadId,
       turnId: finalTurn?.id ?? turnId,
       status,
-      reviewText: reviewText || lastAgentMessage,
+      reviewText: reviewText || lastVoteMessage || lastAgentMessage,
       commandsRun,
       error: status === "completed" ? (finalTurn?.error ?? null) : (finalTurn?.error ?? errorObj ?? null)
     };
@@ -870,6 +889,7 @@ async function main() {
 
   try {
     const ctx = resolveScope(opts.cwd, opts);
+    const sandbox = opts.configuredSandbox ? undefined : "read-only";
     const title = opts.title || `CR: ${ctx.repoName} (${ctx.label})`;
 
     logStderr(`Starting codex app-server in ${ctx.cwd} (mode=${opts.mode}, scope=${ctx.scope})...`);
@@ -883,7 +903,7 @@ async function main() {
         cwd: ctx.cwd,
         model: opts.model,
         approvalPolicy: "never",
-        sandbox: "read-only"
+        sandbox
       });
       threadId = resumed.thread.id;
       logStderr(`Thread resumed: ${threadId} (visible in Codex Desktop)`);
@@ -892,7 +912,7 @@ async function main() {
         cwd: ctx.cwd,
         model: opts.model,
         approvalPolicy: "never",
-        sandbox: "read-only",
+        sandbox,
         serviceName: SERVICE_NAME,
         ephemeral: false
       });
@@ -949,6 +969,13 @@ async function main() {
       reviewText: result.reviewText
     };
 
+    if (opts.outputFile && result.status === "completed") {
+      if (!result.reviewText?.trim()) {
+        throw new Error("Codex returned no final message.");
+      }
+      fs.writeFileSync(opts.outputFile, result.reviewText, "utf8");
+    }
+
     if (opts.json) {
       process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
     } else {
@@ -962,6 +989,9 @@ async function main() {
       process.stdout.write(`${payload.reviewText || "(No review text returned)"}\n`);
     }
 
+    if (result.status !== "completed") {
+      logStderr(`Failed: ${result.error?.message || `turn ${result.status}`}`);
+    }
     await client.close();
     process.exit(result.status === "completed" ? 0 : 1);
   } catch (err) {

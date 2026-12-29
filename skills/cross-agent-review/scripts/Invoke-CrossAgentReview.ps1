@@ -223,7 +223,7 @@ $baseWasSupplied = -not [string]::IsNullOrWhiteSpace($Base)
 # --- preflight, in the same order as the shell implementation ----------------
 Assert-Dependency -Name 'git' -Purpose 'range resolution'
 if ($Direction -eq 'to-codex') {
-    Assert-Dependency -Name 'node' -Purpose 'the Codex plugin runtime'
+    Assert-Dependency -Name 'node' -Purpose 'the Codex review script'
 } elseif (-not $NoPr) {
     Assert-Dependency -Name 'gh' -Purpose 'pull-request head verification'
 }
@@ -311,53 +311,49 @@ if ($reviewBase -eq $reviewHead) { Exit-Failed 'Nothing committed to review in t
 $reviewScope = 'range'
 
 if ($Direction -eq 'to-codex') {
-    # Resolve the plugin through the authoritative installed-plugin manifest.
-    # Selecting by file mtime could execute a stale marketplace copy instead of
-    # the installed one - a local-code trust boundary, not a convenience.
+    # Prefer a sibling installed in the same agent home. A repository checkout
+    # is not trusted to supply the reviewer that judges it.
     $claudeHome = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }
-    $manifestPath = Join-Path $claudeHome 'plugins/installed_plugins.json'
-    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
-        Exit-Failed "No installed-plugin manifest at $manifestPath. Install the codex plugin first."
-    }
-    $installed = (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).plugins.'codex@openai-codex'
-    if (-not $installed) { Exit-Failed 'The codex@openai-codex plugin is not installed.' }
-    if (@($installed).Count -ne 1) { Exit-Failed 'Ambiguous codex@openai-codex installation; resolve it before reviewing.' }
-    $companion = Join-Path @($installed)[0].installPath 'scripts/codex-companion.mjs'
-    if (-not (Test-Path -LiteralPath $companion -PathType Leaf)) {
-        Exit-Failed "The installed codex plugin has no reviewer script at $companion."
-    }
+    $copilotHome = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { Join-Path $HOME '.copilot' }
+    $antigravityConfigDir = if ($env:ANTIGRAVITY_CONFIG_DIR) { $env:ANTIGRAVITY_CONFIG_DIR } else { Join-Path $HOME '.gemini/config' }
+    $skillRoots = @($claudeHome, $copilotHome, (Join-Path $antigravityConfigDir 'plugins/agent-customizations'), $antigravityConfigDir) |
+        ForEach-Object { [IO.Path]::GetFullPath((Join-Path $_ 'skills')) }
+    $ownRoot = [IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
+    $reviewScript = @($skillRoots | Where-Object { $_ -eq $ownRoot }) + $skillRoots |
+        ForEach-Object { Join-Path $_ 'codex-app-review/scripts/codex-app-review.mjs' } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not $reviewScript) { Exit-Failed 'Install the codex-app-review skill before reviewing with Codex.' }
 
-    if ($ExactModel) {
-        # JSON mode silences the companion's progress channel. Keep stderr live
-        # and validate the final rendered report separately.
-        $diagnostics = [Collections.Generic.List[string]]::new()
-        $reply = & node $companion adversarial-review --wait --scope branch --base $reviewBase --model $ExactModel $focus 2>&1 |
-            ForEach-Object {
-                if ($_ -is [Management.Automation.ErrorRecord]) {
-                    $line = [string]$_
-                    [Console]::Error.WriteLine($line)
-                    if ($line -match '^\[codex\] Codex error:\s*(.+)$') {
-                        $diagnostics.Add($Matches[1])
-                    } elseif ($line -notmatch '^\[codex\] (?!error|failed|request failed)') {
-                        $diagnostics.Add($line)
-                    }
-                } else { $_ }
-            }
-        $reviewerExit = $LASTEXITCODE
-        if ($reviewerExit -eq 0) {
-            $verdict = (($reply | Out-String) -split '(?m)^Reasoning:\s*$')[0].Trim()
-            if ($verdict -notmatch '(?m)^Target: .+\r?\nVerdict: \S+' -or
-                $verdict -match '(?m)^Codex (did not return valid|returned JSON with an unexpected)') {
-                Exit-Failed 'Codex returned no valid review verdict.'
-            }
-        } else {
-            [Console]::Error.WriteLine(($reply | Out-String))
-            @{transportError = ($diagnostics -join [Environment]::NewLine)} | ConvertTo-Json -Compress
+    $reviewArguments = @($reviewScript, '--cwd', $repo, '--base', $reviewBase,
+        '--focus-file', (Resolve-Path -LiteralPath $FocusFile).ProviderPath, '--client-name', 'cross-agent-review', '--json')
+    if ($ExactModel) { $reviewArguments += @('--model', $ExactModel) }
+    # Keep progress live on stderr and parse the final report separately.
+    $diagnostics = [Collections.Generic.List[string]]::new()
+    $reply = & node @reviewArguments 2>&1 |
+        ForEach-Object {
+            if ($_ -is [Management.Automation.ErrorRecord]) {
+                $line = [string]$_
+                [Console]::Error.WriteLine($line)
+                if ($line -match '^\[codex-app-review\] (?:Codex error|Failed):\s*(.+)$') {
+                    if (-not $diagnostics.Contains($Matches[1])) { $diagnostics.Add($Matches[1]) }
+                } elseif ($line -notmatch '^\[codex-app-review\] ') {
+                    $diagnostics.Add($line)
+                }
+            } else { $_ }
         }
+    $reviewerExit = $LASTEXITCODE
+    if ($reviewerExit -eq 0) {
+        try { $report = $reply | Out-String | ConvertFrom-Json } catch { Exit-Failed 'Codex returned no valid review report.' }
+        $verdict = [string]$report.reviewText
+        if ($report.status -ne 'completed' -or [string]::IsNullOrWhiteSpace($verdict)) {
+            Exit-Failed 'Codex returned no valid review verdict.'
+        }
+        if ($report.base -ne $reviewBase -or $report.head -ne $reviewHead) {
+            Exit-Failed 'Codex reviewed a different range. Discard this round.'
+        }
+        [Console]::Error.WriteLine($verdict)
     } else {
-        & node $companion adversarial-review --wait --scope branch --base $reviewBase $focus *>&1 |
-            ForEach-Object { [Console]::Error.WriteLine([string]$_) }
-        $reviewerExit = $LASTEXITCODE
+        @{transportError = ($diagnostics -join [Environment]::NewLine)} | ConvertTo-Json -Compress
     }
 } else {
     $modelOptions = if ($ExactModel) { @{ ExactModel = $ExactModel } } else { @{ ModelAlias = $ModelAlias } }

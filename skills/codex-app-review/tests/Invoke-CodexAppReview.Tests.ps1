@@ -132,6 +132,13 @@ rl.on("line", (line) => {
       send({ method: "item/started", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
       send({ method: "item/completed", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
       send({ method: "item/completed", params: { threadId: tid, item: { type: "agentMessage", text: "No defects found.\n\nANOTHER ROUND: no — clean diff." } } });
+      if (behavior === "stop-hook") {
+        send({ method: "item/completed", params: { threadId: tid, item: { type: "agentMessage", text: "**Next:** no further action required" } } });
+      }
+      if (behavior === "turn-failed") {
+        send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "failed", error: { message: "429 quota exceeded" } } } });
+        break;
+      }
       send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "completed" } } });
       break;
     }
@@ -317,6 +324,32 @@ rl.on("line", (line) => {
     $jsonTransient = $transientRun.Stdout | ConvertFrom-Json
     Assert-True ($jsonTransient.status -eq 'completed') 'Expected completed status after transient retry.'
     Assert-True ($null -eq $jsonTransient.error) "Expected null error after successful completion, got: $($jsonTransient.error)"
+
+    # 5b2. A closing message added by a Stop hook does not replace the review
+    $hookRun = Invoke-NodeRunner @('--cwd', $repo, '--commit', $headSha, '--json') @{
+        CODEX_APP_REVIEW_BIN = $fakeServer
+        FAKE_BEHAVIOR = 'stop-hook'
+    }
+    Assert-True (($hookRun.Stdout | ConvertFrom-Json).reviewText -match 'No defects found') "Lost the review behind a closing message: $($hookRun.Stdout)"
+
+    # 5b3. Custom prompts can use the configured sandbox and save the reply; reviews cannot loosen the sandbox
+    $rpcLogPrompt = Join-Path $sandbox 'rpc-prompt.jsonl'
+    $replyFile = Join-Path $sandbox 'reply.md'
+    $memberArgs = @('--cwd', $sandbox, '--no-git-root', '--configured-sandbox', '--prompt', 'You are a panelist.', '--output-file', $replyFile, '--json')
+    $memberRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_RPC_LOG = $rpcLogPrompt }
+    Assert-True ($memberRun.ExitCode -eq 0) "Custom prompt outside Git failed: $($memberRun.Stderr)"
+    Assert-True ((Get-Content -LiteralPath $replyFile -Raw) -match 'No defects found') 'The final message was not saved.'
+    $memberStart = Get-Content -LiteralPath $rpcLogPrompt | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object method -eq 'thread/start'
+    Assert-True (-not $memberStart.params.PSObject.Properties['sandbox']) 'The configured sandbox was overridden.'
+    Assert-True ($memberStart.params.ephemeral -eq $false) 'A panel member thread was not persisted.'
+    $looseReview = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--configured-sandbox')
+    Assert-True ($looseReview.ExitCode -eq 2) 'A review accepted a non-read-only sandbox.'
+
+    # 5b4. A failed turn reports its cause last and saves no reply
+    Remove-Item -LiteralPath $replyFile
+    $failedRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'turn-failed' }
+    Assert-True ($failedRun.ExitCode -eq 1 -and $failedRun.Stderr.Trim().EndsWith('Failed: 429 quota exceeded')) "Lost the failure cause: $($failedRun.Stderr)"
+    Assert-True (-not (Test-Path -LiteralPath $replyFile)) 'A failed turn saved a reply.'
 
     # 5c. Root commit review reports base as null (not unresolvable <sha>^)
     $rootOnlyRepo = Join-Path $sandbox 'root-only-repo'

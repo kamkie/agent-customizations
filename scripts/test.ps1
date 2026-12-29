@@ -66,6 +66,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Profile export tests failed.' }
     & node (Join-Path $PSScriptRoot '../tests/profile-state.mjs') $resolvedSandbox
     if ($LASTEXITCODE -ne 0) { throw 'Profile state and session tests failed.' }
+    & node (Join-Path $PSScriptRoot '../tests/profile-context.mjs') $resolvedSandbox
+    if ($LASTEXITCODE -ne 0) { throw 'Profile context tests failed.' }
 
     $null = New-Item -ItemType Directory -Path $codexSandbox -Force
     $lookalikeStopCommand = 'pwsh -NoProfile -ExecutionPolicy Bypass -File "' +

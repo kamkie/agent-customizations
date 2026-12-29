@@ -104,6 +104,27 @@ function audit(selected, previous, name, legacy) {
   const omitted = new Set(delta?.omitted)
   const retired = new Set()
   const skillRoot = config.skillsDestination ?? 'skills'
+  let context
+  if (data.profile.toLowerCase() === 'contextual') {
+    check(fingerprint.test(data.contextHash) && selection.context && data.contextAdapters && selection.adapters,
+      'Incomplete contextual receipt')
+    let catalogMatches = null
+    try {
+      catalogMatches = digest(readFileSync(new URL('./profile-catalog.json', import.meta.url))) === data.contextHash
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+    for (const [key, file] of Object.entries(data.contextAdapters)) {
+      if (!config.skills.includes(key) || selection.skills.includes(key)) continue
+      check(selection.adapters?.[key] === file && Object.hasOwn(files, skillRoot + '/' + key + '/' + file),
+        'Missing executable adapter: ' + key)
+    }
+    context = {
+      name: selection.context, catalogMatches, extra: selection.includeSkill, skills: selection.skills,
+      adapters: selection.adapters, unavailable: selection.unavailable,
+      campaign: selection.campaign, summaryBytes: selection.summaryBytes,
+    }
+  }
   for (const key of selection.skills) {
     check(Object.hasOwn(files, skillRoot + '/' + key + '/SKILL.md'), 'Missing skill entry: ' + key)
   }
@@ -214,6 +235,7 @@ function audit(selected, previous, name, legacy) {
   const clean = !changed.length && !hooks.length
   return {
     profile: data.profile, target: name, home, receiptHash: hash, sourceCommit: data.sourceCommit ?? null,
+    context,
     catalogMatches: data.manifestHash ? data.manifestHash === digest(catalog) : null,
     ownership: legacy ? 'unknown' : 'export', clean, changed, hooks, localSettings, delta,
   }

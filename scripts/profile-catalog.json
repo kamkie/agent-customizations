@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "groups": {
+    "support": [
+      "managed-jobs",
+      "claude-runner",
+      "codex-app-review",
+      "cross-agent-review"
+    ],
+    "git": [
+      "take-over-work",
+      "modernize-pr",
+      "closeout-merged-pr"
+    ],
+    "coordination": [
+      "orchestrate-work-campaigns",
+      "execute-campaign-work-item",
+      "jira-closeout"
+    ],
+    "planning": [
+      "shape-product-decisions",
+      "deep-research",
+      "convene-model-panel",
+      "issue-triage"
+    ],
+    "review": [
+      "compare-code",
+      "review-by-change",
+      "publish-pr-evidence"
+    ],
+    "ui": [
+      "clean-copy",
+      "compare-screenshots",
+      "explain-test",
+      "ux-review",
+      "lavish"
+    ],
+    "integrations": [
+      "dyslexia-friendly-formatter",
+      "shared-term",
+      "store-secret-from-dialog",
+      "teams-graph-connector"
+    ]
+  },
+  "contexts": {
+    "source": [
+      "git"
+    ],
+    "planning": [
+      "git",
+      "planning"
+    ],
+    "campaign": [
+      "git",
+      "coordination"
+    ],
+    "review": [
+      "git",
+      "review"
+    ],
+    "interface": [
+      "git",
+      "review",
+      "ui"
+    ],
+    "all": [
+      "support",
+      "git",
+      "coordination",
+      "planning",
+      "review",
+      "ui",
+      "integrations"
+    ]
+  },
+  "always": [
+    "managed-jobs",
+    "cross-agent-review",
+    "publish-pr-evidence",
+    "jira-closeout"
+  ],
+  "adapters": {
+    "claude-runner": "scripts/Invoke-ClaudeRunner.ps1",
+    "codex-app-review": "scripts/codex-app-review.mjs"
+  },
+  "requires": {
+    "orchestrate-work-campaigns": [
+      "execute-campaign-work-item",
+      "jira-closeout"
+    ],
+    "ux-review": [
+      "compare-screenshots"
+    ],
+    "review-by-change": [
+      "compare-code"
+    ],
+    "convene-model-panel": [
+      "claude-runner"
+    ],
+    "execute-campaign-work-item": [
+      "orchestrate-work-campaigns"
+    ],
+    "compare-code": [
+      "publish-pr-evidence"
+    ],
+    "compare-screenshots": [
+      "publish-pr-evidence"
+    ],
+    "store-secret-from-dialog": [
+      "managed-jobs"
+    ],
+    "shared-term": [
+      "managed-jobs"
+    ],
+    "claude-runner": [
+      "managed-jobs"
+    ],
+    "cross-agent-review": [
+      "managed-jobs",
+      "publish-pr-evidence"
+    ]
+  }
+}

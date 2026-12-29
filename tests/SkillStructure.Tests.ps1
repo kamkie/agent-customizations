@@ -21,6 +21,7 @@ try {
     foreach ($file in @('AGENTS.md', 'CLAUDE.md', 'README.md', 'LICENSE', 'SECURITY.md', '.github/CODEOWNERS')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot $file) -Destination (Join-Path $fixture $file)
     }
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'packages') -Destination $fixture -Recurse
     $verifier = Join-Path $fixture 'scripts/verify.ps1'
     $output = @(& pwsh -NoProfile -File $verifier 2>&1)
     Assert-True ($LASTEXITCODE -eq 0) ('Shipped skills failed verification: ' + ($output -join ' '))

@@ -5,6 +5,10 @@ Claude Code, GitHub Copilot, and Antigravity on Windows. This repository is the
 reviewed source of truth; the tools' live configuration directories are
 deployment targets.
 
+For work in a product checkout, start with [Engineering changes](packages/sdlc/README.md).
+The one-page guide and four runnable examples work from a copied directory.
+They are separate from the personal installation.
+
 ## Contents
 
 - `AGENTS.md` with the root `CLAUDE.md` import — repository development and

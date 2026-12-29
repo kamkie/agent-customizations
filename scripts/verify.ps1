@@ -15,6 +15,7 @@ $requiredRepositoryFiles = @(
     'README.md',
     'LICENSE',
     'SECURITY.md',
+    'packages/sdlc/workflow.json',
     'config\manifest.json',
     '.github\CODEOWNERS'
 )
@@ -36,6 +37,13 @@ foreach ($docRoot in @('docs', 'global')) {
         foreach ($file in Get-ChildItem -LiteralPath $docRootPath -Recurse -File -Filter '*.md') {
             [void]$markdownFiles.Add($file.FullName)
         }
+    }
+}
+
+$packageRoot = Join-Path $repositoryRoot 'packages'
+if (Test-Path -LiteralPath $packageRoot -PathType Container) {
+    foreach ($file in Get-ChildItem -LiteralPath $packageRoot -Recurse -File -Filter '*.md') {
+        [void]$markdownFiles.Add($file.FullName)
     }
 }
 
@@ -619,6 +627,7 @@ $managedScanTargets = @(
     'skills',
     'plugins',
     'hooks',
+    'packages',
     'tests'
 )
 $forbiddenExtensions = @('.jsonl', '.log', '.key', '.pem')

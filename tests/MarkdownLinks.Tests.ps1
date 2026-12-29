@@ -102,6 +102,7 @@ try {
     $unscopedPath = Join-Path $fixture 'scratch/unmanaged.md'
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $unscopedPath) -Force
     [IO.File]::WriteAllText($unscopedPath, '[unmanaged](missing-unmanaged.md)')
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'packages') -Destination $fixture -Recurse
     $verifier = Join-Path $fixture 'scripts/verify.ps1'
     $output = @(& pwsh -NoProfile -File $verifier 2>&1)
     Assert-True ($LASTEXITCODE -eq 0) ('Shipped sources failed verification: ' + ($output -join ' '))
@@ -111,6 +112,7 @@ try {
     $sources = @($codex.instructions.sources[0], $codex.instructions.sources[-1],
         'docs/deployment.md',
         ('skills/' + $codex.skills[0] + '/references/link-fixture.md'))
+    $sources += 'packages/sdlc/handoff.md'
     foreach ($source in $sources) {
         Write-Host "Markdown links: injecting a missing link into $source"
         $path = Join-Path $fixture $source

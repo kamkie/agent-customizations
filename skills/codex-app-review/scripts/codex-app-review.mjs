@@ -250,7 +250,8 @@ function parseArgs(argv) {
 const checkouts = new Set();
 
 function excludeCheckout(dir) {
-  if (process.env.GIT_WORK_TREE) checkouts.add(canonicalCwd(process.env.GIT_WORK_TREE));
+  // Git resolves a relative work tree from its own working directory.
+  if (process.env.GIT_WORK_TREE) checkouts.add(canonicalCwd(path.resolve(dir, process.env.GIT_WORK_TREE)));
   for (let current = canonicalCwd(dir); ; current = path.dirname(current)) {
     if (fs.existsSync(path.join(current, ".git"))) {
       checkouts.add(current);

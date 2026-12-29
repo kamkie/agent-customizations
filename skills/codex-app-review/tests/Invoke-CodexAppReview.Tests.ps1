@@ -454,8 +454,8 @@ rl.on("line", (line) => {
         $gitDirectory = Join-Path $sandbox 'external.git'
         Move-Item -LiteralPath (Join-Path $repo '.git') -Destination $gitDirectory
         try {
-            $external = Invoke-ProcessCaptured -FilePath $nodeExe -WorkingDirectory $repo -Arguments @($nodeRunner, '--commit', $headSha, '--json') -EnvOverrides @{
-                PATH = "$repo;$trustedBin;$env:PATH"; CODEX_APP_REVIEW_BIN = ''; HOSTILE_MARK = $hostileMark; GIT_DIR = $gitDirectory; GIT_WORK_TREE = $repo
+            $external = Invoke-ProcessCaptured -FilePath $nodeExe -WorkingDirectory $trustedBin -Arguments @($nodeRunner, '--cwd', $repo, '--commit', $headSha, '--json') -EnvOverrides @{
+                PATH = "$repo;$trustedBin;$env:PATH"; CODEX_APP_REVIEW_BIN = ''; HOSTILE_MARK = $hostileMark; GIT_DIR = $gitDirectory; GIT_WORK_TREE = '.'
             }
         } finally {
             Move-Item -LiteralPath $gitDirectory -Destination (Join-Path $repo '.git')

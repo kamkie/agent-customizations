@@ -28,7 +28,7 @@ export function codexReviewScript(checkout, env = process.env, home = homedir(),
   return script
 }
 
-if (process.argv[1] && realpathSync.native(process.argv[1]) === realpathSync.native(self)) {
+if (existsSync(process.argv[1] ?? '') && realpathSync.native(process.argv[1]) === realpathSync.native(self)) {
   try {
     console.log(codexReviewScript(process.argv[2]))
   } catch (error) {

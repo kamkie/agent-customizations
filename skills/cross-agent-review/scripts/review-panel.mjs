@@ -240,7 +240,7 @@ export async function main(args, run = invoke) {
       ? 'Audit both code defects and goal fit against the stated intent: check for omitted or silently deferred requirements, hardcoded examples or narrow heuristics that fail on paraphrases or unseen realistic inputs, scope cuts that leave the workflow unusable, and unintended changes to existing behavior.'
       : 'Verify that each repair fixes the underlying defect class rather than only the cited example, without introducing regressions or dropping requirements.')
     focusLines.push('Finish with ANOTHER ROUND: yes or no and explain why.')
-    const context = {base, head, pr, mr, first: !state.head, fullChange, focus: focusLines.join('\n')}
+    const context = {base, head, pr, mr, prUrl: url, first: !state.head, fullChange, focus: focusLines.join('\n')}
     try {
       context.patch = execFileSync('git', ['diff','--no-ext-diff','--no-textconv','--no-color',base,head,'--'],
         {encoding:'utf8', maxBuffer:1024 * 1024})

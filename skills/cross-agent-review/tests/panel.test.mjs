@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
 import {codexReviewScript} from '../scripts/codex-review-script.mjs'
-import {checked, claudeDiagnostic, claudeDirectArgs, claudeDirectReview, claudeRunnerArgs, clientEnv, codexReview, decode, diagnostic, execute, hasClaudeRunner, identifyRepository, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
+import {checked, claudeDiagnostic, claudeDirectArgs, claudeDirectReview, claudeRunnerArgs, clientEnv, codexReview, decode, diagnostic, execute, hasClaudeRunner, githubUrl, identifyRepository, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
 
 test('App tokens carry the installation permissions needed for each PR operation', async () => {
   for (const [operation,grant,expected] of [
@@ -222,11 +222,21 @@ test('diff clients receive JSON-encoded patches, match full vs repair scope, and
   }
 })
 
+test('repository identity keeps only a GitHub owner and name', () => {
+  const expected = 'https://github.com/example/my.project.git'
+  for (const url of ['https://github.com/example/my.project', 'https://user:secret@github.com/example/my.project.git',
+    'https://github.com/example/my.project.git?access_token=secret', 'https://github.com/example/my.project/pull/42',
+    'git@github.com:example/my.project.git', 'ssh://git@github.com:22/example/my.project.git'])
+    assert.equal(githubUrl(url), expected)
+  for (const url of [undefined, '', 'https://gitlab.example/example/project.git', 'https://github.com.example/a/b', 'ftps://user:secret@github.com/a/b'])
+    assert.equal(githubUrl(url), undefined)
+})
+
 test('the Copilot directory records only the repository identity', () => {
   const root = mkdtempSync(join(tmpdir(), 'identify-'))
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
   const git = (cwd, ...args) => execFileSync('git', args, {cwd, env, encoding:'utf8'}).trim()
-  const [checkout, target, plain, unlinked] = ['checkout','target','plain','unlinked'].map(name => {
+  const [checkout, target, fromPr, plain, unlinked] = ['checkout','target','from-pr','plain','unlinked'].map(name => {
     mkdirSync(join(root, name)); return join(root, name)
   })
   const saved = process.env.GIT_DIR
@@ -234,14 +244,18 @@ test('the Copilot directory records only the repository identity', () => {
     git(checkout, 'init', '--quiet')
     git(checkout, 'remote', 'add', 'origin', 'https://user:secret@github.com/example/project.git')
     writeFileSync(join(checkout, 'AGENTS.md'), 'checkout')
+    git(checkout, 'config', 'url.https://mirror.example/.insteadOf', 'https://user:secret@github.com/')
+    git(plain, 'init', '--quiet')
     process.env.GIT_DIR = join(root, 'elsewhere')
-    identifyRepository(target, checkout)
+    identifyRepository(target, undefined, checkout)
     assert.equal(git(target, 'config', '--local', 'remote.origin.url'), 'https://github.com/example/project.git')
+    identifyRepository(fromPr, 'https://github.com/upstream/project/pull/42', checkout)
+    assert.equal(git(fromPr, 'config', '--local', 'remote.origin.url'), 'https://github.com/upstream/project.git')
     assert.deepEqual(readdirSync(target), ['.git'])
     assert.equal(existsSync(join(target, '.git', 'hooks')), false)
     assert.equal(existsSync(join(root, 'elsewhere')), false)
     // No origin: the review still runs, only unlisted.
-    identifyRepository(unlinked, plain)
+    identifyRepository(unlinked, undefined, plain)
     assert.deepEqual(readdirSync(unlinked), [])
   } finally {
     if (saved === undefined) delete process.env.GIT_DIR
@@ -476,7 +490,9 @@ test('direct Claude reviews carry a visible origin and a recognizable session na
   const inherited = {CLAUDE_CODE_ENTRYPOINT:'claude-desktop'}
   assert.equal(clientEnv('claude', inherited).CLAUDE_CODE_ENTRYPOINT, 'cross-agent-review')
   assert.equal(inherited.CLAUDE_CODE_ENTRYPOINT, 'claude-desktop')
-  assert.equal(clientEnv('copilot', inherited), inherited)
+  assert.equal(clientEnv('codex', inherited), inherited)
+  for (const file of ['agy','copilot'])
+    assert.deepEqual(clientEnv(file, {PATH:'bin', GIT_DIR:'checkout/.git', git_work_tree:'checkout'}), {PATH:'bin'})
   const session = context => {
     const args = claudeDirectArgs({name:'opus', effort:'medium'}, context)
     return args[args.indexOf('--name') + 1]

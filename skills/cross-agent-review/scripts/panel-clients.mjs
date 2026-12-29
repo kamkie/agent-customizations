@@ -80,7 +80,11 @@ export function diagnostic(file, code, stdout, stderr) {
   return stderr.trim().split(/\r?\n/).at(-1) || file + ' exited ' + code
 }
 
+const withoutGit = env => Object.fromEntries(Object.entries(env).filter(([key]) => !/^GIT_/i.test(key)))
+
 export function clientEnv(file, env = process.env) {
+  // Diff-only reviewers must not reach the checkout through an inherited GIT_DIR.
+  if (['agy','copilot'].includes(file)) return withoutGit(env)
   // Claude Desktop hides transcripts marked with the `claude -p` default,
   // sdk-cli. Name the real origin so the review appears in its session list.
   return file === 'claude' ? {...env, CLAUDE_CODE_ENTRYPOINT: 'cross-agent-review'} : env
@@ -228,20 +232,28 @@ async function nativeReview(request, context, cwd) {
   return claudeReview(request, context, cwd)
 }
 
+// Rebuild the URL from owner and name so nothing else in it, such as a token, is copied.
+export function githubUrl(url) {
+  const [, owner, name] = /^(?:(?:https?|ssh):\/\/(?:[^/]*@)?|git@)github\.com(?::\d+)?[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#]|$)/i.exec(url ?? '') ?? []
+  return owner && `https://github.com/${owner}/${name}.git`
+}
+
 // The Copilot app lists a CLI session under the project whose GitHub repository the
-// session recorded, and skips sessions without one. An empty repository with only the
+// session recorded, and skips sessions without one. An empty repository with only an
 // origin URL records it without exposing the checkout's files, hooks or configuration.
-export function identifyRepository(dir, checkout = process.cwd()) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
+export function identifyRepository(dir, prUrl, checkout = process.cwd()) {
   const git = (cwd, ...args) => execFileSync('git', args,
-    {cwd, env, encoding:'utf8', stdio:['ignore','pipe','pipe'], windowsHide:true}).trim()
+    {cwd, env:withoutGit(process.env), encoding:'utf8', stdio:['ignore','pipe','ignore'], windowsHide:true}).trim()
   try {
-    // Never copy credentials embedded in the URL.
-    const url = git(checkout, 'remote', 'get-url', 'origin').replace(/^(https?:\/\/)[^/]*@/i, '$1')
+    // A fork's origin is not the reviewed project. Read the configured value
+    // because `remote get-url` applies insteadOf mirrors.
+    const url = githubUrl(prUrl ?? git(checkout, 'config', '--get', 'remote.origin.url'))
+    if (!url) throw Error('no GitHub repository')
     git(dir, 'init', '--quiet', '--template=')
     git(dir, 'remote', 'add', 'origin', url)
-  } catch (error) {
-    console.error('Copilot app will not list this review:', error.message)
+  } catch {
+    // Command errors can quote the URL.
+    console.error('The Copilot app will not list this review: its GitHub repository could not be recorded')
   }
 }
 
@@ -283,7 +295,7 @@ export async function invoke(request, context) {
   const native = ['claude','codex'].includes(request.route)
   console.error('Starting reviewer', request.index + 1, ids[request.name], request.route)
   try {
-    if (request.route === 'copilot') identifyRepository(dir)
+    if (request.route === 'copilot') identifyRepository(dir, context.prUrl)
     const response = await (native ? nativeReview : isolatedReview)(request, context, dir)
     console.error(ids[request.name], response.verdict)
     return response

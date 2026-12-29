@@ -12,7 +12,10 @@ Gradle/Spring or npm/Yarn/React project.
 
 Take the files listed by `workflow.json`, the manifest itself and the
 repository's root `LICENSE` from the same commit. Put the license beside the
-manifest. A home export also supplies this notice and a revision receipt.
+manifest. Record the source repository and full commit ID beside the copy
+or in the receiving commit message. After copying, run the examples in the
+destination. A later update can compare that recorded revision with the
+proposed one and keep local edits visible.
 
 ## Run the examples
 

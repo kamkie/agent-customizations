@@ -5,7 +5,7 @@ the relevant fact and link it to each check that relies on it. The material
 here is for repository maintenance and research. It is outside the deployment
 manifest and adds nothing to client instructions or skill catalogs.
 
-## Read the first batch
+## Choose a batch
 
 [Conditional reads (B001)](batches.md#conditional-reads) follows a translated
 message through three boundaries. An application can answer from memory
@@ -17,6 +17,11 @@ Compare the [provider](fixtures/provider-contract.md) and
 [browser](fixtures/browser-revalidation.md) checks. Each links to its sources.
 The checks describe experiments that can be replayed with synthetic data.
 The tracker separates extracted facts from decisions to adopt the checks.
+
+[Dependency repair (B002)](fixtures/dependency-repair.md) compares resolved paths
+and shipped artifacts. [Simplification (B003)](fixtures/simplification-check.md)
+compares behavior on the same input and an adjacent case. Both are proposed
+checks. Project-specific results and adoption remain separate.
 
 ## Gather and maintain
 

@@ -31,7 +31,7 @@ function locate(root, name) {
     const stat = lstatSync(path, {throwIfNoEntry: false})
     if (!stat) return null
     if (stat.isSymbolicLink() || (i < segments.length - 1 && !stat.isDirectory())) {
-      return {state: 'blocked'}
+      return {state: 'blocked', parent: segments.slice(0, i + 1).join('/')}
     }
     if (i === segments.length - 1) return {state: stat.isFile() ? 'file' : 'other', path}
   }
@@ -92,6 +92,7 @@ function audit(selected, previous, name, legacy) {
   const files = selection.files
   const delta = previous ? difference(previous.selection.files, files) : undefined
   const changed = []
+  const blocked = new Set()
   const localSettings = []
   const omitted = new Set(delta?.omitted)
   const retired = new Set()
@@ -120,6 +121,7 @@ function audit(selected, previous, name, legacy) {
     check(typeof expected === 'string' && fingerprint.test(expected), 'Invalid hash for ' + file)
     const actual = locate(home, file)
     if (!actual) changed.push({file, state: 'missing'})
+    else if (actual.state === 'blocked') blocked.add(actual.parent)
     else if (actual.state !== 'file') changed.push({file, state: actual.state})
     else if (digest(readFileSync(actual.path)) !== expected) changed.push({file, state: 'modified'})
   }
@@ -136,7 +138,8 @@ function audit(selected, previous, name, legacy) {
   for (const file of new Set([...omitted, ...retired])) {
     if (Object.hasOwn(files, file)) continue
     const observed = locate(home, file)
-    if (observed) changed.push({file, state: retired.has(file) ? 'retired' : 'deselected'})
+    if (observed?.state === 'blocked') blocked.add(observed.parent)
+    else if (observed) changed.push({file, state: retired.has(file) ? 'retired' : 'deselected'})
   }
 
   // Inspect registered commands as well as file hashes. An unchanged copy
@@ -146,6 +149,10 @@ function audit(selected, previous, name, legacy) {
   for (const file of settings) {
     const found = locate(home, file)
     if (!found) continue
+    if (found.state === 'blocked') {
+      blocked.add(found.parent)
+      continue
+    }
     if (found.state !== 'file') {
       changed.push({file, state: 'unreadable-settings'})
       continue
@@ -195,6 +202,7 @@ function audit(selected, previous, name, legacy) {
       }
     }
   }
+  for (const file of blocked) changed.push({file, state: 'blocked'})
   const clean = !changed.length && !hooks.length
   return {
     profile: data.profile, target: name, home, receiptHash: hash, sourceCommit: data.sourceCommit ?? null,

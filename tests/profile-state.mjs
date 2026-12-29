@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
-import {copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
+import {copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import test from 'node:test'
 import {fileURLToPath} from 'node:url'
@@ -185,4 +185,16 @@ test('retired Antigravity handlers are visible even when the script is gone', ()
     const result = inspect(empty, 'antigravity', 1, '--legacy-home', directory)
     assert.ok(result.hooks.some(item => item.id === 'session-ledger-stop' && item.state === 'retired-active'))
   }
+})
+
+test('an inaccessible ancestor is reported once, without claiming its children exist', t => {
+  const directory = join(temp, 'links')
+  const other = join(temp, 'other')
+  mkdirSync(directory)
+  mkdirSync(other)
+  const link = join(directory, 'skills')
+  symlinkSync(other, link, process.platform === 'win32' ? 'junction' : 'dir')
+  t.after(() => unlinkSync(link))
+  const result = inspect(empty, 'copilot', 1, '--legacy-home', directory)
+  assert.deepEqual(result.changed, [{file: 'skills', state: 'blocked'}])
 })

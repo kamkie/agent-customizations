@@ -170,5 +170,6 @@ test('legacy comparison recognizes hooks at the other installation root', () => 
     settings.hooks.Stop[0].hooks[0].timeout++
     writeFileSync(file, JSON.stringify(settings))
     assert.equal(inspect(base, name, 1, '--legacy-home', home).changed[0].state, 'modified')
+    if (process.platform === 'win32') assert.ok(inspect(base.toLowerCase(), name).clean)
   }
 })

@@ -65,7 +65,7 @@ function difference(before, after) {
   return {added, omitted, changed}
 }
 
-const normalize = path => path.replaceAll('\\', '/')
+const normalize = path => process.platform === 'win32' ? path.replaceAll('\\', '/').toLowerCase() : path
 
 // Normalize only recognized -File operands. A legacy installation has its
 // own root. A moved export must still expose commands aimed at the old one.

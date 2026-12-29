@@ -8,6 +8,12 @@ Gradle/Spring or npm/Yarn/React project.
 3. [Record the evidence](evidence.md) for the source, artifact and each required
    environment. Use the owning project's delivery and release process.
 
+## Copy the workflow
+
+Take the files listed by `workflow.json`, the manifest itself and the
+repository's root `LICENSE` from the same commit. Put the license beside the
+manifest. A home export also supplies this notice and a revision receipt.
+
 ## Run the examples
 
 Run from this package directory with Node 20 or later. These tests read

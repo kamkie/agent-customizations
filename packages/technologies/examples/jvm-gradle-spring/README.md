@@ -58,5 +58,5 @@ metadata that causes an earlier failure. No Spring framework, container
 or deployed environment participates in the fixture.
 
 Refresh the project-selected wrapper and toolchain readings on upgrade
-([GRADLE-TOOLS](https://github.com/gradle/gradle/blob/v9.3.1/platforms/documentation/docs/src/docs/userguide/reference/platforms/jvm/toolchains.adoc),
-[JVM-CLASS](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html)).
+([GRADLE-TOOLS-U1 and GRADLE-TOOLS-U2](https://github.com/gradle/gradle/blob/v9.3.1/platforms/documentation/docs/src/docs/userguide/reference/platforms/jvm/toolchains.adoc),
+[JVM-CLASS-U1](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html)).

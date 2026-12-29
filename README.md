@@ -119,6 +119,8 @@ deployment targets.
 - [External references](external-references/README.md) — repository-only
   research batches, source digests and reproducible checks. Start with
   [conditional reads](external-references/batches.md#conditional-reads).
+- [Technology workflows](packages/technologies/README.md) — dependency
+  discovery, remediation and verification across source, artifact and runtime.
 - `scripts/verify.ps1` — validates structure and scans managed sources for
   common publication hazards.
 - `scripts/evaluate-instructions.ps1` — runs input-only scenarios in fresh,

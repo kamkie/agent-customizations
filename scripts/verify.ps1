@@ -39,6 +39,13 @@ foreach ($docRoot in @('docs', 'external-references', 'global')) {
     }
 }
 
+$packageRoot = Join-Path $repositoryRoot 'packages'
+if (Test-Path -LiteralPath $packageRoot -PathType Container) {
+    foreach ($file in Get-ChildItem -LiteralPath $packageRoot -Recurse -File -Filter '*.md') {
+        [void]$markdownFiles.Add($file.FullName)
+    }
+}
+
 $claudeRepositoryInstructions = Join-Path $repositoryRoot 'CLAUDE.md'
 if (Test-Path -LiteralPath $claudeRepositoryInstructions -PathType Leaf) {
     $claudeImport = (Get-Content -LiteralPath $claudeRepositoryInstructions -Raw).Trim()
@@ -620,6 +627,7 @@ $managedScanTargets = @(
     'skills',
     'plugins',
     'hooks',
+    'packages',
     'tests'
 )
 $forbiddenExtensions = @('.jsonl', '.log', '.key', '.pem')

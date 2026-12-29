@@ -134,6 +134,18 @@ try {
     Assert-True (($output -join ' ') -like '*Missing local Markdown anchor: AGENTS.md -> #missing-anchor-fixture*') 'Verifier did not report the missing anchor in AGENTS.md.'
     [IO.File]::WriteAllText($agentsPath, $originalAgents)
 
+    Write-Host 'Packages: catch a broken anchor and a machine-local path'
+    $portable = Join-Path $fixture 'packages/technologies/discovery.md'
+    $original = [IO.File]::ReadAllText($portable)
+    $localPath = 'C:' + '/Users/' + 'personal-host/example'
+    [IO.File]::WriteAllText($portable, $original + "`n[absent](#missing-portable-section)`n$localPath`n")
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 1) 'Verifier accepted a damaged package.'
+    $messages = ($output -join ' ') -replace '\x1b\[[0-9;]*m', '' -replace '\s*\|\s*', ' ' -replace '\s+', ' '
+    Assert-True ($messages -like '*Missing local Markdown anchor: packages/technologies/discovery.md -> #missing-portable-section*') "Missing anchor diagnostic in $messages"
+    Assert-True ($messages -like '*Possible credential or personal absolute path in:*discovery.md*') "Missing scan diagnostic in $messages"
+    [IO.File]::WriteAllText($portable, $original)
+
     Write-Host 'Markdown links: injecting a single-quoted HTML link to a target-specific skill reference'
     $campaignSkillPath = Join-Path $fixture 'skills/orchestrate-work-campaigns/SKILL.md'
     $originalCampaignSkill = [IO.File]::ReadAllText($campaignSkillPath)

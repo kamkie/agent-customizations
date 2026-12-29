@@ -5,6 +5,21 @@ import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import test from 'node:test'
+import {buildIndex, readCatalog} from '../scripts/external-references.mjs'
+
+test('source impact covers every technology guide citation', () => {
+  const {units} = buildIndex(readCatalog())
+  const ids = units.filter(unit => unit.uses.some(use => use.consumer === 'technology-discovery'))
+    .map(unit => unit.id)
+  const source = fileURLToPath(new URL('../packages/technologies/', import.meta.url))
+  const cited = new Set()
+  for (const path of readdirSync(source, {recursive: true}).filter(path => path.endsWith('.md'))) {
+    const body = readFileSync(join(source, path), 'utf8')
+    for (const [key] of body.matchAll(/\b[A-Z][A-Z0-9-]*-U\d+\b/g)) cited.add(key)
+  }
+  assert.ok(cited.size)
+  assert.deepEqual([...cited].sort(), ids.sort())
+})
 
 for (const id of ['technologies']) {
   test(id + ' examples work from the declared portable files', t => {
@@ -27,6 +42,7 @@ for (const id of ['technologies']) {
 
     const cwd = mkdtempSync(join(tmpdir(), 'portable ' + id + ' '))
     t.after(() => rmSync(cwd, {recursive: true, maxRetries: 3}))
+    assert.match(read(manifest.entry), /\bLICENSE\b/)
     copyFileSync(new URL('../LICENSE', import.meta.url), join(cwd, 'LICENSE'))
     for (const file of files) {
       if (file.endsWith('.md')) {

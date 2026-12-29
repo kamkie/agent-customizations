@@ -38,3 +38,17 @@ test('a breaking parent blocks repair until resolution and affected behavior pas
   installOnly.source.behavior = 'failed'
   assert.equal(assessEvidence(installOnly).source, 'blocked')
 })
+
+test('a remaining copy beyond the resolved source still needs a mitigation owner', () => {
+  const {before, after} = cases['stale-deployed-artifact']
+  const staleArtifact = structuredClone(after)
+  staleArtifact.artifact.inventory.copies[0].status = 'affected'
+  for (const observed of [staleArtifact, before]) {
+    const fix = {status: 'unavailable'}
+    const result = assessEvidence({...observed, fix})
+    assert.equal(result.source, 'verified')
+    assert.equal(result.followUp, 'record-residual-exposure')
+    Object.assign(fix, {owner: 'Release team', mitigation: 'Disable import', revisit: 'Vendor release'})
+    assert.equal(assessEvidence({...observed, fix}).followUp, 'track-residual-exposure')
+  }
+})

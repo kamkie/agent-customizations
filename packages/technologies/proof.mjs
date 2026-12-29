@@ -71,7 +71,8 @@ export function assessEvidence({ source, artifact, environments = {}, fix, relea
   )
 
   let followUp = 'verify-source'
-  if (fix?.status === 'unavailable' && sourceResult !== 'verified') {
+  const affected = [sourceResult, artifactResult, ...Object.values(environmentResults)].includes('affected')
+  if (fix?.status === 'unavailable' && (sourceResult !== 'verified' || affected)) {
     followUp = fix.owner && fix.mitigation && fix.revisit ? 'track-residual-exposure' : 'record-residual-exposure'
   } else if (sourceResult === 'verified') {
     followUp = 'verify-artifact'

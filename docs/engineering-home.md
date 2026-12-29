@@ -1,0 +1,83 @@
+# Give a project a portable engineering guide
+
+A maintainer can export one workflow from a committed source revision.
+The result is a directory of readable guides, runnable examples and a license.
+Someone working on the project uses the project's own instructions, review
+and delivery process. A clone or pull supplies the selection.
+
+## Choose a destination
+
+Use Node.js 20 or later and Git for the export. Run these commands in the
+tooling checkout. Set the source checkout and revision to the version that
+contains the selected `packages/sdlc/workflow.json`. Both can be local.
+The destination is a new directory under an existing parent.
+
+```powershell
+$source = git rev-parse --show-toplevel
+$revision = git -C $source rev-parse HEAD
+node scripts/engineering-home.mjs export --repo $source --rev $revision --out ../engineering-home --home
+```
+
+Open the new home and name the project you want to work in. The starter home
+contains a README and local agent entry points. Add aliases for the projects
+you use often. Two homes can point to different projects in parallel.
+
+For an existing repository, export the selection directly and link its entry
+from that project's own documentation. For example, with a sibling checkout
+named `catalog` and an existing `tools` directory, use the following command.
+
+```powershell
+node scripts/engineering-home.mjs export --repo $source --rev $revision --out ../catalog/tools/sdlc
+```
+
+Inspect the selected files. Run `node --test` inside the exported `sdlc`
+directory. The example suite should run offline in a fresh checkout with
+Node and loopback HTTP available. Commit the directory and project binding
+together. A client handover can include the same files in a client-owned
+repository. Leave project access, tooling and delivery decisions with its owner.
+
+## Compare and refresh
+
+A colleague can change a guide in an ordinary project review. The maintainer
+can inspect differences from the last import, preview a new revision and
+apply it on a consumer branch. Set `$next` to the chosen revision present
+in the source checkout.
+
+```powershell
+$selection = '../catalog/tools/sdlc'
+$next = git -C $source rev-parse HEAD
+node scripts/engineering-home.mjs status --from $selection --repo $source
+node scripts/engineering-home.mjs update --from $selection --repo $source --rev $next --preview
+node scripts/engineering-home.mjs update --from $selection --repo $source --rev $next
+git -C ../catalog diff
+git -C ../catalog status --short
+```
+
+The updater compares the previous source, the local selection and the new
+source. It keeps local edits when upstream is unchanged and merges independent
+changes to a file. An overlap, including an addition or deletion competing
+with a local edit, stops before the patch is applied. The message names the
+affected path. Compare the three versions, preserve the project decision in
+the binding if appropriate and rerun the preview. The previous working copy
+remains available to everyone else.
+
+Check the examples and the project's own tests in the proposed update.
+Review additions and removals together with the metadata, then commit them
+as one import. Git records who changed the selection. Revert that import
+to restore the previous files and revision. Repeat the checks after the revert.
+The template files outside `sdlc` belong to the consumer after export.
+
+## What travels
+
+- The exporter reads the entry, support files and each example's guide and
+  test from the Git tree. Unlisted files, the author's instructions, hooks
+  and skill catalog stay outside the selection.
+- `UPSTREAM.json` records the source tree path, commit, runtime and SHA-256
+  fingerprints for the selected text and license. Fingerprints normalize
+  CRLF to LF for Windows checkouts. Local changes stay visible on the next
+  update. The original source commit is the merge base.
+- `status --from <selection>` works offline and compares files with the
+  receipt. Adding `--repo` also compares that receipt with the committed
+  source. Retain the old source revision for maintenance. A disconnected
+  client can use the selection, edit it and revert its own commits with
+  the client repository alone.

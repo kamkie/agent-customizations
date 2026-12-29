@@ -246,6 +246,9 @@ activation, backups, and post-install hook requirements.
 
 ## Scope boundary
 
+See [Engineering home](docs/engineering-home.md) for a project-local export,
+an optional workspace template and the maintainer update process.
+
 The manifest defines the reviewed instructions, skills, hook scripts, and hook
 registrations managed for each target. Unrelated machine-local settings and
 runtime state remain outside the repository. See the

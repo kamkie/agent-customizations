@@ -1,0 +1,28 @@
+# Engineering home
+
+Open this directory to coordinate work across projects. Each project keeps
+its own instructions, development tools and delivery process.
+
+## Start a change
+
+Name the project checkout and the outcome. A path works even when the project
+lives outside this directory. For example, “In the catalog UI, keep my selected
+language when I change pages. Check that sorting still works.”
+
+Follow [Engineering changes](sdlc/README.md). Pick the relevant example for
+the situation. Carry [a short handoff](sdlc/handoff.md) to another checkout
+when the work crosses owners.
+
+## Try the examples
+
+Open a terminal in the `sdlc` directory and run `node --test` with Node.js 20
+or later. This exercises the supplied examples, including local HTTP. The
+guides are ordinary files you can read offline.
+
+## Make this home yours
+
+Add project paths or aliases here if you use them often. Keep shared commands
+with each project so a direct session sees the same checks. A team can version
+this directory and distribute updates through its usual review and pull flow.
+The workflow includes its [license](sdlc/LICENSE) and
+[revision record](sdlc/UPSTREAM.json).

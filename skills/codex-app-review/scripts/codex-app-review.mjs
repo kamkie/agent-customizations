@@ -899,6 +899,20 @@ async function runTurn(client, threadId, startFn) {
   }
 }
 
+// One complete, plain-text cause per failed run. Callers decide from this text
+// whether to retry, so spell out what the structured error only encodes.
+function describeError(error, status) {
+  const info = error?.codexErrorInfo;
+  const kind = typeof info === "string" ? info : (Object.keys(info ?? {})[0] ?? "");
+  const httpStatus = info?.[kind]?.httpStatusCode;
+  let hint = "";
+  if (kind === "unauthorized") hint = "authentication failed";
+  else if (/(Limit|Budget)Exceeded$/.test(kind)) hint = "quota exceeded";
+  else if (/^(serverOverloaded|flexUnavailable|policyCapacityUnavailable|internalServerError)$/.test(kind)) hint = "service unavailable";
+  else if (httpStatus) hint = `HTTP ${httpStatus}`;
+  return [error?.message || `turn ${status}`, error?.additionalDetails, hint].filter(Boolean).join("\n");
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   let client = null;
@@ -1016,7 +1030,7 @@ async function main() {
     }
 
     if (result.status !== "completed") {
-      logStderr(`Failed: ${result.error?.message || `turn ${result.status}`}`);
+      logStderr(`Failed: ${describeError(result.error, result.status)}`);
     }
     await client.close();
     process.exit(result.status === "completed" ? 0 : 1);

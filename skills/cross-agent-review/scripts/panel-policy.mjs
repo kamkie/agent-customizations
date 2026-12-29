@@ -111,7 +111,7 @@ export function pool(route, name) {
 }
 
 export function failure(message) {
-  if (/unauthenticated|not logged in|authentication|invalid api key|missing scope|forbidden|HTTP (401|403)|billing/i.test(message))
+  if (/unauthenticated|not logged in|authentication|invalid api key|missing scope|unauthori[sz]ed|forbidden|HTTP(\/[\d.]+)? (401|403)|billing/i.test(message))
     return {kind: 'access'}
   const delay = /retry-after:\s*(\d{1,2})\s*(?:s\b|$)/im.exec(message)
   if (delay && +delay[1] <= 30) return {kind: 'transient', delay: +delay[1]}

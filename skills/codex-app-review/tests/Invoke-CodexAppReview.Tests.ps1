@@ -144,7 +144,7 @@ rl.on("line", (line) => {
         say("No defects found.\n\nANOTHER ROUND: no — clean diff.");
       }
       if (behavior === "turn-failed") {
-        send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "failed", error: { message: "429 quota exceeded" } } } });
+        send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "failed", error: JSON.parse(process.env.FAKE_TURN_ERROR) } } });
         break;
       }
       send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "completed" } } });
@@ -362,8 +362,16 @@ rl.on("line", (line) => {
     Assert-True (-not (Test-Path -LiteralPath $replyFile)) 'Commentary was saved as a reply.'
 
     # 5b4. A failed turn reports its cause last and saves no reply
-    $failedRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'turn-failed' }
-    Assert-True ($failedRun.ExitCode -eq 1 -and $failedRun.Stderr.Trim().EndsWith('Failed: 429 quota exceeded')) "Lost the failure cause: $($failedRun.Stderr)"
+    foreach ($case in @(
+            @{ Error = '{"message":"429","additionalDetails":"Retry-After: 12"}'; Cause = "429`nRetry-After: 12" },
+            @{ Error = '{"message":"Stopped","codexErrorInfo":"usageLimitExceeded"}'; Cause = "Stopped`nquota exceeded" },
+            @{ Error = '{"message":"Sign in","codexErrorInfo":"unauthorized"}'; Cause = "Sign in`nauthentication failed" },
+            @{ Error = '{"message":"Busy","codexErrorInfo":"serverOverloaded"}'; Cause = "Busy`nservice unavailable" },
+            @{ Error = '{"message":"Request failed","codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":403}}}'; Cause = "Request failed`nHTTP 403" },
+            @{ Error = 'null'; Cause = 'turn failed' })) {
+        $failedRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'turn-failed'; FAKE_TURN_ERROR = $case.Error }
+        Assert-True ($failedRun.ExitCode -eq 1 -and $failedRun.Stderr.Trim().EndsWith("Failed: $($case.Cause)")) "Lost the failure cause: $($failedRun.Stderr)"
+    }
     Assert-True (-not (Test-Path -LiteralPath $replyFile)) 'A failed turn saved a reply.'
 
     # 5b5. Launchers inside the reviewed checkout are never used

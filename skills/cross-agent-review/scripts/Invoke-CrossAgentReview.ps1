@@ -334,11 +334,7 @@ if ($Direction -eq 'to-codex') {
             if ($_ -is [Management.Automation.ErrorRecord]) {
                 $line = [string]$_
                 [Console]::Error.WriteLine($line)
-                if ($line -match '^\[codex-app-review\] (?:Codex error|Failed):\s*(.+)$') {
-                    if (-not $diagnostics.Contains($Matches[1])) { $diagnostics.Add($Matches[1]) }
-                } elseif ($line -notmatch '^\[codex-app-review\] ') {
-                    $diagnostics.Add($line)
-                }
+                $diagnostics.Add($line)
             } else { $_ }
         }
     $reviewerExit = $LASTEXITCODE
@@ -353,12 +349,11 @@ if ($Direction -eq 'to-codex') {
         }
         [Console]::Error.WriteLine($verdict)
     } else {
-        try { $failure = ($reply | Out-String | ConvertFrom-Json).error } catch { $failure = $null }
-        if ($failure) {
-            $diagnostics = @($failure.message, $failure.additionalDetails, ($failure.codexErrorInfo | ConvertTo-Json -Compress)) |
-                Where-Object { $_ -and $_ -ne 'null' }
-        }
-        @{transportError = ($diagnostics -join [Environment]::NewLine)} | ConvertTo-Json -Compress
+        # codex-app-review ends every failed run with its complete cause.
+        $log = $diagnostics -join "`n"
+        $cause = if ($log -match '(?ms)^\[codex-app-review\] Failed: (.+)\z') { $Matches[1] }
+            else { ($diagnostics | Where-Object { $_ -notmatch '^\[codex-app-review\] ' }) -join "`n" }
+        @{transportError = $cause.Trim()} | ConvertTo-Json -Compress
     }
 } else {
     $modelOptions = if ($ExactModel) { @{ ExactModel = $ExactModel } } else { @{ ModelAlias = $ModelAlias } }

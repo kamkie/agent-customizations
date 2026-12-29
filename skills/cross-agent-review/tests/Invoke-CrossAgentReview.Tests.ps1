@@ -318,13 +318,13 @@ console.log(JSON.stringify({status: 'completed', base: value('--base'), head: 'H
     @'
 console.error('[codex-app-review] Reasoning: authentication failed')
 console.error('[codex-app-review] Codex error: 429 quota exceeded')
-console.error('[codex-app-review] Failed: 429 quota exceeded')
+console.error('[codex-app-review] Failed: 429 quota exceeded\nRetry-After: 12')
 console.log('{"reviewText":"Review about billing"}')
 process.exitCode = 1
 '@ | Set-Content $codexScript
     $failure = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
     Assert-True ($failure.ExitCode -ne 0) 'A transport failure counted as a review.'
-    Assert-True (($failure.Stdout | ConvertFrom-Json).transportError -eq '429 quota exceeded') 'Lost or mixed Codex diagnostic.'
+    Assert-True (($failure.Stdout | ConvertFrom-Json).transportError -eq "429 quota exceeded`nRetry-After: 12") 'Lost or mixed Codex diagnostic.'
     "console.error('HTTP 503'); process.exitCode = 1" | Set-Content $codexScript
     $startup = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
     Assert-True (($startup.Stdout | ConvertFrom-Json).transportError -eq 'HTTP 503') 'Lost top-level Codex failure.'

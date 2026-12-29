@@ -140,6 +140,11 @@ foreach ($name in 'codex', 'claude') {
     $target.retiredHooks.entries += @{ id = 'closing-phrase-old-path'; script = $scriptPath }
     $rows = @(Get-Preview $move)
     Assert-True ($rows.Count -eq 1 -and $rows[0].change -eq 'Changed') "$name released the old path."
+    $previousSettings = $target.hooks.destination
+    $target.hooks.destination = 'another.json'
+    $rows = @(Get-Preview $move | Where-Object change -eq 'Conflict')
+    Assert-True ($rows.Count -eq 1 -and $rows[0].id -eq $id) "$name removed a script still registered in the old settings."
+    $target.hooks.destination = $previousSettings
     $target.hooks.entries = @($target.hooks.entries | Where-Object id -ne $id)
     $rows = @(Get-Preview $move)
     Assert-True ($rows.Count -eq 1 -and $rows[0].change -eq 'Conflict') "$name omitted the binding while dropping its script."
@@ -154,6 +159,12 @@ foreach ($name in 'codex', 'claude') {
     ($target.hooks.entries | Where-Object id -eq $id).script = 'skills/managed-jobs/another.ps1'
     $rows = @(Get-Preview $removed)
     Assert-True ($rows.Count -eq 3 -and @($rows | Where-Object change -ne 'Conflict').Count -eq 0) "$name moved into a retired skill."
+    ($target.hooks.entries | Where-Object event -eq 'SessionStart').script = 'hooks/new/start.ps1'
+    $rows = @(Get-Preview $removed | Where-Object { $_.before.entry.event -eq 'SessionStart' })
+    Assert-True ($rows.Count -eq 1 -and $rows[0].change -eq 'Changed') "$name released a script in a retired skill."
+    $target.hooks.destination = 'another.json'
+    $rows = @(Get-Preview $removed | Where-Object { $_.before.entry.event -eq 'SessionStart' })
+    Assert-True ($rows.Count -eq 1 -and $rows[0].change -eq 'Conflict') "$name still needs the old skill in the previous settings."
 }
 
 Write-Host 'Hook transition preview: OK'

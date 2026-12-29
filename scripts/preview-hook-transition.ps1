@@ -83,9 +83,14 @@ $changes = foreach ($name in $homes.Keys) {
         # be registered against its original path in an existing home.
         $needed = if ($after) { $after.entry.script.Replace('\', '/') } else { $script }
         $losesSkill = $needed -match $skillPattern -and $Matches[1] -in $retiredSkills
+        $otherSettings = $after -and $after.destination.Replace('\', '/') -ne $before.destination.Replace('\', '/')
+        $oldSkillRetired = $script -match $skillPattern -and $Matches[1] -in $retiredSkills
         $oldPathUsed = $script -in $activeScripts -or
             ($next -and $script -match $skillPattern -and $Matches[1] -in $next.skills)
         $change = if ($matchesById.Count -gt 1 -or $retirements.Count -gt 1) {
+            'Conflict'
+        } elseif ($otherSettings -and ($script -in $retiredScripts -or $oldSkillRetired)) {
+            # Updating a different settings file leaves the previous registration in place.
             'Conflict'
         } elseif ($script -in $retiredScripts -and $oldPathUsed) {
             'Conflict'

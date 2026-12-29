@@ -1043,7 +1043,7 @@ async function main() {
       status: result.status,
       commandsRunCount: result.commandsRun.length,
       error: result.error,
-      reviewOutcome,
+      reviewOutcome: null,
       reviewText: result.reviewText
     };
 
@@ -1051,13 +1051,13 @@ async function main() {
       throw new Error("Codex finished without a final answer.");
     }
     // A refusal is also a completed turn. Do not count it as a review.
-    let reviewOutcome = null;
     if (result.status === "completed" && opts.mode === "adversarial" && !opts.prompt) {
-      reviewOutcome = readOutcome(result.reviewText);
+      const reviewOutcome = readOutcome(result.reviewText);
       if (!reviewOutcome || reviewOutcome === "unable to review") {
         logStderr(`Codex answered: ${shorten(result.reviewText, 400)}`);
         throw new Error(reviewOutcome ? "Codex reported that it could not review the changes." : "Codex did not start its answer with a review outcome.");
       }
+      payload.reviewOutcome = reviewOutcome;
     }
     if (opts.outputFile && result.status === "completed") {
       fs.writeFileSync(opts.outputFile, result.reviewText, "utf8");

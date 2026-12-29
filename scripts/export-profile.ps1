@@ -93,6 +93,7 @@ function Export-ProfileTarget([string]$Name) {
     $null = [IO.Directory]::CreateDirectory($folder)
     $info = [ordered]@{
         directory = $directory
+        mapping = $config
         instructions = $null
         skills = @()
         plugins = @()

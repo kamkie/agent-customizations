@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import {execFile, spawnSync} from 'node:child_process'
+import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
-import {join, resolve} from 'node:path'
+import {dirname, join, resolve} from 'node:path'
 import test from 'node:test'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
@@ -128,4 +128,25 @@ test('simultaneous writers publish exactly one complete directory', async () => 
   for (const target of ['codex', 'claude', 'copilot', 'antigravity']) {
     assert.equal(inspect(winners[0].value, target).clean, true)
   }
+})
+
+test('a different checkout manifest does not invalidate the original generation', () => {
+  const checkout = join(temp, 'changed mapping')
+  const scripts = join(checkout, 'scripts')
+  const config = join(checkout, 'config')
+  mkdirSync(scripts, {recursive: true})
+  mkdirSync(config)
+  const alternate = join(scripts, 'profile-state.mjs')
+  copyFileSync(tool, alternate)
+  const manifest = JSON.parse(readFileSync(join(dirname(tool), '../config/manifest.json')))
+  const client = manifest.targets.codex
+  client.retiredSkills.push(client.skills.shift())
+  client.retiredHooks.entries.push(client.hooks.entries.pop())
+  writeFileSync(join(config, 'manifest.json'), JSON.stringify(manifest))
+  const options = ['--receipt', base, '--target', 'codex']
+  const result = JSON.parse(execFileSync(process.execPath, [alternate, 'inspect', ...options]))
+  assert.equal(result.catalogMatches, false)
+  assert.equal(result.clean, true)
+  const command = [alternate, 'run', ...options, '--', process.execPath, '-p', 'process.env.CODEX_HOME']
+  assert.equal(execFileSync(process.execPath, command, {encoding: 'utf8'}).trim(), join(temp, 'Compatibility', 'codex'))
 })

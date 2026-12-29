@@ -80,9 +80,10 @@ Unrelated files stay outside this inventory. A settings edit outside the
 generated hooks appears under `localSettings`. A malformed input or a
 failed precondition returns 2.
 
-The receipt records the manifest fingerprint, generated bindings, relative
-directory and, for an unmodified source checkout, its Git commit. An export
-from an archive or edited source has file hashes and a null source commit.
+The receipt records the target mapping, manifest fingerprint, generated
+bindings, relative directory and, for an unmodified source checkout, its
+Git commit. An archive or edited checkout results in file hashes and a
+null source commit.
 The printed receipt hash lets you compare with a value recorded when you
 reviewed the selection. It identifies bytes and carries no publisher identity.
 
@@ -99,7 +100,9 @@ arguments. On Windows a PowerShell command shim can run through
 `pwsh -NoProfile -Command 'codex --version'`. The launcher checks the
 receipt and managed files, sets the selected client's environment for
 that child and returns its exit code. The second example selects the old
-directory again. No shared pointer changes. A local modification stays in
+directory again. The receipt's original mapping supports rollback across
+catalog changes. `catalogMatches` reports whether the current manifest
+matches that build. No shared pointer changes. A local modification stays in
 its directory for inspection and reconciliation. Export a clean sibling
 to try the source again. If a build stops during staging, its temporary
 directory stays separate from the published selections.

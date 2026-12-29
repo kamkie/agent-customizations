@@ -68,7 +68,7 @@ function difference(before, after) {
 function audit(selected, previous, name, legacy) {
   const {data, selection, hash} = selected
   const home = legacy ? directory(resolve(legacy)) : selected.home
-  const config = targets[name]
+  const config = selection.mapping ?? targets[name]
   const files = selection.files
   const delta = previous ? difference(previous.selection.files, files) : undefined
   const changed = []
@@ -212,7 +212,7 @@ function main() {
     return
   }
   check(!values['legacy-home'] && tail.length, 'Run takes an export and -- followed by a command')
-  check(result.clean && result.catalogMatches !== false, 'Inspect profile drift before starting a session')
+  check(result.clean, 'Inspect profile drift before starting a session')
   const child = spawnSync(tail[0], tail.slice(1), {
     stdio: 'inherit', env: {...process.env, ...environment(selected, name)},
   })

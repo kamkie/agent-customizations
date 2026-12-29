@@ -691,6 +691,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Claude drift should not affect Antigravity status.' }
 
     Write-Host 'Deployment smoke test: OK'
+
+    & node --test (Join-Path $PSScriptRoot '../packages/sdlc-full/example/catalog.test.mjs') `
+        (Join-Path $PSScriptRoot '../packages/sdlc-full/audit/check.test.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Full delivery workflow examples failed.' }
 } finally {
     if (Test-Path -LiteralPath $resolvedSandbox) {
         $confirmed = [IO.Path]::GetFullPath($resolvedSandbox)

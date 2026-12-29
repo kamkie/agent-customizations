@@ -1,0 +1,200 @@
+{
+  "intake": {
+    "source": "Catalog report 14, replay of the second page",
+    "owner": "Catalog team",
+    "author": "Designer",
+    "baseline": "Web 1 drops language and both sorts when changing pages. API 1 accepts one sort.",
+    "scope": "Search results in the web catalog and its two API versions",
+    "endpoint": "Measure second-page requests in the pilot ring",
+    "budget": "One iteration using the existing search index"
+  },
+  "intent": {
+    "id": "G1",
+    "user": "Reader comparing translated titles",
+    "goal": "Continue the same search on page two",
+    "invariant": "Back returns to the original page with its exact query.",
+    "exclusions": "Saved searches, ranking and changes to the index"
+  },
+  "glossary": [
+    {
+      "term": "Selection",
+      "meaning": "Optional language and every sort key in priority order"
+    },
+    {
+      "term": "Legacy",
+      "meaning": "API 1 orders by the first key with an implicit id tie-breaker"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "R1",
+      "goal": "G1",
+      "rule": "Web 2 changes only page when API 2 advertises ordered sort support.",
+      "exception": "An absent language stays absent."
+    },
+    {
+      "id": "R2",
+      "goal": "G1",
+      "rule": "Web 2 on API 1 sends the first sort and keeps the full selection in history.",
+      "exception": "An old client can still send just a page to API 2."
+    },
+    {
+      "id": "R3",
+      "goal": "G1",
+      "rule": "Both APIs accept positive decimal page numbers.",
+      "exception": "Zero, missing and malformed pages return 400."
+    }
+  ],
+  "challenge": {
+    "reader": "Library operator",
+    "requirement": "R1",
+    "input": "Two titles tie on name. Both sort=name and sort=id occur.",
+    "prediction": "A single sort field is enough because the server adds id.",
+    "resolution": "API 2 supports arbitrary second keys. Preserve repeated keys even when id is implicit in API 1.",
+    "case": "tie"
+  },
+  "architecture": {
+    "components": "Browser history → query builder → versioned catalog reader → unchanged index",
+    "data": "Language and sort names cross the boundary. Count mismatches per version pair.",
+    "failure": "Capability absent selects the legacy request. Bad page input stops before searching."
+  },
+  "decision": {
+    "id": "ADR-1",
+    "context": "The browser can outlive an API rollback.",
+    "choice": "Select the wire format per request using the current API capability.",
+    "alternative": "Pin a server release to a browser build.",
+    "consequence": "Compatibility code lasts until the legacy route drains.",
+    "revisit": "Check use of API 1 after the browser cache expires."
+  },
+  "contract": {
+    "provider": "Catalog API 1 and 2",
+    "consumer": "Web 1 and 2",
+    "before": "GET /catalog with page and at most one sort",
+    "after": "API 2 reads repeated sort in arrival order. Both accept absent language.",
+    "errors": "Invalid page yields 400. API 1 rejects multiple sort keys."
+  },
+  "plan": [
+    {
+      "id": "api",
+      "owner": "Search",
+      "dependsOn": [],
+      "change": "Read URLSearchParams.getAll in API 2 and preserve the legacy GET parser.",
+      "verify": "Reject invalid input before querying the index."
+    },
+    {
+      "id": "web",
+      "owner": "Browser",
+      "dependsOn": [
+        "api"
+      ],
+      "change": "Clone URLSearchParams on navigation. Build a separate legacy wire query.",
+      "verify": "Compare both history entries and emitted requests across versions."
+    }
+  ],
+  "cases": [
+    {
+      "id": "tie",
+      "requirement": "R1",
+      "step": "web",
+      "input": "Web 2 / API 2 with Polish and name then id",
+      "expected": "200 pl name,id 2"
+    },
+    {
+      "id": "all",
+      "requirement": "R1",
+      "step": "web",
+      "input": "Web 2 / API 2 without language",
+      "expected": "200 * name,id 2"
+    },
+    {
+      "id": "recover",
+      "requirement": "R2",
+      "step": "web",
+      "input": "Web 2 / API 1 after rollback",
+      "expected": "200 pl name 2"
+    },
+    {
+      "id": "mixed",
+      "requirement": "R2",
+      "step": "api",
+      "input": "Web 1 / API 2 during rollout",
+      "expected": "200 * - 2"
+    },
+    {
+      "id": "baseline",
+      "requirement": "R2",
+      "step": "api",
+      "input": "Web 1 / API 1 before rollout",
+      "expected": "200 * - 2"
+    },
+    {
+      "id": "bad",
+      "requirement": "R3",
+      "step": "api",
+      "input": "API 2 with page zero",
+      "expected": "400"
+    }
+  ],
+  "release": {
+    "owner": "Operations",
+    "target": "Pilot ring",
+    "sequence": "Deploy API 2 before Web 2. Replay legacy queries at each step.",
+    "rollback": "On a mismatch restore Web 1 then API 1 and replay baseline and recover.",
+    "signal": "Mismatched selection count in the first 100 complete Web 2 / API 2 page turns",
+    "expected": "0 of 100"
+  },
+  "delivery": {
+    "revision": "bundle-2",
+    "artifact": "catalog-2.0",
+    "review": "Search replay 8 confirmed both versions and the history check.",
+    "deviation": "A flattened object lost the first sort in replay 7. Switched to cloning the query and repeated tie."
+  },
+  "evidence": [
+    {
+      "case": "tie",
+      "revision": "bundle-2",
+      "source": "catalog.test.mjs / tie",
+      "actual": "200 pl name,id 2"
+    },
+    {
+      "case": "all",
+      "revision": "bundle-2",
+      "source": "catalog.test.mjs / all",
+      "actual": "200 * name,id 2"
+    },
+    {
+      "case": "recover",
+      "revision": "bundle-2",
+      "source": "catalog.test.mjs / recover",
+      "actual": "200 pl name 2"
+    },
+    {
+      "case": "mixed",
+      "revision": "bundle-2",
+      "source": "catalog.test.mjs / mixed",
+      "actual": "200 * - 2"
+    },
+    {
+      "case": "baseline",
+      "revision": "bundle-2",
+      "source": "catalog.test.mjs / baseline",
+      "actual": "200 * - 2"
+    },
+    {
+      "case": "bad",
+      "revision": "bundle-2",
+      "source": "catalog.test.mjs / bad",
+      "actual": "400"
+    }
+  ],
+  "outcome": {
+    "revision": "bundle-2",
+    "artifact": "catalog-2.0",
+    "target": "Pilot ring",
+    "observation": "Pilot report 4, day one, first 100 complete eligible turns",
+    "actual": "0 of 100",
+    "quality": "Matched browser and server counts. Cached offline visits excluded.",
+    "learning": "Keep the repeated-key fixture with the browser contract.",
+    "retirement": "Operations tracks API 1 traffic in issue 15. Remove fallback after two cache lifetimes at zero and retire the pilot counter."
+  }
+}

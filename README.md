@@ -8,6 +8,9 @@ deployment targets.
 For work in a product checkout, start with [Engineering changes](packages/sdlc/README.md).
 The one-page guide and four runnable examples work from a copied directory.
 They are separate from the personal installation.
+For changes that need a durable record from intent through release, the
+optional [full delivery workflow](packages/sdlc-full/README.md) includes
+templates, a worked catalog change and an offline evidence checker.
 
 ## Contents
 

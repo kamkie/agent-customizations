@@ -1,0 +1,110 @@
+{
+  "intake": {
+    "source": "",
+    "owner": "",
+    "author": "",
+    "baseline": "",
+    "scope": "",
+    "endpoint": "",
+    "budget": ""
+  },
+  "intent": {
+    "id": "",
+    "user": "",
+    "goal": "",
+    "invariant": "",
+    "exclusions": ""
+  },
+  "glossary": [
+    {
+      "term": "",
+      "meaning": ""
+    }
+  ],
+  "requirements": [
+    {
+      "id": "",
+      "goal": "",
+      "rule": "",
+      "exception": ""
+    }
+  ],
+  "challenge": {
+    "reader": "",
+    "requirement": "",
+    "input": "",
+    "prediction": "",
+    "resolution": "",
+    "case": ""
+  },
+  "architecture": {
+    "components": "",
+    "data": "",
+    "failure": ""
+  },
+  "decision": {
+    "id": "",
+    "context": "",
+    "choice": "",
+    "alternative": "",
+    "consequence": "",
+    "revisit": ""
+  },
+  "contract": {
+    "provider": "",
+    "consumer": "",
+    "before": "",
+    "after": "",
+    "errors": ""
+  },
+  "plan": [
+    {
+      "id": "",
+      "owner": "",
+      "dependsOn": [],
+      "change": "",
+      "verify": ""
+    }
+  ],
+  "cases": [
+    {
+      "id": "",
+      "requirement": "",
+      "step": "",
+      "input": "",
+      "expected": ""
+    }
+  ],
+  "release": {
+    "owner": "",
+    "target": "",
+    "sequence": "",
+    "rollback": "",
+    "signal": "",
+    "expected": ""
+  },
+  "delivery": {
+    "revision": "",
+    "artifact": "",
+    "review": "",
+    "deviation": ""
+  },
+  "evidence": [
+    {
+      "case": "",
+      "revision": "",
+      "source": "",
+      "actual": ""
+    }
+  ],
+  "outcome": {
+    "revision": "",
+    "artifact": "",
+    "target": "",
+    "observation": "",
+    "actual": "",
+    "quality": "",
+    "learning": "",
+    "retirement": ""
+  }
+}

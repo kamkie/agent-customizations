@@ -59,9 +59,16 @@ The updater compares the previous source, the local selection and the new
 source. It keeps local edits when upstream is unchanged and merges independent
 changes to a file. An overlap, including an addition or deletion competing
 with a local edit, stops before the patch is applied. The message names the
-affected path. Compare the three versions, preserve the project decision in
-the binding if appropriate and rerun the preview. The previous working copy
-remains available to everyone else.
+affected path. The previous working copy remains available to everyone else.
+
+For example, if both owners changed the title in `README.md`, compare the
+old, local and incoming wording. Commit the agreed wording on the consumer
+branch. Add `--resolved README.md` to both update commands above for that
+revision. Repeat the flag for each resolved path. The updater keeps the
+committed local version of each named file, applies other changes and
+advances the receipt. The next update compares against the new base.
+Use a distinct intermediate name across imports for a capitalization-only
+rename on case-insensitive filesystems.
 
 Check the examples and the project's own tests in the proposed update.
 Review additions and removals together with the metadata, then commit them

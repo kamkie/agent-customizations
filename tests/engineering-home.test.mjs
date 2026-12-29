@@ -141,6 +141,38 @@ test('ordinary pulls keep a local contribution through update, conflict and roll
   run(clone, process.execPath, ['--test'])
 })
 
+test('a hand-merged file survives the next independent update', t => {
+  const {root, git, cli, commit, source, folder, exportTo, run} = lab(t)
+  const pack = join(root, 'consumer')
+  exportTo(pack)
+  git(pack, 'init', '-q')
+  const guide = join(pack, 'README.md')
+  const upstream = join(folder, 'README.md')
+  const update = (...args) => cli('update', '--repo', source, '--from', pack, '--rev', 'HEAD', ...args)
+  put(guide, read(guide).replace('First', 'Team'))
+  commit(pack, 'local title')
+  put(upstream, read(upstream).replace('First', 'Source'))
+  put(join(folder, 'guide.md'), 'Use locally\n')
+  const revision = commit(source, 'new title and guide')
+  assert.throws(update, /Resolve local and incoming changes to README.md/)
+  put(guide, read(guide).replace('Team', 'Source for Team'))
+  commit(pack, 'choose the combined wording')
+  for (const path of ['missing.md', 'UPSTREAM.json', 'LICENSE']) {
+    assert.throws(() => update('--resolved', path), /Expected a changed workflow file/)
+  }
+  const preview = update('--preview', '--resolved', 'README.md')
+  assert.deepEqual(preview.resolved, ['README.md'])
+  assert.deepEqual(preview.changed, ['guide.md', 'UPSTREAM.json'])
+  assert.equal(update('--resolved', 'README.md').revision, revision)
+  assert.equal(read(join(pack, 'guide.md')), 'Use locally\n')
+  commit(pack, 'accept update')
+  put(upstream, read(upstream).replace('Last', 'New ending'))
+  commit(source, 'later edit')
+  update()
+  assert.match(read(guide), /^Source for Team[\s\S]*New ending/)
+  run(pack, process.execPath, ['--test'])
+})
+
 test('changed file selection handles removal, addition and local collisions', t => {
   const {root, git, cli, commit, source, folder, manifest, save, exportTo, run} = lab(t)
   const pack = join(root, 'consumer')

@@ -140,10 +140,14 @@ function reconcile(dir, path, previous, current, next) {
   return text(result.stdout)
 }
 
-function update({repo, rev, from, preview}) {
+function update({repo, rev, from, preview, resolved = []}) {
   const {base, changes} = inspect(from, repo)
   const next = release(repo, rev)
   const paths = new Set([...base.files.keys(), ...next.files.keys()])
+  for (const path of resolved) {
+    requireValue(paths.has(path) && path !== receipt && base.files.get(path) !== next.files.get(path),
+      'Expected a changed workflow file for --resolved: ' + path)
+  }
   const names = new Map()
   for (const path of paths) {
     const key = path.toLowerCase()
@@ -163,6 +167,7 @@ function update({repo, rev, from, preview}) {
     const changed = []
     for (const path of paths) {
       const current = local(from, path)
+      if (resolved.includes(path)) continue
       const result = reconcile(dir, path, base.files.get(path), current, next.files.get(path))
       if (current === result) continue
       changed.push(path)
@@ -181,7 +186,7 @@ function update({repo, rev, from, preview}) {
       git(top, [...apply, '--check', '-'], {input})
       if (!preview) git(top, [...apply, '-'], {input})
     }
-    return {revision: next.metadata.revision, localChanges: changes, changed, preview: Boolean(preview)}
+    return {revision: next.metadata.revision, localChanges: changes, resolved, changed, preview: Boolean(preview)}
   } finally {
     rmSync(dir, {recursive: true})
   }
@@ -193,6 +198,7 @@ function main() {
     options: {
       repo: {type: 'string'}, rev: {type: 'string'}, from: {type: 'string'},
       out: {type: 'string'}, home: {type: 'boolean'}, preview: {type: 'boolean'},
+      resolved: {type: 'string', multiple: true},
     },
   })
   const commands = {
@@ -201,7 +207,7 @@ function main() {
       const {revision, changes} = inspect(from, repo)
       return {revision, changes}
     }},
-    update: {required: ['repo', 'rev', 'from'], optional: ['preview'], run: update},
+    update: {required: ['repo', 'rev', 'from'], optional: ['preview', 'resolved'], run: update},
   }
   const [name] = positionals
   requireValue(positionals.length === 1 && Object.hasOwn(commands, name),

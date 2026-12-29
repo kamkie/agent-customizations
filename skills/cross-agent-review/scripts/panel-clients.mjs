@@ -188,13 +188,26 @@ export function claudeRunnerArgs({name, effort}, {base, pr, first, fullChange}, 
   return args
 }
 
-export function claudeDirectArgs({name, effort}, {pr, first, fullChange}) {
+export function claudeDirectArgs({name, effort}, {pr, first, fullChange}, sessionId) {
   const full = Boolean(fullChange ?? first)
   const session = (pr ? 'review-pr-' + pr : 'review') + (full ? (pr ? '' : '-full') : '-range')
-  return ['-p', '--name', session, '--model', name, '--effort', effort, '--permission-mode', 'dontAsk',
+  return ['-p', '--session-id', sessionId, '--name', session, '--model', name, '--effort', effort, '--permission-mode', 'dontAsk',
     '--output-format', 'stream-json', '--verbose', '--allowedTools',
     'Read', 'Glob', 'Grep',
     'Bash(git diff *)', 'Bash(git log *)', 'Bash(git rev-parse *)', 'Bash(git show *)', 'Bash(git status *)']
+}
+
+export async function claudeDirectReview(request, context, run = execute) {
+  const {base, head, first, fullChange, focus} = context
+  // Print the ID before launch so a failed or hidden session stays resumable.
+  const sessionId = randomUUID()
+  console.error('Claude review session:', sessionId)
+  const {stdout} = await run('claude', claudeDirectArgs(request, context, sessionId), process.cwd(),
+    rangePrompt(base, head, focus, Boolean(fullChange ?? first)) + '\n')
+  const events = lines(stdout)
+  const result = events.findLast(e => e.type === 'result')
+  if (result?.is_error) throw Error(result.result)
+  return checked(request.name, events.find(e => e.type === 'system' && e.subtype === 'init')?.model, result?.result)
 }
 
 async function claudeReview({name, effort}, {head, base, pr, first, fullChange, focus}, cwd) {
@@ -212,12 +225,7 @@ async function claudeReview({name, effort}, {head, base, pr, first, fullChange, 
     if (result?.is_error) throw Error(result.result)
     return checked(name, events.find(e => e.type === 'system' && e.subtype === 'init')?.model, result?.result)
   }
-  const args = claudeDirectArgs({name, effort}, {pr, first, fullChange: full})
-  const {stdout} = await execute('claude', args, process.cwd(), rangePrompt(base, head, focus, full) + '\n')
-  const events = lines(stdout)
-  const result = events.findLast(e => e.type === 'result')
-  if (result?.is_error) throw Error(result.result)
-  return checked(name, events.find(e => e.type === 'system' && e.subtype === 'init')?.model, result?.result)
+  return claudeDirectReview({name, effort}, {head, base, pr, first, fullChange, focus})
 }
 
 async function nativeReview(request, context, cwd) {

@@ -6,7 +6,7 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
-import {checked, claudeDiagnostic, claudeDirectArgs, claudeRunnerArgs, clientEnv, decode, diagnostic, execute, hasClaudeRunner, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
+import {checked, claudeDiagnostic, claudeDirectArgs, claudeDirectReview, claudeRunnerArgs, clientEnv, decode, diagnostic, execute, hasClaudeRunner, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
 
 test('App tokens carry the installation permissions needed for each PR operation', async () => {
   for (const [operation,grant,expected] of [
@@ -425,6 +425,26 @@ test('direct Claude reviews carry a visible origin and a recognizable session na
   assert.equal(session({pr:42, fullChange:false}), 'review-pr-42-range')
   assert.equal(session({fullChange:true}), 'review-full')
   assert.equal(session({fullChange:false}), 'review-range')
+})
+
+test('direct Claude reviews print their session ID before launch, even when the client fails', async t => {
+  const printed = []
+  t.mock.method(console, 'error', (...parts) => printed.push(parts.join(' ')))
+  const context = {base:'abc', head:'def', first:true, focus:'goal'}
+  const launched = []
+  const run = outcome => async (file, args) => {
+    const id = args[args.indexOf('--session-id') + 1]
+    assert.equal(printed.at(-1), 'Claude review session: ' + id)
+    launched.push(id)
+    return outcome()
+  }
+  const reviewed = [{type:'system', subtype:'init', model:'claude-opus-5-5'}, {type:'result', result:'No findings'}]
+  const {verdict} = await claudeDirectReview({name:'opus', effort:'medium'}, context,
+    run(() => ({stdout: reviewed.map(e => JSON.stringify(e)).join('\n')})))
+  assert.equal(verdict, 'No findings')
+  await assert.rejects(claudeDirectReview({name:'opus', effort:'medium'}, context,
+    run(() => { throw Error('client crashed') })), /client crashed/)
+  assert.notEqual(launched[0], launched[1])
 })
 
 test('Claude runner args and prompts always pass base, focus and goal-fit criteria', () => {

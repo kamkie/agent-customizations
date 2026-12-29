@@ -798,6 +798,9 @@ async function runTurn(client, threadId, startFn) {
   const handleNotification = (msg) => {
     const params = msg.params ?? {};
     const msgThreadId = params.threadId ?? params.thread?.id ?? null;
+    // A resumed thread can still deliver messages from an earlier turn.
+    const msgTurnId = params.turnId ?? params.turn?.id ?? null;
+    if (msgTurnId && turnId !== "pending" && msgTurnId !== turnId) return;
 
     switch (msg.method) {
       case "turn/started":

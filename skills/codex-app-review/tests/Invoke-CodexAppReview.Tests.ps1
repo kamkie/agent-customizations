@@ -133,8 +133,12 @@ rl.on("line", (line) => {
       }
       send({ method: "item/started", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
       send({ method: "item/completed", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
+      if (behavior === "earlier-turn") {
+        send({ method: "item/completed", params: { threadId: tid, turnId: "turn-old", item: { type: "agentMessage", text: "Old answer", phase: "final_answer" } } });
+        send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-old", status: "completed" } } });
+      }
       const say = (text, phase) => send({ method: "item/completed", params: { threadId: tid, item: { type: "agentMessage", text, phase } } });
-      if (behavior === "commentary-only") {
+      if (behavior === "commentary-only" || behavior === "earlier-turn") {
         say("I am checking the diff.", "commentary");
       } else if (behavior === "stop-hook") {
         say("I will finish with ANOTHER ROUND: later.", "commentary");
@@ -357,9 +361,11 @@ rl.on("line", (line) => {
 
     # 5b3b. Commentary alone is not an answer
     Remove-Item -LiteralPath $replyFile
-    $silentRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'commentary-only' }
-    Assert-True ($silentRun.ExitCode -eq 1 -and $silentRun.Stderr.Contains('without a final answer')) "Accepted commentary as the answer: $($silentRun.Stdout)"
-    Assert-True (-not (Test-Path -LiteralPath $replyFile)) 'Commentary was saved as a reply.'
+    foreach ($behavior in 'commentary-only', 'earlier-turn') {
+        $silentRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = $behavior }
+        Assert-True ($silentRun.ExitCode -eq 1 -and $silentRun.Stderr.Contains('without a final answer')) "Accepted $behavior as the answer: $($silentRun.Stdout)"
+        Assert-True (-not (Test-Path -LiteralPath $replyFile)) "A reply was saved for $behavior."
+    }
 
     # 5b4. A failed turn reports its cause last and saves no reply
     foreach ($case in @(

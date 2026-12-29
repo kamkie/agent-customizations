@@ -1,6 +1,6 @@
 # Give a project a portable engineering guide
 
-A maintainer can export one workflow from a committed source revision.
+A maintainer can export selected workflows from committed source revisions.
 The result is a directory of readable guides, runnable examples and a license.
 Someone working on the project uses the project's own instructions, review
 and delivery process. A clone or pull supplies the selection.
@@ -9,7 +9,7 @@ and delivery process. A clone or pull supplies the selection.
 
 Use Node.js 20 or later and Git for the export. Run these commands in the
 tooling checkout. Set the source checkout and revision to the version that
-contains the selected `packages/sdlc/workflow.json`. Both can be local.
+contains the selected `packages/<id>/workflow.json`. Both can be local.
 The destination is a new directory under an existing parent.
 
 ```powershell
@@ -17,6 +17,26 @@ $source = git rev-parse --show-toplevel
 $revision = git -C $source rev-parse HEAD
 node scripts/engineering-home.mjs export --repo $source --rev $revision --out ../engineering-home --home
 ```
+
+The default is the small `sdlc` package. When available in the chosen source
+revision, select `sdlc-full`, `technologies` or `ops` with `--package <id>`.
+A raw export selects one package. This example creates a home with all four.
+
+```powershell
+node scripts/engineering-home.mjs export --repo $source --rev $revision --out ../workflow-options --home --package sdlc --package sdlc-full --package technologies --package ops
+```
+
+For a package from a different stacked revision, append its exact full commit
+object ID to its selection, for example `--package sdlc-full@<full-commit-id>`.
+Unpinned selections use `--rev`. The first selection is the starting guide.
+The home README links the other entries. Each package has its own directory
+and receipt with its exact commit. The exporter checks every package at
+its selected revision before writing the home. A missing or invalid package
+leaves the destination untouched.
+
+For several selections, the command prints a `packages` array with the ID,
+revision, directory and file count of each package. The count includes the
+receipt. A single selection prints its revision, directory and count directly.
 
 Open the new home and name the project you want to work in. The starter home
 contains a README and local agent entry points. Add aliases for the projects
@@ -74,7 +94,9 @@ Check the examples and the project's own tests in the proposed update.
 Review additions and removals together with the metadata, then commit them
 as one import. Git records who changed the selection. Revert that import
 to restore the previous files and revision. Repeat the checks after the revert.
-The template files outside `sdlc` belong to the consumer after export.
+The template files outside the selected package directories belong to the
+consumer after export. Point status and update at one package directory
+at a time. Updating or reverting one leaves its siblings intact.
 
 ## What travels
 
@@ -90,3 +112,12 @@ The template files outside `sdlc` belong to the consumer after export.
   source. Retain the old source revision for maintenance. A disconnected
   client can use the selection, edit it and revert its own commits with
   the client repository alone.
+
+## Package contract
+
+Each supported package lives at `packages/<id>/` in the committed source and
+has a `workflow.json` with schema `1`, a matching `id`, an `entry`, a
+`requires` array and an `examples` object mapping names to `{guide, test}`.
+The entry, required files and example files are unique portable relative paths
+using `/` separators. They must be regular UTF-8 files in the selected commit.
+The exporter includes those files, the manifest and the repository license.

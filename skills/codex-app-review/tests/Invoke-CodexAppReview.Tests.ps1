@@ -106,6 +106,10 @@ rl.on("line", (line) => {
       send({ id: msg.id, result: { userAgent: "fake-codex/0.1" } });
       break;
     case "thread/start":
+      if (process.env.FAKE_START_ERROR) {
+        send({ id: msg.id, error: JSON.parse(process.env.FAKE_START_ERROR) });
+        break;
+      }
       send({ id: msg.id, result: { thread: { id: "thread-new-123" } } });
       break;
     case "thread/resume":
@@ -146,6 +150,9 @@ rl.on("line", (line) => {
         say("**Next:** no further action required", "final_answer");
       } else {
         say(process.env.FAKE_ANSWER || "**REVIEW OUTCOME:** no findings\n\nNo defects found.\n\nANOTHER ROUND: no — clean diff.");
+      }
+      if (process.env.FAKE_ERROR_NOTICE) {
+        send({ method: "error", params: { threadId: tid, turnId: "turn-adv-1", error: JSON.parse(process.env.FAKE_ERROR_NOTICE) } });
       }
       if (behavior === "turn-failed") {
         send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "failed", error: JSON.parse(process.env.FAKE_TURN_ERROR) } } });
@@ -387,6 +394,16 @@ rl.on("line", (line) => {
         Assert-True ($failedRun.ExitCode -eq 1 -and $failedRun.Stderr.Trim().EndsWith("Failed: $($case.Cause)")) "Lost the failure cause: $($failedRun.Stderr)"
     }
     Assert-True (-not (Test-Path -LiteralPath $replyFile)) 'A failed turn saved a reply.'
+
+    $lateDetail = Invoke-NodeRunner $memberArgs @{
+        CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'turn-failed'; FAKE_TURN_ERROR = '{"message":"Stopped"}'
+        FAKE_ERROR_NOTICE = '{"message":"Sign in","codexErrorInfo":"unauthorized"}'
+    }
+    Assert-True ($lateDetail.Stderr.Trim().EndsWith("Failed: Stopped`nSign in`nauthentication failed")) "A generic terminal error hid the cause: $($lateDetail.Stderr)"
+    $rejected = Invoke-NodeRunner $memberArgs @{
+        CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_START_ERROR = '{"code":-32000,"message":"Request failed","data":{"codexErrorInfo":"unauthorized"}}'
+    }
+    Assert-True ($rejected.ExitCode -eq 1 -and $rejected.Stderr.Trim().EndsWith("Failed: Request failed`nauthentication failed")) "A rejected request lost its cause: $($rejected.Stderr)"
 
     # 5b5. Launchers inside the reviewed checkout are never used
     if ($IsWindows) {

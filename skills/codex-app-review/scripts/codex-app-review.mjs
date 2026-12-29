@@ -735,6 +735,7 @@ class AppServerClient {
       if (msg.error) {
         const err = new Error(msg.error.message || `RPC ${pending.method} failed`);
         err.rpcCode = msg.error.code;
+        err.rpcData = msg.error.data;
         pending.reject(err);
       } else {
         pending.resolve(msg.result ?? {});
@@ -901,6 +902,8 @@ async function runTurn(client, threadId, startFn) {
       // final answer. Older servers report no phase; use their last message.
       reviewText: reviewText || finalAnswers.join("\n\n") || (reportsPhase ? "" : lastAgentMessage),
       commandsRun,
+      // The terminal error can be generic when an earlier notification was not.
+      causes: [finalTurn?.error, errorObj].filter(Boolean),
       error: status === "completed" ? (finalTurn?.error ?? null) : (finalTurn?.error ?? errorObj ?? null)
     };
   } finally {
@@ -921,6 +924,18 @@ function describeError(error, status) {
   else if (/^(serverOverloaded|flexUnavailable|policyCapacityUnavailable|internalServerError)$/.test(kind)) hint = "service unavailable";
   else if (httpStatus) hint = `HTTP ${httpStatus}`;
   return [error?.message || `turn ${status}`, error?.additionalDetails, hint].filter(Boolean).join("\n");
+}
+
+function describeErrors(errors, status) {
+  const lines = (errors.length ? errors : [null]).flatMap((error) => describeError(error, status).split("\n"));
+  return [...new Set(lines)].join("\n");
+}
+
+function describeRejection(err) {
+  const data = err?.rpcData;
+  const detail = typeof data === "string" ? { message: data } : data?.error ?? data;
+  const own = { message: err instanceof Error ? err.message : String(err) };
+  return describeErrors(detail && typeof detail === "object" ? [own, { message: own.message, ...detail }] : [own]);
 }
 
 async function main() {
@@ -1048,12 +1063,12 @@ async function main() {
     }
 
     if (result.status !== "completed") {
-      logStderr(`Failed: ${describeError(result.error, result.status)}`);
+      logStderr(`Failed: ${describeErrors(result.causes, result.status)}`);
     }
     await client.close();
     process.exit(result.status === "completed" ? 0 : 1);
   } catch (err) {
-    logStderr(`Failed: ${err instanceof Error ? err.message : String(err)}`);
+    logStderr(`Failed: ${describeRejection(err)}`);
     if (client) {
       await client.close().catch(() => {});
     }

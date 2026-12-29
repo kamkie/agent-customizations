@@ -116,7 +116,7 @@ export function failure(message) {
   const delay = /retry-after:\s*(\d{1,2})\s*(?:s\b|$)/im.exec(message)
   if (delay && +delay[1] <= 30) return {kind: 'transient', delay: +delay[1]}
   if (/quota|usage limit|limit reached|rate.limit|out of credits|429|retry-after/i.test(message)) return {kind: 'quota'}
-  if (/timed? ?out|ECONNRESET|temporar|HTTP 50[234]|unavailable/i.test(message)) return {kind: 'transient'}
+  if (/timed? ?out|ECONNRESET|temporar|HTTP(\/[\d.]+)? 50[234]|unavailable/i.test(message)) return {kind: 'transient'}
   return {kind: 'failed'}
 }
 

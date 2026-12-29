@@ -50,6 +50,9 @@ test('a report with unresolved identity stays open outside the release subset', 
   for (const change of [
     row => { delete row.deployment },
     row => { row.deployment.identity = ' ' },
+    row => { row.deployment.identity += '\n' },
+    row => { row.inventory.artifactIdentity = ' ' + row.inventory.artifactIdentity },
+    row => { row.inventory.artifactIdentity += '\t'; row.deployment.identity += '\t' },
     row => { delete row.inventory.artifactIdentity },
     row => { delete row.deployment; delete row.inventory.artifactIdentity },
   ]) {
@@ -66,6 +69,15 @@ test('a report with unresolved identity stays open outside the release subset', 
   assert.equal(assess(different).environments.production, 'awaiting-inventory')
   assert.equal(assess(different).followUp, 'verify-release')
   assert.equal(assess({...different, release}).followUp, 'record-owner-disposition')
+  const padded = structuredClone(after)
+  padded.artifact.identity += ' '
+  padded.environments.production.deployment.identity = padded.artifact.identity
+  padded.environments.production.inventory.artifactIdentity = padded.artifact.identity
+  assert.equal(assess(padded).artifact, 'unverified')
+  assert.equal(assess(padded).environments.production, 'unverified')
+  const paddedCopy = structuredClone(after)
+  paddedCopy.artifact.inventory.copies[0].identity += '\n'
+  assert.equal(assess(paddedCopy).artifact, 'unverified')
   for (const copies of [{}, [null]]) {
     const incomplete = structuredClone(after)
     incomplete.environments.production.inventory.copies = copies

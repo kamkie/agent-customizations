@@ -49,7 +49,7 @@ that maintains the digest. The following links open the local readings.
     "kind": "documentation",
     "revision": "npm CLI 11",
     "url": "https://docs.npmjs.com/cli/v11/commands/npm-explain/",
-    "owner": "npm"
+    "owner": "Dependencies"
   },
   {
     "id": "NPM-OVERRIDE",
@@ -57,7 +57,7 @@ that maintains the digest. The following links open the local readings.
     "kind": "documentation",
     "revision": "npm CLI 11",
     "url": "https://docs.npmjs.com/cli/v11/configuring-npm/package-json/",
-    "owner": "npm"
+    "owner": "Dependencies"
   },
   {
     "id": "GRADLE-INSIGHT",
@@ -65,7 +65,7 @@ that maintains the digest. The following links open the local readings.
     "kind": "documentation",
     "revision": "v9.3.1",
     "url": "https://github.com/gradle/gradle/blob/v9.3.1/platforms/documentation/docs/src/docs/userguide/reference/dependency-management/declaring-dependencies/viewing_debugging_dependencies.adoc",
-    "owner": "Gradle"
+    "owner": "Dependencies"
   },
   {
     "id": "GRADLE-CONSTRAINT",
@@ -73,7 +73,7 @@ that maintains the digest. The following links open the local readings.
     "kind": "documentation",
     "revision": "v9.3.1",
     "url": "https://github.com/gradle/gradle/blob/v9.3.1/platforms/documentation/docs/src/docs/userguide/reference/dependency-management/declaring-dependencies/dependency_constraints.adoc",
-    "owner": "Gradle"
+    "owner": "Dependencies"
   },
   {
     "id": "CURSOR-DESLOP",

@@ -347,6 +347,8 @@ if ($Direction -eq 'to-codex') {
         $log = $diagnostics -join "`n"
         $cause = if ($log -match '(?ms)^\[codex-app-review\] Failed: (.+)\z') { $Matches[1] }
             else { ($diagnostics | Where-Object { $_ -notmatch '^\[codex-app-review\] ' }) -join "`n" }
+        # Usage errors exit before a run starts and carry only the script's prefix.
+        if (-not $cause) { $cause = $log -replace '(?m)^\[codex-app-review\] ' }
         @{transportError = $cause.Trim()} | ConvertTo-Json -Compress
     }
 } else {

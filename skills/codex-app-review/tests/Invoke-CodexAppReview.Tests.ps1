@@ -152,7 +152,9 @@ rl.on("line", (line) => {
         say(process.env.FAKE_ANSWER || "**REVIEW OUTCOME:** no findings\n\nNo defects found.\n\nANOTHER ROUND: no — clean diff.");
       }
       if (process.env.FAKE_ERROR_NOTICE) {
-        send({ method: "error", params: { threadId: tid, turnId: "turn-adv-1", error: JSON.parse(process.env.FAKE_ERROR_NOTICE) } });
+        for (const error of JSON.parse(process.env.FAKE_ERROR_NOTICE)) {
+          send({ method: "error", params: { threadId: tid, turnId: "turn-adv-1", error } });
+        }
       }
       if (behavior === "turn-failed") {
         send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "failed", error: JSON.parse(process.env.FAKE_TURN_ERROR) } } });
@@ -407,13 +409,19 @@ rl.on("line", (line) => {
 
     $lateDetail = Invoke-NodeRunner $memberArgs @{
         CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'turn-failed'; FAKE_TURN_ERROR = '{"message":"Stopped"}'
-        FAKE_ERROR_NOTICE = '{"message":"Sign in","codexErrorInfo":"unauthorized"}'
+        FAKE_ERROR_NOTICE = '[{"message":"Sign in","codexErrorInfo":"unauthorized"},{"message":"Closing"}]'
     }
-    Assert-True ($lateDetail.Stderr.Trim().EndsWith("Failed: Stopped`nSign in`nauthentication failed")) "A generic terminal error hid the cause: $($lateDetail.Stderr)"
-    $rejected = Invoke-NodeRunner $memberArgs @{
-        CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_START_ERROR = '{"code":-32000,"message":"Request failed","data":{"codexErrorInfo":"unauthorized"}}'
+    Assert-True ($lateDetail.Stderr.Trim().EndsWith("Failed: Stopped`nSign in`nauthentication failed`nClosing")) "A generic terminal error hid the cause: $($lateDetail.Stderr)"
+    foreach ($case in @(
+            @{ Data = '{"codexErrorInfo":"unauthorized"}'; Cause = "Request failed`nauthentication failed" },
+            @{ Data = '{"error":{"message":"429"},"additionalDetails":"Retry-After: 12"}'; Cause = "Request failed`n429`nRetry-After: 12" },
+            @{ Data = '{"error":"HTTP/2 403","message":""}'; Cause = "Request failed`nHTTP/2 403" },
+            @{ Data = '"HTTP 503"'; Cause = "Request failed`nHTTP 503" })) {
+        $rejected = Invoke-NodeRunner $memberArgs @{
+            CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_START_ERROR = "{`"code`":-32000,`"message`":`"Request failed`",`"data`":$($case.Data)}"
+        }
+        Assert-True ($rejected.ExitCode -eq 1 -and $rejected.Stderr.Trim().EndsWith("Failed: $($case.Cause)")) "A rejected request lost its cause: $($rejected.Stderr)"
     }
-    Assert-True ($rejected.ExitCode -eq 1 -and $rejected.Stderr.Trim().EndsWith("Failed: Request failed`nauthentication failed")) "A rejected request lost its cause: $($rejected.Stderr)"
 
     # 5b5. Launchers inside the reviewed checkout are never used
     if ($IsWindows) {

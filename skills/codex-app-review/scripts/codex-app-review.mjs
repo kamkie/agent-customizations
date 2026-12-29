@@ -800,7 +800,7 @@ async function runTurn(client, threadId, startFn) {
   let reportsPhase = false;
   let reviewText = "";
   const commandsRun = [];
-  let errorObj = null;
+  const errors = [];
 
   let resolveDone;
   let rejectDone;
@@ -864,8 +864,8 @@ async function runTurn(client, threadId, startFn) {
           logStderr(`Transient Codex error (retrying): ${params.error?.message || JSON.stringify(params.error ?? params)}`);
           break;
         }
-        errorObj = params.error ?? params;
-        logStderr(`Codex error: ${errorObj?.message || JSON.stringify(errorObj)}`);
+        errors.push(params.error ?? params);
+        logStderr(`Codex error: ${errors.at(-1)?.message || JSON.stringify(errors.at(-1))}`);
         break;
       case "turn/completed":
         if (msgThreadId === activeThreadId || (!msgThreadId && params.turn?.id === turnId)) {
@@ -913,8 +913,8 @@ async function runTurn(client, threadId, startFn) {
       reviewText: reviewText || finalAnswers.join("\n\n") || (reportsPhase ? "" : lastAgentMessage),
       commandsRun,
       // The terminal error can be generic when an earlier notification was not.
-      causes: [finalTurn?.error, errorObj].filter(Boolean),
-      error: status === "completed" ? (finalTurn?.error ?? null) : (finalTurn?.error ?? errorObj ?? null)
+      causes: [finalTurn?.error, ...errors],
+      error: status === "completed" ? (finalTurn?.error ?? null) : (finalTurn?.error ?? errors.at(-1) ?? null)
     };
   } finally {
     detachExit();
@@ -923,9 +923,12 @@ async function runTurn(client, threadId, startFn) {
 }
 
 // One complete, plain-text cause per failed run. Callers decide from this text
-// whether to retry, so spell out what the structured error only encodes.
-function describeError(error, status) {
-  const info = error?.codexErrorInfo;
+// whether to retry, so spell out what a structured error only encodes. Errors
+// nest differently in notifications, turns and RPC rejections.
+function errorLines(value) {
+  if (typeof value === "string") return value.split(/\r?\n/);
+  if (!value || typeof value !== "object") return [];
+  const info = value.codexErrorInfo;
   const kind = typeof info === "string" ? info : (Object.keys(info ?? {})[0] ?? "");
   const httpStatus = info?.[kind]?.httpStatusCode;
   let hint = "";
@@ -933,19 +936,12 @@ function describeError(error, status) {
   else if (/(Limit|Budget)Exceeded$/.test(kind)) hint = "quota exceeded";
   else if (/^(serverOverloaded|flexUnavailable|policyCapacityUnavailable|internalServerError)$/.test(kind)) hint = "service unavailable";
   else if (httpStatus) hint = `HTTP ${httpStatus}`;
-  return [error?.message || `turn ${status}`, error?.additionalDetails, hint].filter(Boolean).join("\n");
+  return [value.message, value.error, value.rpcData, value.additionalDetails, hint].flatMap(errorLines);
 }
 
-function describeErrors(errors, status) {
-  const lines = (errors.length ? errors : [null]).flatMap((error) => describeError(error, status).split("\n"));
-  return [...new Set(lines)].join("\n");
-}
-
-function describeRejection(err) {
-  const data = err?.rpcData;
-  const detail = typeof data === "string" ? { message: data } : data?.error ?? data;
-  const own = { message: err instanceof Error ? err.message : String(err) };
-  return describeErrors(detail && typeof detail === "object" ? [own, { message: own.message, ...detail }] : [own]);
+function describeFailure(errors, fallback) {
+  const lines = errors.flatMap(errorLines).map((line) => line.trim()).filter(Boolean);
+  return [...new Set(lines)].join("\n") || fallback;
 }
 
 // Only the whole first line counts: a later one can be a quotation.
@@ -1081,12 +1077,12 @@ async function main() {
     }
 
     if (result.status !== "completed") {
-      logStderr(`Failed: ${describeErrors(result.causes, result.status)}`);
+      logStderr(`Failed: ${describeFailure(result.causes, `turn ${result.status}`)}`);
     }
     await client.close();
     process.exit(result.status === "completed" ? 0 : 1);
   } catch (err) {
-    logStderr(`Failed: ${describeRejection(err)}`);
+    logStderr(`Failed: ${describeFailure([err], "unknown error")}`);
     if (client) {
       await client.close().catch(() => {});
     }

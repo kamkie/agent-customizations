@@ -242,6 +242,7 @@ test('Codex failures keep the details that decide a retry, on both launch paths'
     ['HTTP/1.1 401', {kind:'access'}],
     ['HTTP/1.1 502 Bad Gateway', {kind:'transient'}],
     ['HTTP/2 503', {kind:'transient'}],
+    ['HTTP 500 Internal Server Error', {kind:'transient'}],
     ['HTTP/2 504', {kind:'transient'}],
     ["You've hit your usage limit. Try again later.", {kind:'quota'}],
     ['Busy\nservice unavailable', {kind:'transient'}],

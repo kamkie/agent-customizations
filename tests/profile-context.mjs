@@ -121,6 +121,22 @@ test('comparison hints follow single extras, dependency expansion and combined c
   assert.ok(body.includes('`compare-code`, `compare-screenshots` and `review-by-change` for interactive comparisons,'))
 })
 
+test('comparison routing reports changed and duplicate source clauses', () => {
+  for (const edit of ['$source.Replace("interactive comparisons", "interactive inspection")', '$source + $source']) {
+    const script = [
+      '$ErrorActionPreference = "Stop"',
+      '. ./scripts/ProfileContext.ps1',
+      '$source = Get-Content -Raw -LiteralPath ./global/shared.md',
+      '$selected = [pscustomobject]@{ Campaign = $true; Visible = @("compare-code") }',
+      'Get-ContextInstructions (' + edit + ') $selected',
+    ].join('\n')
+    const result = spawnSync('pwsh', ['-NoProfile', '-Command', script], {cwd: root, encoding: 'utf8'})
+    assert.ifError(result.error)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Expected one comparison clause/)
+  }
+})
+
 test('dependency closure handles cycles, unavailable mappings and manual additions', () => {
   const {targets: selected} = build('extra', 'planning', '-IncludeSkill', 'execute-campaign-work-item')
   for (const [name, current] of Object.entries(selected)) {

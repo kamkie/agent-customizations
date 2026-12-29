@@ -59,10 +59,13 @@ function Get-ContextInstructions([string]$Text, $Selection) {
         $Text = Remove-ProfileSpan $Text '(?m)^`Start delivery campaign <tracker>`[^\n]*\n\n'
     }
     $clause = ' `compare-code`, `compare-screenshots` and `review-by-change` for interactive comparisons,'
+    if ([regex]::Matches($Text, [regex]::Escape($clause)).Count -ne 1) {
+        throw 'Expected one comparison clause in the compiled instructions.'
+    }
     $names = @('compare-code', 'compare-screenshots', 'review-by-change' |
         Where-Object { $_ -cin $Selection.Visible } | ForEach-Object { '`' + $_ + '`' })
     if (!$names.Count) {
-        $Text = Remove-ProfileSpan $Text ([regex]::Escape($clause))
+        $Text = $Text.Replace($clause, '')
     } elseif ($names.Count -lt 3) {
         $Text = $Text.Replace($clause, ' ' + ($names -join ' and ') + ' for interactive comparisons,')
     }

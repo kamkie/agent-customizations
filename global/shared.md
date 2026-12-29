@@ -87,4 +87,5 @@ Use dark mode as the initial style for generated HTML files and as the fallback 
 List folders before reading guessed paths. On GitLab run glab in its repo.
 
 - PowerShell. Use ForEach-Object in pipelines, brace names before colons, pass typographic quotes via files and call scripts with `&` for arrays.
+- On Windows, run background commands, scheduled tasks and their child processes without opening a console window or taking focus. Use a windowless launcher, `CreateNoWindow` or `windowsHide` as appropriate. `-WindowStyle Hidden` alone can still flash a terminal. Observe an automatic run for visible windows and focus changes.
 - Windows. Enumerate files or use tool glob options. Verify absolute cleanup paths. Use `Remove-Item -LiteralPath` without Force. Only clear Hidden/ReadOnly and retry if those alone block owned disposable items. Preserve System and ACLs.

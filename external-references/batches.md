@@ -104,6 +104,10 @@ an owner leaves one chain unresolved. A separate control distinguishes
 no matching observations from a gap in collection. These checks exercise
 a recorded example without connecting to a cluster.
 
+## Technology discovery
+
+B009 links version-specific observations to the [technology discovery check](fixtures/technology-discovery.md). It distinguishes installed workspace paths from the libraries shipped inside a Spring Boot artifact.
+
 ## Batch records
 
 ```json
@@ -282,6 +286,52 @@ a recorded example without connecting to a cluster.
       "The example resolves namespaced Pod, ReplicaSet and Deployment identities from recorded samples. It cannot assign cause or verify live health."
     ],
     "next": "Compare the bounded observation with independent workload state and the revisions serving traffic."
+  },
+  {
+    "id": "B009",
+    "owner": "Dependencies",
+    "question": "Which dependency paths does the owning build select, and which artifact actually carries them?",
+    "checkpoint": "extracted",
+    "sources": {
+      "NPM-EXPLAIN": "npm CLI 11",
+      "NPM-OVERRIDE": "npm CLI 11",
+      "NPM-CI": "npm CLI 11",
+      "GRADLE-INSIGHT": "v9.3.1",
+      "GRADLE-CONSTRAINT": "v9.3.1",
+      "GRADLE-TOOLS": "v9.3.1",
+      "JVM-CLASS": "Java SE 21",
+      "SPRING-BOOT-JAR": "Spring Boot 3.5.16",
+      "YARN4-INSTALL": "Yarn CLI 4.12.0",
+      "YARN4-WHY": "Yarn CLI 4.12.0",
+      "YARN1-INSTALL": "Yarn Classic 1",
+      "YARN1-WHY": "Yarn Classic 1"
+    },
+    "consumers": [
+      {
+        "id": "technology-discovery",
+        "units": [
+          "NPM-EXPLAIN-U1",
+          "NPM-OVERRIDE-U1",
+          "NPM-CI-U1",
+          "NPM-CI-U2",
+          "GRADLE-INSIGHT-U1",
+          "GRADLE-CONSTRAINT-U1",
+          "GRADLE-TOOLS-U1",
+          "GRADLE-TOOLS-U2",
+          "JVM-CLASS-U1",
+          "SPRING-BOOT-JAR-U1",
+          "YARN4-INSTALL-U1",
+          "YARN4-WHY-U1",
+          "YARN1-INSTALL-U1",
+          "YARN1-WHY-U1"
+        ],
+        "adoption": "proposed"
+      }
+    ],
+    "gaps": [
+      "The included native replay exercises Gradle, Java and npm with synthetic inputs. Spring Boot and Yarn have separate synthetic checks. An owning project still needs its own build and runtime evidence."
+    ],
+    "next": "Compare the selected graph, packaged runtime and lifecycle in an owning checkout."
   }
 ]
 ```

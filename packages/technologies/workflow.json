@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "technologies",
+  "entry": "README.md",
+  "requires": [
+    "discovery.md",
+    "evidence.md",
+    "remediation.md",
+    "proof.mjs",
+    "fixtures/dependency-cases.json",
+    "examples/jvm-gradle-spring/upgrade.ps1",
+    "examples/typescript-react-node/npm-lab.mjs"
+  ],
+  "examples": {
+    "jvm-gradle-spring": {
+      "guide": "examples/jvm-gradle-spring/README.md",
+      "test": "examples/jvm-gradle-spring/proof.test.mjs"
+    },
+    "typescript-react-node": {
+      "guide": "examples/typescript-react-node/README.md",
+      "test": "examples/typescript-react-node/proof.test.mjs"
+    }
+  }
+}

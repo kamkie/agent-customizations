@@ -102,6 +102,7 @@ try {
     $unscopedPath = Join-Path $fixture 'scratch/unmanaged.md'
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $unscopedPath) -Force
     [IO.File]::WriteAllText($unscopedPath, '[unmanaged](missing-unmanaged.md)')
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'packages') -Destination $fixture -Recurse
     $verifier = Join-Path $fixture 'scripts/verify.ps1'
     $output = @(& pwsh -NoProfile -File $verifier 2>&1)
     Assert-True ($LASTEXITCODE -eq 0) ('Shipped sources failed verification: ' + ($output -join ' '))
@@ -132,6 +133,18 @@ try {
     Assert-True ($LASTEXITCODE -eq 1) 'Verifier accepted a missing anchor in AGENTS.md.'
     Assert-True (($output -join ' ') -like '*Missing local Markdown anchor: AGENTS.md -> #missing-anchor-fixture*') 'Verifier did not report the missing anchor in AGENTS.md.'
     [IO.File]::WriteAllText($agentsPath, $originalAgents)
+
+    Write-Host 'Packages: catch a broken anchor and a machine-local path'
+    $portable = Join-Path $fixture 'packages/technologies/discovery.md'
+    $original = [IO.File]::ReadAllText($portable)
+    $localPath = 'C:' + '/Users/' + 'personal-host/example'
+    [IO.File]::WriteAllText($portable, $original + "`n[absent](#missing-portable-section)`n$localPath`n")
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 1) 'Verifier accepted a damaged package.'
+    $messages = ($output -join ' ') -replace '\x1b\[[0-9;]*m', '' -replace '\s*\|\s*', ' ' -replace '\s+', ' '
+    Assert-True ($messages -like '*Missing local Markdown anchor: packages/technologies/discovery.md -> #missing-portable-section*') "Missing anchor diagnostic in $messages"
+    Assert-True ($messages -like '*Possible credential or personal absolute path in:*discovery.md*') "Missing scan diagnostic in $messages"
+    [IO.File]::WriteAllText($portable, $original)
 
     Write-Host 'Markdown links: injecting a single-quoted HTML link to a target-specific skill reference'
     $campaignSkillPath = Join-Path $fixture 'skills/orchestrate-work-campaigns/SKILL.md'

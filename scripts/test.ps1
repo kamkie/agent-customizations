@@ -29,6 +29,8 @@ try {
     & node --test (Join-Path $PSScriptRoot '../tests/external-references.test.mjs') `
         (Join-Path $PSScriptRoot '../external-references/fixtures/workload-events.test.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'External reference tests failed.' }
+    & node --test (Join-Path $PSScriptRoot '../tests/technology-workflows.test.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Technology workflow tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\tests\SkillStructure.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Skill structure verification tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\tests\InstructionInstallation.Tests.ps1')

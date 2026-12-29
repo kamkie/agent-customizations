@@ -5,12 +5,13 @@ export function loadCases() {
 }
 
 function copiesStatus(inventory) {
-  if (inventory?.copies?.some(copy => copy.status === 'affected')) return 'affected'
-  if (inventory?.complete !== true || !Array.isArray(inventory.copies)) return 'unverified'
+  if (!Array.isArray(inventory?.copies)) return 'unverified'
+  if (inventory.copies.some(copy => copy?.status === 'affected')) return 'affected'
+  if (inventory.complete !== true) return 'unverified'
 
   const identities = new Set()
   for (const copy of inventory.copies) {
-    if (!copy.path || !copy.version || !copy.identity || identities.has(copy.path)) return 'unverified'
+    if (!copy?.path || !copy.version || !copy.identity || identities.has(copy.path)) return 'unverified'
     identities.add(copy.path)
     if (copy.status === 'backport') {
       if (!copy.vendorReference || copy.confirmedIdentity !== copy.identity) return 'unverified'
@@ -45,13 +46,16 @@ function artifactStatus(artifact, source) {
 function environmentStatus(environment, artifact, artifactResult) {
   const deployed = environment?.deployment
   const report = environment?.inventory
-  if (!deployed?.identity) return 'unverified'
-
+  const identity = typeof deployed?.identity === 'string' && deployed.identity.trim()
+  const scanned = typeof report?.artifactIdentity === 'string' && report.artifactIdentity.trim()
+  const copies = copiesStatus(report)
+  if (copies === 'affected' && (!identity || !scanned)) return 'affected-inventory-unmatched'
+  if (!identity) return 'unverified'
   const matchingReport = report?.artifactIdentity === deployed.identity
-  if (matchingReport && copiesStatus(report) === 'affected') return 'affected'
+  if (matchingReport && copies === 'affected') return 'affected'
   if (artifact?.identity && deployed.identity !== artifact.identity) return 'different-artifact'
 
-  if (artifactResult === 'verified' && matchingReport && copiesStatus(report) === 'clear' &&
+  if (artifactResult === 'verified' && matchingReport && copies === 'clear' &&
       report.comparable === true && Number.isFinite(Date.parse(deployed.observedAt)) &&
       Date.parse(report.observedAt) > Date.parse(deployed.observedAt)) {
     return 'verified'
@@ -71,14 +75,15 @@ export function assessEvidence({ source, artifact, environments = {}, fix, relea
   )
 
   let followUp = 'verify-source'
-  const affected = [sourceResult, artifactResult, ...Object.values(environmentResults)].includes('affected')
-  if (fix?.status === 'unavailable' && (sourceResult !== 'verified' || affected)) {
+  const exposureOpen = [sourceResult, artifactResult, ...Object.values(environmentResults)]
+    .some(state => state === 'affected' || state === 'affected-inventory-unmatched')
+  if (fix?.status === 'unavailable' && (sourceResult !== 'verified' || exposureOpen)) {
     followUp = fix.owner && fix.mitigation && fix.revisit ? 'track-residual-exposure' : 'record-residual-exposure'
   } else if (sourceResult === 'verified') {
     followUp = 'verify-artifact'
     if (artifactResult === 'verified') {
       followUp = 'verify-release'
-      if (!affected && Array.isArray(release?.requiredEnvironments) && release.requiredEnvironments.length > 0 &&
+      if (!exposureOpen && Array.isArray(release?.requiredEnvironments) && release.requiredEnvironments.length > 0 &&
           release.requiredEnvironments.every(name => environmentResults[name] === 'verified')) {
         followUp = 'record-owner-disposition'
       }

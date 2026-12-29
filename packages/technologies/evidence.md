@@ -44,7 +44,12 @@ The tests deliberately omit a nested path, misidentify a backport,
 try an incompatible parent, leave an affected copy despite a mitigation,
 skip runtime scope, and reuse stale or unrelated release evidence. A known
 affected copy stays open even outside the requested release subset.
+An affected inventory without both identities still needs a match.
+`affected-inventory-unmatched` means the report contains an affected
+copy and its presence in the running deployment remains unproven.
+A report known to concern a different artifact cannot establish the state
+of this deployment. A required destination still needs its own inventory.
 When every required destination is verified and the supplied observations
-contain no remaining affected copy, record the security or release owner's
+leave no open exposure for those deployments, record the security or release owner's
 disposition. For a real change, establish the accuracy and completeness of
 each input with project tools.

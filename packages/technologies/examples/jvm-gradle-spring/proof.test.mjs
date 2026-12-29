@@ -44,6 +44,35 @@ test('upgrading a build dependency leaves a separately packaged runtime copy aff
   assert.equal(assess(oldArtifact).artifact, 'unverified')
 })
 
+test('a report with unresolved identity stays open outside the release subset', () => {
+  const {before, after} = cases['stale-deployed-artifact']
+  const release = {requiredEnvironments: ['uat']}
+  for (const change of [
+    row => { delete row.deployment },
+    row => { row.deployment.identity = ' ' },
+    row => { delete row.inventory.artifactIdentity },
+    row => { delete row.deployment; delete row.inventory.artifactIdentity },
+  ]) {
+    const observation = structuredClone(before)
+    change(observation.environments.production)
+    const result = assess({...observation, release})
+    assert.equal(result.environments.production, 'affected-inventory-unmatched')
+    assert.equal(result.followUp, 'verify-release')
+    const noFix = assess({...observation, release, fix: {status: 'unavailable'}})
+    assert.equal(noFix.followUp, 'record-residual-exposure')
+  }
+  const different = structuredClone(after)
+  different.environments.production.inventory = before.environments.production.inventory
+  assert.equal(assess(different).environments.production, 'awaiting-inventory')
+  assert.equal(assess(different).followUp, 'verify-release')
+  assert.equal(assess({...different, release}).followUp, 'record-owner-disposition')
+  for (const copies of [{}, [null]]) {
+    const incomplete = structuredClone(after)
+    incomplete.environments.production.inventory.copies = copies
+    assert.equal(assess(incomplete).followUp, 'verify-release')
+  }
+})
+
 test('candidate and UAT evidence cannot close production on an old digest', () => {
   const { before, after } = cases['stale-deployed-artifact']
   assert.deepEqual(assess(before), {

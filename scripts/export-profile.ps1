@@ -157,7 +157,7 @@ function Get-ProfileSourceCommit {
     if (!(Test-Path -LiteralPath (Join-Path $root '.git')) -or !(Get-Command git -ErrorAction SilentlyContinue)) { return }
     $commit = git -C $root rev-parse --verify HEAD
     if ($LASTEXITCODE) { return }
-    $changes = git -C $root status --porcelain --untracked-files=all -- config global hooks plugins skills scripts
+    $changes = git -C $root status --porcelain --untracked-files=all --ignored -- config global hooks plugins skills scripts
     if (!$LASTEXITCODE -and !$changes) { return $commit }
 }
 

@@ -82,9 +82,9 @@ failed precondition returns 2.
 
 The receipt records the target mapping, manifest fingerprint, generated
 bindings, relative directory and, for an unmodified source checkout, its
-Git commit. An archive or edited checkout results in file hashes and a
-null source commit. A linked parent appears as blocked when its contents
-cannot be inspected.
+Git commit. An archive, edited checkout or ignored input in an exported
+source tree results in file hashes and a null source commit. A linked parent
+appears as blocked when its contents cannot be inspected.
 The printed receipt hash lets you compare with a value recorded when you
 reviewed the selection. It identifies bytes and carries no publisher identity.
 

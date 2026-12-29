@@ -198,3 +198,29 @@ test('an inaccessible ancestor is reported once, without claiming its children e
   const result = inspect(empty, 'copilot', 1, '--legacy-home', directory)
   assert.deepEqual(result.changed, [{file: 'skills', state: 'blocked'}])
 })
+
+test('a Git-ignored input prevents attributing a build to a clean commit', () => {
+  const directory = join(temp, 'source')
+  mkdirSync(directory)
+  for (const file of ['scripts/export-profile.ps1', 'scripts/AgentCustomization.Common.ps1',
+    'config/manifest.json', 'global/shared.md']) {
+    mkdirSync(join(directory, dirname(file)), {recursive: true})
+    copyFileSync(join(dirname(tool), '..', file), join(directory, file))
+  }
+  writeFileSync(join(directory, '.gitignore'), 'skills/local-only.txt\n')
+  const env = {...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(temp, 'empty.gitconfig')}
+  const git = (...args) => execFileSync('git', args, {cwd: directory, env, encoding: 'utf8'}).trim()
+  git('init', '-q')
+  git('add', '.')
+  git('-c', 'user.name=Example', '-c', 'user.email=example@example.test', 'commit', '-qm', 'Fixture')
+  const exportTeam = label => {
+    const file = execFileSync('pwsh', ['-NoProfile', '-File', join(directory, 'scripts/export-profile.ps1'),
+      '-Target', 'Codex', '-Profile', 'Team', '-OutputDirectory', join(temp, label)], {encoding: 'utf8', env})
+    return JSON.parse(readFileSync(file.trim()))
+  }
+  assert.equal(exportTeam('tracked').sourceCommit, git('rev-parse', 'HEAD'))
+  mkdirSync(join(directory, 'skills'))
+  writeFileSync(join(directory, 'skills/local-only.txt'), 'local fixture')
+  assert.equal(git('status', '--porcelain'), '')
+  assert.equal(exportTeam('ignored').sourceCommit, null)
+})

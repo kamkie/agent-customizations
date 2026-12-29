@@ -142,6 +142,10 @@ function Export-ProfileTarget([string]$Name) {
                 -Format (Get-CustomizationHookHandlerFormat -Target $config)
             $generated = Get-Content -LiteralPath (Join-Path $folder $config.hooks.destination) -Raw | ConvertFrom-Json
             $info.bindings = $generated.hooks
+            $info.settings = [ordered]@{}
+            foreach ($field in $generated.PSObject.Properties) {
+                if ($field.Name -cne 'hooks') { $info.settings[$field.Name] = $field.Value }
+            }
         }
     }
 

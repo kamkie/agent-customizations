@@ -174,7 +174,8 @@ function audit(selected, previous, name, legacy) {
       const index = changed.findIndex(item => item.file === file && item.state === 'modified')
       if (index >= 0) {
         changed.splice(index, 1)
-        localSettings.push(file)
+        const {hooks: generated, ...preferences} = parsed
+        if (!isDeepStrictEqual(preferences, selection.settings ?? {})) localSettings.push(file)
       }
     }
     function collect(value) {

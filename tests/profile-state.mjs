@@ -171,6 +171,7 @@ test('legacy comparison recognizes hooks at the other installation root', () => 
     const result = inspect(base, name, 0, '--legacy-home', home)
     assert.equal(result.clean, true)
     assert.equal(result.ownership, 'unknown')
+    assert.deepEqual(result.localSettings, [])
     const file = join(home, name === 'codex' ? 'hooks.json' : 'settings.json')
     const settings = JSON.parse(readFileSync(file))
     settings.theme = 'night'

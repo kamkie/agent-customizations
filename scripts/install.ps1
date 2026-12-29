@@ -260,6 +260,9 @@ foreach ($targetName in $selectedTargets) {
                         foreach ($entry in $hookEntriesToRepair) {
                             $hookScriptSource = Join-Path $repositoryRoot ([string]$entry.source)
                             $hookScriptTarget = Join-Path $resolvedHome ([string]$entry.script)
+                            # A skill swap or another event can already have installed this script.
+                            # Recopying it would overwrite the original in this attempt's backup.
+                            if (Test-FilesEqual -Source $hookScriptSource -Target $hookScriptTarget) { continue }
                             $hookScriptBackup = Join-Path $backupRoot ([string]$entry.script)
                             $hookScriptDirectory = Split-Path -Parent $hookScriptTarget
                             $null = New-Item -ItemType Directory -Path $hookScriptDirectory -Force

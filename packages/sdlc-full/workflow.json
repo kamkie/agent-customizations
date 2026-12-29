@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "sdlc-full",
+  "entry": "README.md",
+  "requires": [
+    "guides/discovery.md",
+    "guides/delivery.md",
+    "guides/release.md",
+    "template.json",
+    "check.mjs",
+    "example/record.json",
+    "example/catalog.mjs"
+  ],
+  "examples": {
+    "catalog": {
+      "guide": "example/README.md",
+      "test": "example/catalog.test.mjs"
+    },
+    "audit": {
+      "guide": "audit/README.md",
+      "test": "audit/check.test.mjs"
+    }
+  }
+}

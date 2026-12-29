@@ -61,7 +61,7 @@ function lab(t) {
     "assert.match(readFileSync(new URL('../guide.md', import.meta.url), 'utf8'), /locally/)\n")
   const first = commit(source, 'first selection')
   const exportTo = (out, ...more) => cli('export', '--repo', source, '--rev', first, '--out', out, ...more)
-  return {root, source, folder, home, git, commit, run, cli, manifest, save, first, exportTo}
+  return {root, source, folder, home, env, git, commit, run, cli, manifest, save, first, exportTo}
 }
 
 test('standalone home comes from committed files and runs disconnected', t => {
@@ -278,6 +278,22 @@ test('CRLF, forced colors and external diff preferences leave updates usable', t
   cli('update', '--repo', source, '--from', pack, '--rev', 'HEAD')
   assert.equal(read(guide).trim(), 'Updated locally')
   assert.deepEqual(cli('status', '--from', pack, '--repo', source).changes, [])
+})
+
+test('zero context preferences preserve middle-line updates', t => {
+  const {root, source, folder, env, git, commit, exportTo, cli} = lab(t)
+  const pack = join(root, 'project')
+  exportTo(pack)
+  git(pack, 'init', '-q')
+  commit(pack, 'adopt')
+  const page = join(folder, 'README.md')
+  put(page, read(page).replace('B\nC', 'B\nMiddle'))
+  commit(source, 'edit a middle line')
+  put(join(root, 'empty.gitconfig'), '[diff]\n  context = 0\n')
+  cli('update', '--repo', source, '--from', pack, '--rev', 'HEAD', '--preview')
+  env.GIT_DIFF_OPTS = '--unified=0'
+  cli('update', '--repo', source, '--from', pack, '--rev', 'HEAD')
+  assert.equal(read(join(pack, 'README.md')), read(page))
 })
 
 test('incomplete selections and invalid import receipts fail before writing', t => {

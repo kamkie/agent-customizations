@@ -19,7 +19,9 @@ function requireValue(value, message) {
 }
 
 function git(cwd, args, {input, allowed = [0]} = {}) {
-  const result = spawnSync('git', args, {cwd, input, maxBuffer: 16 * 1024 * 1024})
+  // GIT_DIFF_OPTS overrides even an explicit --unified on the command line.
+  const env = {...process.env, GIT_DIFF_OPTS: undefined}
+  const result = spawnSync('git', args, {cwd, input, env, maxBuffer: 16 * 1024 * 1024})
   if (result.error) throw result.error
   if (!allowed.includes(result.status)) {
     throw new Error(text(result.stderr).trim() || 'git ' + args[0] + ' failed')
@@ -187,7 +189,7 @@ function update({repo, rev, from, preview, resolved = []}) {
     // selection stay out of the patch. The consumer controls staging.
     if (changed.length) {
       const input = git(dir, ['diff', '--no-index', '--binary', '--no-renames',
-        '--no-ext-diff', '--no-textconv', '--no-color',
+        '--no-ext-diff', '--no-textconv', '--no-color', '--unified=3',
         '--src-prefix=a/', '--dst-prefix=b/', '--', 'before', 'after'], {allowed: [1]})
       const top = git(from, ['rev-parse', '--show-toplevel']).trim()
       const folder = git(from, ['rev-parse', '--show-prefix']).trim()

@@ -19,10 +19,12 @@ test('comparable observations assess outcome independently of recovery', () => {
   assert.equal(assess(base, broken), 'fail');
   assert.equal(assess({ ...base, errors: 5 }, candidate), 'fail'); // below threshold but worse
   assert.equal(assess(base, { ...base, errors: 10 }), 'pass'); // observed rollback
+  assert.equal(assess(base, { ...candidate, total: 100, errors: 2 }), 'pass');
   assert.equal(assess(base, broken), 'fail');
 });
 test('gaps and mismatches remain inconclusive', () => {
   for (const change of [{ queryOk: false }, { complete: false }, { total: 0, errors: 0 },
+    { total: 99, errors: 0 },
     { filter: 'service=b' }, { duration: 30 }, { errors: -1 }, { total: 100, errors: 101 }]) {
     assert.equal(assess(base, { ...candidate, ...change }), 'inconclusive');
   }

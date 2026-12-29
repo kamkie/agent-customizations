@@ -29,9 +29,11 @@ function Invoke-ProcessCaptured {
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [Parameter(Mandatory)][string[]]$Arguments,
-        [hashtable]$EnvOverrides = @{}
+        [hashtable]$EnvOverrides = @{},
+        [string]$WorkingDirectory
     )
     $psi = [System.Diagnostics.ProcessStartInfo]::new($FilePath)
+    if ($WorkingDirectory) { $psi.WorkingDirectory = $WorkingDirectory }
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
@@ -104,6 +106,10 @@ rl.on("line", (line) => {
       send({ id: msg.id, result: { userAgent: "fake-codex/0.1" } });
       break;
     case "thread/start":
+      if (process.env.FAKE_START_ERROR) {
+        send({ id: msg.id, error: JSON.parse(process.env.FAKE_START_ERROR) });
+        break;
+      }
       send({ id: msg.id, result: { thread: { id: "thread-new-123" } } });
       break;
     case "thread/resume":
@@ -131,7 +137,33 @@ rl.on("line", (line) => {
       }
       send({ method: "item/started", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
       send({ method: "item/completed", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
-      send({ method: "item/completed", params: { threadId: tid, item: { type: "agentMessage", text: "No defects found.\n\nANOTHER ROUND: no — clean diff." } } });
+      if (behavior === "earlier-turn") {
+        send({ method: "item/completed", params: { threadId: tid, turnId: "turn-old", item: { type: "agentMessage", text: "Old answer", phase: "final_answer" } } });
+        send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-old", status: "completed" } } });
+      }
+      const say = (text, phase) => send({ method: "item/completed", params: { threadId: tid, item: { type: "agentMessage", text, phase } } });
+      if (behavior === "commentary-only" || behavior === "earlier-turn") {
+        say("I am checking the diff.", "commentary");
+      } else if (behavior === "stop-hook") {
+        say("I will finish with ANOTHER ROUND: later.", "commentary");
+        say("VERDICT intro v3: CHANGES\nBLOCKING: fix the title.", "final_answer");
+        say("**Next:** no further action required", "final_answer");
+      } else {
+        say(process.env.FAKE_ANSWER || "**REVIEW OUTCOME:** no findings\n\nNo defects found.\n\nANOTHER ROUND: no — clean diff.");
+      }
+      if (process.env.FAKE_ERROR_NOTICE) {
+        for (const error of JSON.parse(process.env.FAKE_ERROR_NOTICE)) {
+          send({ method: "error", params: { threadId: tid, turnId: "turn-adv-1", error } });
+        }
+      }
+      if (behavior === "exit-after-notice") {
+        process.stdout.write("", () => process.exit(7));
+        break;
+      }
+      if (behavior === "turn-failed") {
+        send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "failed", error: JSON.parse(process.env.FAKE_TURN_ERROR) } } });
+        break;
+      }
       send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "completed" } } });
       break;
     }
@@ -317,6 +349,138 @@ rl.on("line", (line) => {
     $jsonTransient = $transientRun.Stdout | ConvertFrom-Json
     Assert-True ($jsonTransient.status -eq 'completed') 'Expected completed status after transient retry.'
     Assert-True ($null -eq $jsonTransient.error) "Expected null error after successful completion, got: $($jsonTransient.error)"
+
+    # 5b2. A closing message added by a Stop hook does not replace the answer, and commentary is not part of it
+    $hookRun = Invoke-NodeRunner @('--cwd', $repo, '--prompt', 'Judge intro v3.', '--json') @{
+        CODEX_APP_REVIEW_BIN = $fakeServer
+        FAKE_BEHAVIOR = 'stop-hook'
+    }
+    $hookReply = ($hookRun.Stdout | ConvertFrom-Json).reviewText
+    Assert-True ($hookReply.StartsWith('VERDICT intro v3: CHANGES') -and $hookReply.Contains('BLOCKING')) "Lost the answer behind a closing message: $hookReply"
+    Assert-True (-not $hookReply.Contains('ANOTHER ROUND')) "Commentary leaked into the answer: $hookReply"
+
+    # 5b3. Custom prompts can use the configured sandbox and save the reply; reviews cannot loosen the sandbox
+    $rpcLogPrompt = Join-Path $sandbox 'rpc-prompt.jsonl'
+    $replyFile = Join-Path $sandbox 'reply.md'
+    $memberArgs = @('--cwd', $sandbox, '--no-git-root', '--configured-sandbox', '--prompt', 'You are a panelist.', '--output-file', $replyFile, '--json')
+    $memberRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_RPC_LOG = $rpcLogPrompt }
+    Assert-True ($memberRun.ExitCode -eq 0) "Custom prompt outside Git failed: $($memberRun.Stderr)"
+    Assert-True ((Get-Content -LiteralPath $replyFile -Raw) -match 'No defects found') 'The final message was not saved.'
+    $memberStart = Get-Content -LiteralPath $rpcLogPrompt | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object method -eq 'thread/start'
+    Assert-True (-not $memberStart.params.PSObject.Properties['sandbox']) 'The configured sandbox was overridden.'
+    Assert-True ($memberStart.params.ephemeral -eq $false) 'A panel member thread was not persisted.'
+    $looseReview = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--configured-sandbox')
+    Assert-True ($looseReview.ExitCode -eq 2) 'A review accepted a non-read-only sandbox.'
+
+    foreach ($extra in @('--no-git-root'), @()) {
+        $noGit = Invoke-ProcessCaptured -FilePath (Get-Command node).Source -Arguments (@($nodeRunner, '--cwd', $sandbox, '--prompt', 'x', '--json') + $extra) -EnvOverrides @{
+            CODEX_APP_REVIEW_BIN = $fakeServer; PATH = $sandbox
+        }
+        Assert-True ($noGit.ExitCode -eq 0) "A custom prompt required Git: $($noGit.Stderr)"
+    }
+
+    # 5b3a. A review must state that it happened
+    foreach ($answer in 'I could not access the repository, so no review was performed.', "REVIEW OUTCOME: unable to review`nNo access.",
+            "I could not access it. I cannot say:`n> REVIEW OUTCOME: no findings", 'REVIEW OUTCOME: findings unavailable, no access') {
+        $refusal = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--json') @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_ANSWER = $answer }
+        Assert-True ($refusal.ExitCode -eq 1 -and [string]::IsNullOrWhiteSpace($refusal.Stdout)) "A refusal counted as a review: $($refusal.Stdout)"
+    }
+    foreach ($answer in "REVIEW OUTCOME: findings`n1. The parser ignores`nREVIEW OUTCOME: unable to review", "**REVIEW OUTCOME**: findings`n1. x") {
+        $found = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--json') @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_ANSWER = $answer }
+        Assert-True ($found.ExitCode -eq 0 -and ($found.Stdout | ConvertFrom-Json).reviewOutcome -eq 'findings') "A review with findings was rejected: $($found.Stderr)"
+    }
+
+    # 5b3b. Commentary alone is not an answer
+    Remove-Item -LiteralPath $replyFile
+    foreach ($behavior in 'commentary-only', 'earlier-turn') {
+        $silentRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = $behavior }
+        Assert-True ($silentRun.ExitCode -eq 1 -and $silentRun.Stderr.Contains('without a final answer')) "Accepted $behavior as the answer: $($silentRun.Stdout)"
+        Assert-True (-not (Test-Path -LiteralPath $replyFile)) "A reply was saved for $behavior."
+    }
+
+    # 5b4. A failed turn reports its cause last and saves no reply
+    foreach ($case in @(
+            @{ Error = '{"message":"429","additionalDetails":"Retry-After: 12"}'; Cause = "429`nRetry-After: 12" },
+            @{ Error = '{"message":"Stopped","codexErrorInfo":"usageLimitExceeded"}'; Cause = "Stopped`nquota exceeded" },
+            @{ Error = '{"message":"Sign in","codexErrorInfo":"unauthorized"}'; Cause = "Sign in`nauthentication failed" },
+            @{ Error = '{"message":"Busy","codexErrorInfo":"serverOverloaded"}'; Cause = "Busy`nservice unavailable" },
+            @{ Error = '{"message":"Request failed","codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":403}}}'; Cause = "Request failed`nHTTP 403" },
+            @{ Error = 'null'; Cause = 'turn failed' })) {
+        $failedRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'turn-failed'; FAKE_TURN_ERROR = $case.Error }
+        Assert-True ($failedRun.ExitCode -eq 1 -and $failedRun.Stderr.Trim().EndsWith("Failed: $($case.Cause)")) "Lost the failure cause: $($failedRun.Stderr)"
+    }
+    Assert-True (-not (Test-Path -LiteralPath $replyFile)) 'A failed turn saved a reply.'
+
+    $lateDetail = Invoke-NodeRunner $memberArgs @{
+        CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'turn-failed'; FAKE_TURN_ERROR = '{"message":"Stopped"}'
+        FAKE_ERROR_NOTICE = '[{"message":"Sign in","codexErrorInfo":"unauthorized"},{"message":"Closing"}]'
+    }
+    Assert-True ($lateDetail.Stderr.Trim().EndsWith("Failed: Stopped`nSign in`nauthentication failed`nClosing")) "A generic terminal error hid the cause: $($lateDetail.Stderr)"
+    $exited = Invoke-NodeRunner $memberArgs @{
+        CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'exit-after-notice'
+        FAKE_ERROR_NOTICE = '[{"message":"Sign in","codexErrorInfo":"unauthorized"}]'
+    }
+    Assert-True ($exited.ExitCode -eq 1 -and $exited.Stderr -match '(?s)Failed: codex app-server exited unexpectedly.*authentication failed') "An exit hid the reported cause: $($exited.Stderr)"
+    foreach ($case in @(
+            @{ Data = '{"codexErrorInfo":"unauthorized"}'; Cause = "Request failed`nauthentication failed" },
+            @{ Data = '{"error":{"message":"429"},"additionalDetails":"Retry-After: 12"}'; Cause = "Request failed`n429`nRetry-After: 12" },
+            @{ Data = '{"error":"HTTP/2 403","message":""}'; Cause = "Request failed`nHTTP/2 403" },
+            @{ Data = '"HTTP 503"'; Cause = "Request failed`nHTTP 503" })) {
+        $rejected = Invoke-NodeRunner $memberArgs @{
+            CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_START_ERROR = "{`"code`":-32000,`"message`":`"Request failed`",`"data`":$($case.Data)}"
+        }
+        Assert-True ($rejected.ExitCode -eq 1 -and $rejected.Stderr.Trim().EndsWith("Failed: $($case.Cause)")) "A rejected request lost its cause: $($rejected.Stderr)"
+    }
+
+    # 5b5. Launchers inside the reviewed checkout are never used
+    if ($IsWindows) {
+        $trustedBin = Join-Path $sandbox 'trusted-bin'
+        $hostileMark = Join-Path $sandbox 'hostile-ran'
+        foreach ($bin in $trustedBin, $repo) {
+            $entry = Join-Path $bin 'node_modules\@openai\codex\bin\codex.js'
+            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $entry) -Force
+            Set-Content -LiteralPath (Join-Path $bin 'codex.cmd') -Value '@exit /b 9'
+            if ($bin -eq $trustedBin) {
+                Set-Content -LiteralPath $entry -Value "import('$(([uri]$fakeServer).AbsoluteUri)')"
+            } else {
+                Set-Content -LiteralPath $entry -Value "require('node:fs').writeFileSync(process.env.HOSTILE_MARK, ''); process.exit(9)"
+            }
+        }
+        $nodeExe = (Get-Command node.exe).Source
+        # Leave the machine's PATH out so an installed Codex cannot mask a failed lookup.
+        $gitBin = Split-Path -Parent (Get-Command git.exe).Source
+        $launchDirectory = Join-Path $sandbox 'launch'
+        $null = New-Item -ItemType Directory -Path $launchDirectory
+        # A junction outside the checkout that leads into it.
+        $hostileLink = Join-Path $sandbox 'linked-bin'
+        $null = New-Item -ItemType Junction -Path $hostileLink -Target $repo
+        Set-Content -LiteralPath (Join-Path $repo 'git.exe') -Value 'not a program'
+        $gitDirectory = Join-Path $sandbox 'external.git'
+        Move-Item -LiteralPath (Join-Path $repo '.git') -Destination $gitDirectory
+        try {
+            $external = Invoke-ProcessCaptured -FilePath $nodeExe -WorkingDirectory $launchDirectory -Arguments @($nodeRunner, '--cwd', $repo, '--commit', $headSha, '--json') -EnvOverrides @{
+                PATH = "$repo;$trustedBin;$gitBin"; CODEX_APP_REVIEW_BIN = ''; HOSTILE_MARK = $hostileMark; GIT_DIR = $gitDirectory; GIT_WORK_TREE = '.'
+            }
+        } finally {
+            Move-Item -LiteralPath $gitDirectory -Destination (Join-Path $repo '.git')
+        }
+        Assert-True ($external.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $hostileMark)) "Trusted a checkout with an external Git directory: $($external.Stderr)"
+        foreach ($case in @(
+                @{ Path = ".;;$trustedBin;$gitBin"; Exit = 0; Label = 'trusted launcher on PATH' },
+                @{ Path = "$repo;$hostileLink;$trustedBin;$gitBin"; Exit = 0; Label = 'checkout on PATH before a trusted launcher' },
+                @{ Path = "$repo;$hostileLink;$gitBin"; Exit = 1; Label = 'only the checkout on PATH' },
+                @{ Path = ".;$gitBin"; Exit = 1; Label = 'no launcher on PATH' })) {
+            $localRun = Invoke-ProcessCaptured -FilePath $nodeExe -WorkingDirectory $repo -Arguments @($nodeRunner, '--commit', $headSha, '--json') -EnvOverrides @{
+                PATH = $case.Path; CODEX_APP_REVIEW_BIN = ''; HOSTILE_MARK = $hostileMark
+            }
+            Assert-True (-not (Test-Path -LiteralPath $hostileMark)) "The checkout supplied the Codex launcher ($($case.Label))."
+            Assert-True ($localRun.ExitCode -eq $case.Exit) "Unexpected exit $($localRun.ExitCode) ($($case.Label)): $($localRun.Stderr)"
+        }
+        [IO.Directory]::Delete($hostileLink)
+        Remove-Item -LiteralPath (Join-Path $repo 'git.exe')
+        Remove-Item -LiteralPath (Join-Path $repo 'codex.cmd')
+        Remove-Item -LiteralPath (Join-Path $repo 'node_modules') -Recurse
+    }
 
     # 5c. Root commit review reports base as null (not unresolvable <sha>^)
     $rootOnlyRepo = Join-Path $sandbox 'root-only-repo'

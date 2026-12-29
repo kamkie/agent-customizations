@@ -45,6 +45,8 @@ Options:
   --model <model>        Optional Codex model override
   --effort <level>       Reasoning effort: none|minimal|low|medium|high|xhigh (adversarial mode)
   --no-git-root          Use --cwd as-is instead of resolving to git top-level
+  --configured-sandbox   Use the sandbox from the Codex config (custom prompts only)
+  --output-file <path>   Also write the final message to a UTF-8 file
   --json                 Emit a single structured JSON result to stdout
   -h, --help             Show this help
 `);
@@ -68,6 +70,8 @@ function parseArgs(argv) {
     model: null,
     effort: null,
     noGitRoot: false,
+    configuredSandbox: false,
+    outputFile: null,
     json: false
   };
 
@@ -85,7 +89,8 @@ function parseArgs(argv) {
     "--title",
     "--client-name",
     "--model",
-    "--effort"
+    "--effort",
+    "--output-file"
   ]);
 
   const validEfforts = new Set(["none", "minimal", "low", "medium", "high", "xhigh"]);
@@ -102,6 +107,10 @@ function parseArgs(argv) {
     }
     if (arg === "--no-git-root") {
       opts.noGitRoot = true;
+      continue;
+    }
+    if (arg === "--configured-sandbox") {
+      opts.configuredSandbox = true;
       continue;
     }
     if (arg === "--json") {
@@ -162,6 +171,9 @@ function parseArgs(argv) {
       case "--effort":
         opts.effort = val.toLowerCase();
         break;
+      case "--output-file":
+        opts.outputFile = val;
+        break;
     }
   }
 
@@ -210,6 +222,10 @@ function parseArgs(argv) {
     logStderr("--prompt/--prompt-file cannot be combined with --focus/--focus-file or scope flags (--base, --head, --commit, --uncommitted).");
     process.exit(2);
   }
+  if (opts.configuredSandbox && (!opts.prompt || opts.mode === "native")) {
+    logStderr("--configured-sandbox requires --prompt or --prompt-file in adversarial mode; reviews stay read-only.");
+    process.exit(2);
+  }
   if (opts.mode === "native") {
     if (opts.focus) {
       logStderr("Native review mode does not accept --focus/--focus-file; use --mode adversarial (default) or --prompt/--prompt-file.");
@@ -228,9 +244,53 @@ function parseArgs(argv) {
   return opts;
 }
 
+// Programs must not come from the code under review. Bare names are looked up in
+// the current directory first on Windows, and npm scripts put the checkout's
+// node_modules/.bin on PATH, so judge each candidate by its real location.
+const checkouts = new Set();
+
+function excludeCheckout(dir) {
+  // Git resolves a relative work tree from its own working directory.
+  if (process.env.GIT_WORK_TREE) checkouts.add(canonicalCwd(path.resolve(dir, process.env.GIT_WORK_TREE)));
+  for (let current = canonicalCwd(dir); ; current = path.dirname(current)) {
+    if (fs.existsSync(path.join(current, ".git"))) {
+      checkouts.add(current);
+      return;
+    }
+    if (path.dirname(current) === current) return;
+  }
+}
+
+function insideCheckout(file) {
+  const real = fs.realpathSync.native(file);
+  return [...checkouts].some((checkout) => {
+    const relative = path.relative(checkout, real);
+    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  });
+}
+
+function findOnPath(file, requiredBeside = file) {
+  const entries = (process.env.PATH ?? "").split(path.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1"));
+  return entries
+    .filter((entry) => path.isAbsolute(entry) && fs.existsSync(path.join(entry, requiredBeside)))
+    .map((entry) => path.join(entry, file))
+    .find((candidate) => fs.existsSync(candidate) && !insideCheckout(candidate));
+}
+
+let gitPath;
+
+function findGit() {
+  gitPath ??= findOnPath(process.platform === "win32" ? "git.exe" : "git");
+  if (!gitPath) {
+    throw new Error("Cannot find git on PATH outside the reviewed checkout.");
+  }
+  return gitPath;
+}
+
 function tryGit(cwd, args) {
+  const git = findGit();
   try {
-    return execFileSync("git", args, {
+    return execFileSync(git, args, {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"]
@@ -261,7 +321,18 @@ function resolveScope(cwd, opts) {
   if (!fs.existsSync(cwd)) {
     throw new Error(`Working directory does not exist: ${cwd}`);
   }
-  const gitTop = tryGit(cwd, ["rev-parse", "--show-toplevel"]);
+  excludeCheckout(process.cwd());
+  excludeCheckout(cwd);
+  let gitTop = null;
+  if (!(opts.prompt && opts.noGitRoot)) {
+    try {
+      gitTop = tryGit(cwd, ["rev-parse", "--show-toplevel"]);
+    } catch (err) {
+      // Only a review of Git changes needs Git.
+      if (!opts.prompt) throw err;
+    }
+  }
+  if (gitTop) checkouts.add(canonicalCwd(gitTop));
   const effectiveCwd = !opts.noGitRoot && gitTop ? canonicalCwd(gitTop) : canonicalCwd(cwd);
   const repoName = path.basename(effectiveCwd);
 
@@ -451,6 +522,13 @@ For each finding, provide:
 5. Concrete failure scenario
 6. Concrete fix recommendation
 
+Start your final answer with exactly one of these lines:
+REVIEW OUTCOME: findings
+REVIEW OUTCOME: no findings
+REVIEW OUTCOME: unable to review
+
+Use the last one when you could not inspect the changes, and say why.
+
 Finish with:
 - A brief summary verdict
 - One final line: \`ANOTHER ROUND: yes\` or \`ANOTHER ROUND: no\` with a one-sentence reason.`;
@@ -495,47 +573,24 @@ function resolveCodexSpawnSpec() {
     return { command: override, args: ["app-server"], shell: false };
   }
 
+  const missing = "Cannot find codex on PATH outside the reviewed checkout. Install the Codex CLI or set CODEX_APP_REVIEW_BIN.";
   if (process.platform !== "win32") {
-    return { command: "codex", args: ["app-server"], shell: false };
+    const command = findOnPath("codex");
+    if (!command) throw new Error(missing);
+    return { command, args: ["app-server"], shell: false };
   }
 
   // On Windows, prefer invoking the underlying npm JS launcher directly via node
   // so we do not spawn an intermediate cmd.exe wrapper that can orphan children.
-  try {
-    const found = execFileSync("where.exe", ["codex.cmd"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
-    })
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-
-    for (const cmdPath of found) {
-      const jsPath = path.join(path.dirname(cmdPath), "node_modules", "@openai", "codex", "bin", "codex.js");
-      if (fs.existsSync(jsPath)) {
-        return { command: process.execPath, args: [jsPath, "app-server"], shell: false };
-      }
-    }
-  } catch {
-    // Fall through to codex.exe / shell lookup.
+  const jsPath = findOnPath(path.join("node_modules", "@openai", "codex", "bin", "codex.js"), "codex.cmd");
+  if (jsPath) {
+    return { command: process.execPath, args: [jsPath, "app-server"], shell: false };
   }
-
-  try {
-    const exeFound = execFileSync("where.exe", ["codex.exe"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
-    })
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)[0];
-    if (exeFound && fs.existsSync(exeFound)) {
-      return { command: exeFound, args: ["app-server"], shell: false };
-    }
-  } catch {
-    // Fall through.
+  const exePath = findOnPath("codex.exe");
+  if (exePath) {
+    return { command: exePath, args: ["app-server"], shell: false };
   }
-
-  return { command: "codex", args: ["app-server"], shell: true };
+  throw new Error(missing);
 }
 
 function shorten(text, max = 100) {
@@ -691,6 +746,7 @@ class AppServerClient {
       if (msg.error) {
         const err = new Error(msg.error.message || `RPC ${pending.method} failed`);
         err.rpcCode = msg.error.code;
+        err.rpcData = msg.error.data;
         pending.reject(err);
       } else {
         pending.resolve(msg.result ?? {});
@@ -704,6 +760,8 @@ class AppServerClient {
   }
 
   async close() {
+    // Nothing was spawned, so no exit event will ever arrive.
+    if (!this.proc) return;
     if (this.closed) {
       await this.exitPromise;
       return;
@@ -720,7 +778,7 @@ class AppServerClient {
       if (this.proc && this.proc.exitCode === null) {
         try {
           if (process.platform === "win32" && this.usedShell && this.proc.pid) {
-            execFileSync("taskkill", ["/PID", String(this.proc.pid), "/T", "/F"], { stdio: "ignore" });
+            execFileSync(path.join(process.env.SystemRoot, "System32", "taskkill.exe"), ["/PID", String(this.proc.pid), "/T", "/F"], { stdio: "ignore" });
           } else {
             this.proc.kill("SIGTERM");
           }
@@ -739,9 +797,11 @@ async function runTurn(client, threadId, startFn) {
   let activeThreadId = threadId;
   const buffered = [];
   let lastAgentMessage = "";
+  const finalAnswers = [];
+  let reportsPhase = false;
   let reviewText = "";
   const commandsRun = [];
-  let errorObj = null;
+  const errors = [];
 
   let resolveDone;
   let rejectDone;
@@ -757,6 +817,9 @@ async function runTurn(client, threadId, startFn) {
   const handleNotification = (msg) => {
     const params = msg.params ?? {};
     const msgThreadId = params.threadId ?? params.thread?.id ?? null;
+    // A resumed thread can still deliver messages from an earlier turn.
+    const msgTurnId = params.turnId ?? params.turn?.id ?? null;
+    if (msgTurnId && turnId !== "pending" && msgTurnId !== turnId) return;
 
     switch (msg.method) {
       case "turn/started":
@@ -782,6 +845,8 @@ async function runTurn(client, threadId, startFn) {
           commandsRun.push(item.command);
         } else if (item.type === "agentMessage" && typeof item.text === "string") {
           lastAgentMessage = item.text;
+          if (item.phase) reportsPhase = true;
+          if (item.phase === "final_answer") finalAnswers.push(item.text);
         } else if (item.type === "exitedReviewMode" && typeof item.review === "string") {
           reviewText = item.review;
         } else if (item.type === "reasoning" && item.summary) {
@@ -800,8 +865,8 @@ async function runTurn(client, threadId, startFn) {
           logStderr(`Transient Codex error (retrying): ${params.error?.message || JSON.stringify(params.error ?? params)}`);
           break;
         }
-        errorObj = params.error ?? params;
-        logStderr(`Codex error: ${errorObj?.message || JSON.stringify(errorObj)}`);
+        errors.push(params.error ?? params);
+        logStderr(`Codex error: ${errors.at(-1)?.message || JSON.stringify(errors.at(-1))}`);
         break;
       case "turn/completed":
         if (msgThreadId === activeThreadId || (!msgThreadId && params.turn?.id === turnId)) {
@@ -838,20 +903,56 @@ async function runTurn(client, threadId, startFn) {
       resolveDone(response.turn);
     }
 
-    const finalTurn = await donePromise;
+    const finalTurn = await donePromise.catch((err) => {
+      // The server can report the cause and exit before it ends the turn.
+      err.causes = errors;
+      throw err;
+    });
     const status = finalTurn?.status ?? "unknown";
     return {
       threadId: activeThreadId,
       turnId: finalTurn?.id ?? turnId,
       status,
-      reviewText: reviewText || lastAgentMessage,
+      // A Stop hook can add a closing message after the answer, so keep every
+      // final answer. Older servers report no phase; use their last message.
+      reviewText: reviewText || finalAnswers.join("\n\n") || (reportsPhase ? "" : lastAgentMessage),
       commandsRun,
-      error: status === "completed" ? (finalTurn?.error ?? null) : (finalTurn?.error ?? errorObj ?? null)
+      // The terminal error can be generic when an earlier notification was not.
+      causes: [finalTurn?.error, ...errors],
+      error: status === "completed" ? (finalTurn?.error ?? null) : (finalTurn?.error ?? errors.at(-1) ?? null)
     };
   } finally {
     detachExit();
     client.notificationHandler = null;
   }
+}
+
+// One complete, plain-text cause per failed run. Callers decide from this text
+// whether to retry, so spell out what a structured error only encodes. Errors
+// nest differently in notifications, turns and RPC rejections.
+function errorLines(value) {
+  if (typeof value === "string") return value.split(/\r?\n/);
+  if (!value || typeof value !== "object") return [];
+  const info = value.codexErrorInfo;
+  const kind = typeof info === "string" ? info : (Object.keys(info ?? {})[0] ?? "");
+  const httpStatus = info?.[kind]?.httpStatusCode;
+  let hint = "";
+  if (kind === "unauthorized") hint = "authentication failed";
+  else if (/(Limit|Budget)Exceeded$/.test(kind)) hint = "quota exceeded";
+  else if (/^(serverOverloaded|flexUnavailable|policyCapacityUnavailable|internalServerError)$/.test(kind)) hint = "service unavailable";
+  else if (httpStatus) hint = `HTTP ${httpStatus}`;
+  return [value.message, value.error, value.rpcData, value.additionalDetails, hint].flatMap(errorLines);
+}
+
+function describeFailure(errors, fallback) {
+  const lines = errors.flatMap(errorLines).map((line) => line.trim()).filter(Boolean);
+  return [...new Set(lines)].join("\n") || fallback;
+}
+
+// Only the whole first line counts: a later one can be a quotation.
+function readOutcome(text) {
+  const first = text.trimStart().split(/\r?\n/, 1)[0].replace(/[*_`#]/g, "").trim();
+  return /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(first)?.[1].toLowerCase() ?? null;
 }
 
 async function main() {
@@ -870,6 +971,7 @@ async function main() {
 
   try {
     const ctx = resolveScope(opts.cwd, opts);
+    const sandbox = opts.configuredSandbox ? undefined : "read-only";
     const title = opts.title || `CR: ${ctx.repoName} (${ctx.label})`;
 
     logStderr(`Starting codex app-server in ${ctx.cwd} (mode=${opts.mode}, scope=${ctx.scope})...`);
@@ -883,7 +985,7 @@ async function main() {
         cwd: ctx.cwd,
         model: opts.model,
         approvalPolicy: "never",
-        sandbox: "read-only"
+        sandbox
       });
       threadId = resumed.thread.id;
       logStderr(`Thread resumed: ${threadId} (visible in Codex Desktop)`);
@@ -892,7 +994,7 @@ async function main() {
         cwd: ctx.cwd,
         model: opts.model,
         approvalPolicy: "never",
-        sandbox: "read-only",
+        sandbox,
         serviceName: SERVICE_NAME,
         ephemeral: false
       });
@@ -946,8 +1048,25 @@ async function main() {
       status: result.status,
       commandsRunCount: result.commandsRun.length,
       error: result.error,
+      reviewOutcome: null,
       reviewText: result.reviewText
     };
+
+    if (result.status === "completed" && !result.reviewText.trim()) {
+      throw new Error("Codex finished without a final answer.");
+    }
+    // A refusal is also a completed turn. Do not count it as a review.
+    if (result.status === "completed" && opts.mode === "adversarial" && !opts.prompt) {
+      const reviewOutcome = readOutcome(result.reviewText);
+      if (!reviewOutcome || reviewOutcome === "unable to review") {
+        logStderr(`Codex answered: ${shorten(result.reviewText, 400)}`);
+        throw new Error(reviewOutcome ? "Codex reported that it could not review the changes." : "Codex did not start its answer with a review outcome.");
+      }
+      payload.reviewOutcome = reviewOutcome;
+    }
+    if (opts.outputFile && result.status === "completed") {
+      fs.writeFileSync(opts.outputFile, result.reviewText, "utf8");
+    }
 
     if (opts.json) {
       process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
@@ -962,10 +1081,13 @@ async function main() {
       process.stdout.write(`${payload.reviewText || "(No review text returned)"}\n`);
     }
 
+    if (result.status !== "completed") {
+      logStderr(`Failed: ${describeFailure(result.causes, `turn ${result.status}`)}`);
+    }
     await client.close();
     process.exit(result.status === "completed" ? 0 : 1);
   } catch (err) {
-    logStderr(`Failed: ${err instanceof Error ? err.message : String(err)}`);
+    logStderr(`Failed: ${describeFailure([err, ...(err?.causes ?? [])], "unknown error")}`);
     if (client) {
       await client.close().catch(() => {});
     }

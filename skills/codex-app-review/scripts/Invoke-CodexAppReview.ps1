@@ -29,6 +29,8 @@ param(
     [ValidateSet('none', 'minimal', 'low', 'medium', 'high', 'xhigh')]
     [string]$Effort,
     [switch]$NoGitRoot,
+    [switch]$ConfiguredSandbox,
+    [string]$OutputFile,
     [switch]$Json
 )
 
@@ -56,6 +58,8 @@ if ($Title)       { $nodeArgs += @('--title', $Title) }
 if ($Model)       { $nodeArgs += @('--model', $Model) }
 if ($Effort)      { $nodeArgs += @('--effort', $Effort) }
 if ($NoGitRoot)   { $nodeArgs += '--no-git-root' }
+if ($ConfiguredSandbox) { $nodeArgs += '--configured-sandbox' }
+if ($OutputFile)  { $nodeArgs += @('--output-file', $OutputFile) }
 if ($Json)        { $nodeArgs += '--json' }
 
 & node @nodeArgs

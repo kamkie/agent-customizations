@@ -1,9 +1,10 @@
-import {spawn, spawnSync} from 'node:child_process'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {existsSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
 import {homedir, tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {codexReviewScript} from './codex-review-script.mjs'
 import {family, ids, matchesModel} from './panel-policy.mjs'
 
 const primitive = fileURLToPath(new URL('./Invoke-CrossAgentReview.ps1', import.meta.url))
@@ -70,25 +71,24 @@ export function diagnostic(file, code, stdout, stderr) {
       if (cause) return cause
     } catch { /* The wrapper's own diagnostic is still available. */ }
   }
-  const codexError = /^\[codex\]\s*Codex error:\s*(.+)$/m.exec(stderr)?.[1]?.trim()
+  // codex-app-review ends every failed run with its complete cause.
+  const codexError = /^\[codex-app-review\] Failed: ([^]+)$/m.exec(stderr)?.[1]?.trim()
   if (codexError) return codexError
+  // Without a cause line the run was cut off. Its progress lines quote the
+  // review, so they must not decide a retry. Usage errors (exit 2) have none.
+  if (code !== 2) stderr = stderr.replace(/^\[codex-app-review\] .*$/gm, '')
   return stderr.trim().split(/\r?\n/).at(-1) || file + ' exited ' + code
 }
 
-export function clientEnv(file, args, env = process.env, platform = process.platform) {
+export function clientEnv(file, env = process.env) {
   // Claude Desktop hides transcripts marked with the `claude -p` default,
   // sdk-cli. Name the real origin so the review appears in its session list.
-  if (file === 'claude') return {...env, CLAUDE_CODE_ENTRYPOINT: 'cross-agent-review'}
-  // The Windows companion spawns every Git probe through SHELL. Avoid
-  // repeatedly starting an interactive PowerShell profile in this child.
-  if (platform === 'win32' && (args.includes('to-codex') || args.includes('adversarial-review')))
-    return {...env, SHELL: env.ComSpec}
-  return env
+  return file === 'claude' ? {...env, CLAUDE_CODE_ENTRYPOINT: 'cross-agent-review'} : env
 }
 
 export function execute(file, args, cwd, input = '') {
   return new Promise((resolve, reject) => {
-    const env = clientEnv(file, args)
+    const env = clientEnv(file)
     const child = spawn(file, args, {cwd, env, windowsHide: true})
     let stdout = '', stderr = ''
     child.on('error', reject)
@@ -137,31 +137,29 @@ export function decode(route, name, stdout, marker) {
   return checked(name, answer?.model, answer?.content, marker)
 }
 
-function codexCompanion() {
-  const claudeHome = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-  const registryPath = join(claudeHome, 'plugins', 'installed_plugins.json')
-  if (!existsSync(registryPath)) throw Error('Install the Codex plugin for Claude Code before reviewing with Codex')
-  const registry = JSON.parse(readFileSync(registryPath, 'utf8'))
-  const entries = registry?.plugins?.['codex@openai-codex']
-  if (!Array.isArray(entries) || entries.length !== 1 || !entries[0]?.installPath) {
-    throw Error('Expected a single codex@openai-codex plugin installation')
-  }
-  const companion = join(entries[0].installPath, 'scripts', 'codex-companion.mjs')
-  if (!existsSync(companion)) throw Error('Codex companion script not found at ' + companion)
-  return companion
+function sessionName({pr, first, fullChange}) {
+  const full = Boolean(fullChange ?? first)
+  return (pr ? 'review-pr-' + pr : 'review') + (full ? (pr ? '' : '-full') : '-range')
 }
 
-async function codexReview({name}, {base, focus}) {
-  const companion = codexCompanion()
-  const args = [companion, 'adversarial-review', '--wait', '--scope', 'branch', '--base', base,
-    '--model', ids[name], focus]
-  const {stdout} = await execute(process.execPath, args, process.cwd())
-  const verdict = stdout.split(/\r?\nReasoning:\s*(?:\r?\n|$)/)[0].trim()
-  if (!/^Target: .+\r?\nVerdict: \S+/m.test(verdict) ||
-      /^Codex (did not return valid|returned JSON with an unexpected)/m.test(verdict)) {
-    throw Error('Codex did not return a valid structured review verdict')
-  }
-  return checked(name, null, verdict)
+function reviewCriteria(full) {
+  return full
+    ? 'Report concrete introduced code defects and goal-fit failures (omitted requirements, hardcoded examples or narrow heuristics that fail on paraphrases or unseen realistic inputs, unusable scope cuts, unintended changes to existing behavior) with severity, file, line, failure case, and repair.'
+    : 'Report only concrete introduced defects, repairs that only patch the cited example instead of the defect class, or carried issues with severity, file, line, failure case, and repair.'
+}
+
+export async function codexReview({name}, context, cwd, run = execute, script) {
+  script ??= codexReviewScript(execFileSync('git', ['rev-parse', '--show-toplevel'], {encoding:'utf8'}).trim())
+  const {base, head, first, fullChange, focus} = context
+  const path = join(cwd, 'intent.md')
+  writeFileSync(path, reviewCriteria(Boolean(fullChange ?? first)) + '\n\n' + focus, {flag:'wx', mode:0o600})
+  const {stdout} = await run(process.execPath, [script, '--cwd', process.cwd(), '--base', base, '--focus-file', path,
+    '--model', ids[name], '--client-name', 'cross-agent-review', '--title', sessionName(context), '--json'], process.cwd())
+  const report = JSON.parse(stdout)
+  if (report.status !== 'completed') throw Error('Codex did not complete the review')
+  if (report.base !== base || report.head !== head) throw Error('Reviewer range mismatch')
+  if (!report.reviewOutcome) throw Error('The installed codex-app-review skill does not report a review outcome; update it')
+  return checked(name, null, report.reviewText)
 }
 
 export function rangePrompt(base, head, focus, fullChange = false) {
@@ -170,9 +168,7 @@ export function rangePrompt(base, head, focus, fullChange = false) {
       ? `Review the committed change ${base}..${head} in this repository.`
       : `Review the committed repair range ${base}..${head} in this repository.`,
     'You are read-only: inspect the diff with git diff/show/log and read repository files as needed, never edit files.',
-    fullChange
-      ? 'Report concrete introduced code defects and goal-fit failures (omitted requirements, hardcoded examples or narrow heuristics that fail on paraphrases or unseen realistic inputs, unusable scope cuts, unintended changes to existing behavior) with severity, file, line, failure case, and repair.'
-      : 'Report only concrete introduced defects, repairs that only patch the cited example instead of the defect class, or carried issues with severity, file, line, failure case, and repair.',
+    reviewCriteria(fullChange),
     'For each carried issue state resolved or still open with evidence. Otherwise explicitly report no findings.',
     '',
     focus,
@@ -188,10 +184,8 @@ export function claudeRunnerArgs({name, effort}, {base, pr, first, fullChange}, 
   return args
 }
 
-export function claudeDirectArgs({name, effort}, {pr, first, fullChange}, sessionId) {
-  const full = Boolean(fullChange ?? first)
-  const session = (pr ? 'review-pr-' + pr : 'review') + (full ? (pr ? '' : '-full') : '-range')
-  return ['-p', '--session-id', sessionId, '--name', session, '--model', name, '--effort', effort, '--permission-mode', 'dontAsk',
+export function claudeDirectArgs({name, effort}, context, sessionId) {
+  return ['-p', '--session-id', sessionId, '--name', sessionName(context), '--model', name, '--effort', effort, '--permission-mode', 'dontAsk',
     '--output-format', 'stream-json', '--verbose', '--allowedTools',
     'Read', 'Glob', 'Grep',
     'Bash(git diff *)', 'Bash(git log *)', 'Bash(git rev-parse *)', 'Bash(git show *)', 'Bash(git status *)']
@@ -230,7 +224,7 @@ async function claudeReview({name, effort}, {head, base, pr, first, fullChange, 
 }
 
 async function nativeReview(request, context, cwd) {
-  if (request.route === 'codex') return codexReview(request, context)
+  if (request.route === 'codex') return codexReview(request, context, cwd)
   return claudeReview(request, context, cwd)
 }
 

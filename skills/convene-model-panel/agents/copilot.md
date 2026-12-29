@@ -3,26 +3,17 @@
 - For a member on a model this harness runs directly, launch a subagent via `task` (or `create_session` when the user asks for sessions) pinned to that model and save its final reply to `round-<n>/reply-<member>.md`. For follow-up review rounds or a user-requested continuation of a proposal round, resume the member's session when started via `create_session`; otherwise start a fresh `task` pinned to the same model with the round brief (which includes what changed since the previous round).
 - GitHub Copilot has no installed `managed-jobs` hooks. Run external CLI members under `managed-jobs` with `-Lifetime Persistent`, and stop every started job explicitly before finishing.
 
-With the Codex CLI:
+With Codex: load `codex-app-review` to resolve `$codexReview` (`scripts/codex-app-review.mjs`). It saves the member's thread where Codex Desktop lists it, which `codex exec` does not:
 
 ```powershell
-$exe = (Get-Command codex.exe -ErrorAction SilentlyContinue).Source
-$entry = @()
-if (-not $exe) {
-    $exe = (Get-Command node.exe).Source
-    $entry = @(Join-Path (Split-Path (Get-Command codex.cmd).Source) 'node_modules/@openai/codex/bin/codex.js')
-}
-& $jobs start -Name "panel-$member-r$n" -Executable $exe -WorkingDirectory $workdir -Lifetime Persistent `
-    -Arguments ($entry + @('exec', '-m', '<model-id>', '-C', $workdir, '-o', "$round/reply-$member.md", $prompt))
+$node = (Get-Command node.exe).Source
+& $jobs start -Name "panel-$member-r$n" -Executable $node -WorkingDirectory $workdir -Lifetime Persistent `
+    -Arguments @($codexReview, '--cwd', $workdir, '--no-git-root', '--configured-sandbox', '--model', '<model-id>',
+        '--client-name', 'convene-model-panel', '--title', "panel-<topic>-$member",
+        '--prompt', $prompt, '--output-file', "$round/reply-$member.md", '--json')
 ```
 
-Never launch through the `codex.cmd` shim. Add `--skip-git-repo-check` after `exec` (or `resume`) outside a Git repository. Keep the job log's `session id:` line for resumed rounds, using `exec resume` without `-C`:
-
-```powershell
-& $jobs start -Name "panel-$member-r$n" -Executable $exe -WorkingDirectory $workdir -Lifetime Persistent `
-    -Arguments ($entry + @('exec', 'resume', '-m', '<model-id>',
-        '-o', "$round/reply-$member.md", '<session-id>', $prompt))
-```
+Keep the thread ID from the `Thread ready:` line of the job log. On resumed rounds run the same command with `'--resume', '<thread-id>'` added. A failed run exits nonzero and writes no reply. When it reports that the thread has an active writer, the thread is open elsewhere, such as in Codex Desktop. Start a fresh thread and give it the member's earlier replies.
 
 With the Claude CLI: load `claude-runner` to resolve `$claudeRunner` (`scripts/Invoke-ClaudeRunner.ps1`). Keep the exchange folder inside `$workdir` (confirmed with `git check-ignore`, or `$workdir` itself) so headless `claude -p` can read `$round/brief.md`, and pass `-PermissionMode dontAsk` with `-AllowedTools` covering the read/search tools (plus any diagnostic commands) the round needs:
 

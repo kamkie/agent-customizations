@@ -2,7 +2,7 @@ import {spawn, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {existsSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
 import {homedir, tmpdir} from 'node:os'
-import {dirname, join} from 'node:path'
+import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {family, ids, matchesModel} from './panel-policy.mjs'
 
@@ -75,12 +75,20 @@ export function diagnostic(file, code, stdout, stderr) {
   return stderr.trim().split(/\r?\n/).at(-1) || file + ' exited ' + code
 }
 
+export function clientEnv(file, args, env = process.env, platform = process.platform) {
+  // Claude Desktop hides transcripts marked with the `claude -p` default,
+  // sdk-cli. Name the real origin so the review appears in its session list.
+  if (file === 'claude') return {...env, CLAUDE_CODE_ENTRYPOINT: 'cross-agent-review'}
+  // The Windows companion spawns every Git probe through SHELL. Avoid
+  // repeatedly starting an interactive PowerShell profile in this child.
+  if (platform === 'win32' && (args.includes('to-codex') || args.includes('adversarial-review')))
+    return {...env, SHELL: env.ComSpec}
+  return env
+}
+
 export function execute(file, args, cwd, input = '') {
   return new Promise((resolve, reject) => {
-    // The Windows companion spawns every Git probe through SHELL. Avoid
-    // repeatedly starting an interactive PowerShell profile in this child.
-    const env = process.platform === 'win32' && (args.includes('to-codex') || args.includes('adversarial-review'))
-      ? {...process.env, SHELL: process.env.ComSpec} : process.env
+    const env = clientEnv(file, args)
     const child = spawn(file, args, {cwd, env, windowsHide: true})
     let stdout = '', stderr = ''
     child.on('error', reject)
@@ -180,6 +188,29 @@ export function claudeRunnerArgs({name, effort}, {base, pr, first, fullChange}, 
   return args
 }
 
+export function claudeDirectArgs({name, effort}, {pr, first, fullChange}, sessionId) {
+  const full = Boolean(fullChange ?? first)
+  const session = (pr ? 'review-pr-' + pr : 'review') + (full ? (pr ? '' : '-full') : '-range')
+  return ['-p', '--session-id', sessionId, '--name', session, '--model', name, '--effort', effort, '--permission-mode', 'dontAsk',
+    '--output-format', 'stream-json', '--verbose', '--allowedTools',
+    'Read', 'Glob', 'Grep',
+    'Bash(git diff *)', 'Bash(git log *)', 'Bash(git rev-parse *)', 'Bash(git show *)', 'Bash(git status *)']
+}
+
+export async function claudeDirectReview(request, context, run = execute) {
+  const {base, head, first, fullChange, focus} = context
+  // Print the ID before launch so a failed or hidden session stays resumable.
+  const sessionId = randomUUID()
+  console.error('Claude config directory:', resolve(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')))
+  console.error('Claude review session:', sessionId)
+  const {stdout} = await run('claude', claudeDirectArgs(request, context, sessionId), process.cwd(),
+    rangePrompt(base, head, focus, Boolean(fullChange ?? first)) + '\n')
+  const events = lines(stdout)
+  const result = events.findLast(e => e.type === 'result')
+  if (result?.is_error) throw Error(result.result)
+  return checked(request.name, events.find(e => e.type === 'system' && e.subtype === 'init')?.model, result?.result)
+}
+
 async function claudeReview({name, effort}, {head, base, pr, first, fullChange, focus}, cwd) {
   const full = Boolean(fullChange ?? first)
   if (hasPwsh() && hasClaudeRunner()) {
@@ -195,17 +226,7 @@ async function claudeReview({name, effort}, {head, base, pr, first, fullChange, 
     if (result?.is_error) throw Error(result.result)
     return checked(name, events.find(e => e.type === 'system' && e.subtype === 'init')?.model, result?.result)
   }
-  const allowedTools = [
-    'Read', 'Glob', 'Grep',
-    'Bash(git diff *)', 'Bash(git log *)', 'Bash(git rev-parse *)', 'Bash(git show *)', 'Bash(git status *)',
-  ]
-  const args = ['-p', '--model', name, '--effort', effort, '--permission-mode', 'dontAsk',
-    '--output-format', 'stream-json', '--verbose', '--allowedTools', ...allowedTools]
-  const {stdout} = await execute('claude', args, process.cwd(), rangePrompt(base, head, focus, full) + '\n')
-  const events = lines(stdout)
-  const result = events.findLast(e => e.type === 'result')
-  if (result?.is_error) throw Error(result.result)
-  return checked(name, events.find(e => e.type === 'system' && e.subtype === 'init')?.model, result?.result)
+  return claudeDirectReview({name, effort}, {head, base, pr, first, fullChange, focus})
 }
 
 async function nativeReview(request, context, cwd) {

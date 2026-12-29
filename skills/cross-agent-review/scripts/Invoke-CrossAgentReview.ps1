@@ -383,12 +383,21 @@ if ($Direction -eq 'to-codex') {
     } else {
         'review-range'
     }
+    # Claude Desktop hides transcripts marked with the `claude -p` default,
+    # sdk-cli. Name the real origin so the review appears in its session list.
+    $previousEntrypoint = $env:CLAUDE_CODE_ENTRYPOINT
     try {
+        $env:CLAUDE_CODE_ENTRYPOINT = 'cross-agent-review'
         & $runner -WorkingDirectory $repo -PromptFile $reviewPrompt @modelOptions -Effort $Effort `
             -PermissionMode dontAsk -AllowedTools $reviewAllowedTools -Name $sessionName *>&1 |
             ForEach-Object { [Console]::Error.WriteLine([string]$_) }
         $reviewerExit = $LASTEXITCODE
     } finally {
+        if ($null -eq $previousEntrypoint) {
+            Remove-Item Env:CLAUDE_CODE_ENTRYPOINT -ErrorAction SilentlyContinue
+        } else {
+            $env:CLAUDE_CODE_ENTRYPOINT = $previousEntrypoint
+        }
         Remove-Item -LiteralPath $reviewPrompt -Force -ErrorAction SilentlyContinue
     }
 }

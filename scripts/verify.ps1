@@ -30,7 +30,7 @@ foreach ($docFile in @('AGENTS.md', 'CLAUDE.md', 'README.md')) {
         [void]$markdownFiles.Add($docPath)
     }
 }
-foreach ($docRoot in @('docs', 'global')) {
+foreach ($docRoot in @('docs', 'external-references', 'global')) {
     $docRootPath = Join-Path $repositoryRoot $docRoot
     if (Test-Path -LiteralPath $docRootPath -PathType Container) {
         foreach ($file in Get-ChildItem -LiteralPath $docRootPath -Recurse -File -Filter '*.md') {
@@ -615,6 +615,7 @@ $managedScanTargets = @(
     '.github',
     'scripts',
     'docs',
+    'external-references',
     'global',
     'skills',
     'plugins',

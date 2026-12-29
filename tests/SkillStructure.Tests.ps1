@@ -15,7 +15,7 @@ function Assert-True($Condition, [string]$Message) {
 try {
     $fixture = Join-Path $sandbox 'repository'
     $null = New-Item -ItemType Directory -Path $fixture, (Join-Path $fixture '.github')
-    foreach ($directory in @('config', 'docs', 'global', 'skills', 'plugins', 'hooks', 'scripts', 'tests')) {
+    foreach ($directory in @('config', 'docs', 'external-references', 'global', 'skills', 'plugins', 'hooks', 'scripts', 'tests')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot $directory) -Destination $fixture -Recurse
     }
     foreach ($file in @('AGENTS.md', 'CLAUDE.md', 'README.md', 'LICENSE', 'SECURITY.md', '.github/CODEOWNERS')) {

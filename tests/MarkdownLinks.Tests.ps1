@@ -92,10 +92,10 @@ try {
     Write-Host 'Markdown links: testing verifier integration with shipped sources'
     $fixture = Join-Path $sandbox 'repository'
     $null = New-Item -ItemType Directory -Path $fixture, (Join-Path $fixture 'scripts'), (Join-Path $fixture '.github')
-    foreach ($directory in @('config', 'docs', 'global', 'skills', 'plugins', 'hooks', 'tests')) {
+    foreach ($directory in @('config', 'docs', 'external-references', 'global', 'skills', 'plugins', 'hooks', 'tests')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot $directory) -Destination $fixture -Recurse
     }
-    foreach ($file in @('AGENTS.md', 'CLAUDE.md', 'README.md', 'LICENSE', 'SECURITY.md', '.github/CODEOWNERS', 'scripts/verify.ps1', 'scripts/AgentCustomization.Common.ps1')) {
+    foreach ($file in @('AGENTS.md', 'CLAUDE.md', 'README.md', 'LICENSE', 'SECURITY.md', '.github/CODEOWNERS', 'scripts/verify.ps1', 'scripts/test.ps1', 'scripts/AgentCustomization.Common.ps1')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot $file) -Destination (Join-Path $fixture $file)
     }
     # An unscoped Markdown document outside verified roots must not widen the verifier's link scope.
@@ -110,6 +110,7 @@ try {
     $codex = $manifest.targets.codex
     $sources = @($codex.instructions.sources[0], $codex.instructions.sources[-1],
         'docs/deployment.md',
+        'external-references/batches.md',
         ('skills/' + $codex.skills[0] + '/references/link-fixture.md'))
     foreach ($source in $sources) {
         Write-Host "Markdown links: injecting a missing link into $source"

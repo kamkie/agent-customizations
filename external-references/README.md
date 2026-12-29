@@ -23,6 +23,12 @@ and shipped artifacts. [Simplification (B003)](fixtures/simplification-check.md)
 compares behavior on the same input and an adjacent case. Both are proposed
 checks. Project-specific results and adoption remain separate.
 
+For a release, choose the check that answers the open question.
+
+- [Feature verification (B004)](fixtures/feature-check.md) follows the visible result of overlapping requests.
+- [Coordinated upgrades (B005)](batches.md#coordinated-upgrades) compares a Java launch failure with an npm peer and lockfile conflict.
+- [Workload observations (B006)](fixtures/workload-events.md) separates controller identity, observation coverage and possible cause.
+
 ## Gather and maintain
 
 - [Gather or resume a batch](gather.md) for a specific question.
@@ -39,7 +45,7 @@ or run the focused tests.
 
 ```sh
 node scripts/external-references.mjs
-node --test tests/external-references.test.mjs
+node --test tests/external-references.test.mjs external-references/fixtures/workload-events.test.mjs
 ```
 
 Each indexed unit has a source URL and locator, edition, digest state and

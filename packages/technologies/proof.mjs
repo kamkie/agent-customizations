@@ -78,7 +78,7 @@ export function assessEvidence({ source, artifact, environments = {}, fix, relea
     followUp = 'verify-artifact'
     if (artifactResult === 'verified') {
       followUp = 'verify-release'
-      if (Array.isArray(release?.requiredEnvironments) && release.requiredEnvironments.length > 0 &&
+      if (!affected && Array.isArray(release?.requiredEnvironments) && release.requiredEnvironments.length > 0 &&
           release.requiredEnvironments.every(name => environmentResults[name] === 'verified')) {
         followUp = 'record-owner-disposition'
       }

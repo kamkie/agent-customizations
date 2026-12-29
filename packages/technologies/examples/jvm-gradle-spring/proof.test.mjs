@@ -52,6 +52,11 @@ test('candidate and UAT evidence cannot close production on an old digest', () =
     followUp: 'verify-release',
   })
   const missingOldInventory = structuredClone(before)
+  const subset = {requiredEnvironments: ['uat']}
+  assert.equal(assess({...before, release: subset}).followUp, 'verify-release')
+  assert.equal(assess({...after, release: subset}).followUp, 'record-owner-disposition')
+  const remaining = assess({...before, release: subset, fix: {status: 'unavailable'}})
+  assert.equal(remaining.followUp, 'record-residual-exposure')
   delete missingOldInventory.environments.production.inventory
   assert.equal(assess(missingOldInventory).environments.production, 'different-artifact')
 

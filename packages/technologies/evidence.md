@@ -42,7 +42,9 @@ For mixed rollouts, collect one observation per required serving target.
 [The recorded cases](fixtures/dependency-cases.json) are invented inputs.
 The tests deliberately omit a nested path, misidentify a backport,
 try an incompatible parent, leave an affected copy despite a mitigation,
-skip runtime scope, and reuse stale or unrelated release evidence. When
-every named environment has evidence, the next step is to record the
-security or release owner's disposition. For a real change, establish the
-accuracy and completeness of each input with project tools.
+skip runtime scope, and reuse stale or unrelated release evidence. A known
+affected copy stays open even outside the requested release subset.
+When every required destination is verified and the supplied observations
+contain no remaining affected copy, record the security or release owner's
+disposition. For a real change, establish the accuracy and completeness of
+each input with project tools.

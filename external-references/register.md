@@ -6,8 +6,10 @@ that maintains the digest. The following links open the local readings.
 - HTTP — [semantics](digests/shared/http-semantics.md) and [caching](digests/shared/http-caching.md)
 - API contracts — [OpenAPI](digests/shared/openapi.md)
 - Browser — [Fetch](digests/technologies/browser/fetch.md)
-- Dependencies — [npm explain](digests/technologies/dependencies/npm-explain.md), [npm overrides](digests/technologies/dependencies/npm-override.md), [Gradle insight](digests/technologies/dependencies/gradle-insight.md), [Gradle constraints](digests/technologies/dependencies/gradle-constraint.md)
+- Dependencies — [npm explain](digests/technologies/dependencies/npm-explain.md), [npm overrides](digests/technologies/dependencies/npm-override.md), [Gradle insight](digests/technologies/dependencies/gradle-insight.md), [Gradle constraints](digests/technologies/dependencies/gradle-constraint.md), [Gradle tools](digests/technologies/dependencies/gradle-tools.md), [JVM class versions](digests/technologies/dependencies/java-class.md), [npm ci](digests/technologies/dependencies/npm-ci.md)
 - Code review — [Cursor deslop](digests/technologies/code-review/cursor-deslop.md)
+- Verification — [pstack](digests/technologies/verification/pstack.md), [feature map](digests/technologies/verification/feature-map.md)
+- Operations — [Kstack](digests/technologies/operations/kstack.md), [owner references](digests/technologies/operations/owner-reference.md), [events](digests/technologies/operations/event.md)
 
 ```json
 [
@@ -82,6 +84,70 @@ that maintains the digest. The following links open the local readings.
     "revision": "b21ab167c8d6aad6e4d91bc0de429eedd49665ed",
     "url": "https://github.com/cursor/plugins/blob/b21ab167c8d6aad6e4d91bc0de429eedd49665ed/cursor-team-kit/skills/deslop/SKILL.md",
     "owner": "Code review"
+  },
+  {
+    "id": "PSTACK-VERIFY",
+    "publisher": "Cursor",
+    "kind": "workflow",
+    "revision": "21a2ea88a5d73022a8f8079f6a710399e343113b",
+    "url": "https://github.com/cursor/plugins/blob/21a2ea88a5d73022a8f8079f6a710399e343113b/pstack/skills/create-verification-skill/SKILL.md",
+    "owner": "Verification"
+  },
+  {
+    "id": "ATLAS-FEATURES",
+    "publisher": "poteto",
+    "kind": "example",
+    "revision": "d5abe70d0d8c671672b6cef4069363f26c488feb",
+    "url": "https://github.com/poteto/verification-skill-example/blob/d5abe70d0d8c671672b6cef4069363f26c488feb/.cursor/skills/verify-atlas/references/features/README.md",
+    "owner": "Verification"
+  },
+  {
+    "id": "GRADLE-TOOLS",
+    "publisher": "Gradle",
+    "kind": "documentation",
+    "revision": "v9.3.1",
+    "url": "https://github.com/gradle/gradle/blob/v9.3.1/platforms/documentation/docs/src/docs/userguide/reference/platforms/jvm/toolchains.adoc",
+    "owner": "Dependencies"
+  },
+  {
+    "id": "JVM-CLASS",
+    "publisher": "Oracle",
+    "kind": "specification",
+    "revision": "Java SE 21",
+    "url": "https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html",
+    "owner": "Dependencies"
+  },
+  {
+    "id": "NPM-CI",
+    "publisher": "npm",
+    "kind": "documentation",
+    "revision": "npm CLI 11",
+    "url": "https://docs.npmjs.com/cli/v11/commands/npm-ci/",
+    "owner": "Dependencies"
+  },
+  {
+    "id": "KSTACK-EVENTS",
+    "publisher": "Kubetail",
+    "kind": "workflow",
+    "revision": "0cf308a8154d7235fde838c0e8742e0b0f6ab745",
+    "url": "https://github.com/kubetail-org/kstack/blob/0cf308a8154d7235fde838c0e8742e0b0f6ab745/README.md",
+    "owner": "Operations"
+  },
+  {
+    "id": "K8S-OWNER",
+    "publisher": "Kubernetes",
+    "kind": "API",
+    "revision": "v0.35.0",
+    "url": "https://github.com/kubernetes/apimachinery/blob/v0.35.0/pkg/apis/meta/v1/types.go",
+    "owner": "Operations"
+  },
+  {
+    "id": "K8S-EVENT",
+    "publisher": "Kubernetes",
+    "kind": "API",
+    "revision": "v0.35.0",
+    "url": "https://github.com/kubernetes/api/blob/v0.35.0/events/v1/types.go",
+    "owner": "Operations"
   }
 ]
 ```

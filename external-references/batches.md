@@ -64,6 +64,46 @@ retry and a removed input guard. This small comparison showed no reduction in
 corrections from a separate pass. Keep the example available for a requested
 cleanup and compare further on project diffs before changing the default.
 
+## Feature verification
+
+B004 asks how to detect a stale response rendered after a later selection.
+The [feature check](fixtures/feature-check.md) pairs each user action with
+a visible result. In a synthetic picker driven with Playwright 1.62.1 and
+Chromium 161, clicking Polish then German produced two HTTP 200 responses.
+German arrived first. Once both handlers finished, the broken page still
+showed German as selected but had replaced its greeting with the Polish one.
+
+Rendering every reply failed three of five cases, including the opposite
+order and a late error. Rendering only the latest request's result passed
+all five. Both variants passed ordinary sequential selection and retry
+after a visible failure. The project still needs its own entry point and
+deployment check.
+
+## Coordinated upgrades
+
+B005 compares a [Java runtime change](fixtures/jvm-upgrade.md) and
+[an npm peer upgrade](fixtures/npm-upgrade.md). Both experiments used
+invented packages on a local machine.
+
+| What changed | What the next check found |
+| --- | --- |
+| Library compiled for Java 21, app target 17 | Gradle 9.9.4 on JDK 25 compiled the app. A Java 17 launcher rejected library class version 65. |
+| Only the launcher moved to Java 21 | The same app class at version 61 ran with that library. Rolling back the library also restored operation on Java 17. |
+| Plugin 2 with host 1 | npm 11.16.0 on Node 26.15.1 rejected the peer range with `ERESOLVE`. |
+| Plugin and host 2 with the old lock | `npm ci` rejected both stale entries. Regenerating the lock made a clean replay and invocation pass. Restoring the original pair and lock passed too. |
+
+The Gradle reading describes version 9.3.1. The separate replay names the
+tested version above. A plain JAR carried no published variant metadata,
+and the npm tarballs used no lifecycle scripts.
+
+## Workload observations
+
+B006 follows three [synthetic warnings](fixtures/workload-events.md). A
+single summary row covers two distinct Deployment identities. Removing
+an owner leaves one chain unresolved. A separate control distinguishes
+no matching observations from a gap in collection. These checks exercise
+a recorded example without connecting to a cluster.
+
 ## Batch records
 
 ```json
@@ -156,6 +196,92 @@ cleanup and compare further on project diffs before changing the default.
       "The source supplies a workflow and examples, not measured outcomes."
     ],
     "next": "Compare correction count and review effort on representative project diffs."
+  },
+  {
+    "id": "B004",
+    "owner": "Verification",
+    "question": "What observation proves the latest selection stayed visible after two overlapping requests?",
+    "checkpoint": "extracted",
+    "sources": {
+      "PSTACK-VERIFY": "21a2ea88a5d73022a8f8079f6a710399e343113b",
+      "ATLAS-FEATURES": "d5abe70d0d8c671672b6cef4069363f26c488feb"
+    },
+    "consumers": [
+      {
+        "id": "feature-check",
+        "units": [
+          "PSTACK-VERIFY-U1",
+          "ATLAS-FEATURES-U1"
+        ],
+        "adoption": "proposed"
+      }
+    ],
+    "gaps": [
+      "The fixture exercises a synthetic page. Application routing, real authentication and production caching require a separate project check."
+    ],
+    "next": "Replay the same action through the affected project entry point and confirm that the previous implementation fails the check."
+  },
+  {
+    "id": "B005",
+    "owner": "Dependencies",
+    "question": "Which parts of a working build and runtime have to move together during an upgrade?",
+    "checkpoint": "extracted",
+    "sources": {
+      "GRADLE-TOOLS": "v9.3.1",
+      "JVM-CLASS": "Java SE 21",
+      "NPM-CI": "npm CLI 11"
+    },
+    "consumers": [
+      {
+        "id": "jvm-upgrade",
+        "units": [
+          "GRADLE-TOOLS-U1",
+          "GRADLE-TOOLS-U2",
+          "JVM-CLASS-U1"
+        ],
+        "adoption": "proposed"
+      },
+      {
+        "id": "npm-upgrade",
+        "units": [
+          "NPM-CI-U1",
+          "NPM-CI-U2"
+        ],
+        "adoption": "proposed"
+      }
+    ],
+    "gaps": [
+      "Synthetic local artifacts demonstrate failure modes. Published variant metadata and real lifecycle scripts can change the outcome."
+    ],
+    "next": "Check the project wrapper, deployment runtime and installation flags against the candidate and last working set."
+  },
+  {
+    "id": "B006",
+    "owner": "Operations",
+    "question": "Which events belong to the same workload, and what could an empty result miss?",
+    "checkpoint": "extracted",
+    "sources": {
+      "KSTACK-EVENTS": "0cf308a8154d7235fde838c0e8742e0b0f6ab745",
+      "K8S-OWNER": "v0.35.0",
+      "K8S-EVENT": "v0.35.0"
+    },
+    "consumers": [
+      {
+        "id": "workload-events",
+        "units": [
+          "KSTACK-EVENTS-U1",
+          "KSTACK-EVENTS-U2",
+          "K8S-OWNER-U1",
+          "K8S-EVENT-U1",
+          "K8S-EVENT-U2"
+        ],
+        "adoption": "proposed"
+      }
+    ],
+    "gaps": [
+      "The example resolves namespaced Pod, ReplicaSet and Deployment identities from recorded samples. It cannot assign cause or verify live health."
+    ],
+    "next": "Compare the bounded observation with independent workload state and the revisions serving traffic."
   }
 ]
 ```

@@ -114,6 +114,19 @@ for (const target of targets) {
 
 // Simulate an older installation. The files below include a skill that also
 // owns a registered hook, and a single script registered for two events.
+function registrations(config) {
+  // Repairing one of the two Stop groups can move it to the end of the list.
+  return {...config, hooks: {...config.hooks, Stop: new Set(config.hooks.Stop)}}
+}
+
+function checkUpgrade(file, {path, current, settings}) {
+  if (settings) {
+    assert.deepEqual(registrations(JSON.parse(readFileSync(file))), registrations(settings), 'repair ' + path)
+  } else {
+    assert.equal(hash(file), current, 'upgrade ' + path)
+  }
+}
+
 const prior = new Map()
 const unrelated = new Map()
 const backups = new Map()
@@ -133,6 +146,17 @@ for (const {name, home, instructions} of targets) {
     writeFileSync(file, '# previous ' + path + '\r\n')
     prior.set(file, {home, path, current, previous: hash(file)})
   }
+  if (name === 'codex' || name === 'claude') {
+    const path = name === 'codex' ? 'hooks.json' : 'settings.json'
+    const file = join(home, path)
+    const settings = JSON.parse(readFileSync(file))
+    settings.hooks.UserPromptSubmit = [{hooks: [{type: 'command', command: 'local-handler'}]}]
+    if (name === 'claude') settings.env = {LOCAL_THEME: 'blue'}
+    const old = structuredClone(settings)
+    old.hooks.PreToolUse[0].hooks[0].timeout = 1
+    writeFileSync(file, JSON.stringify(old) + '\r\n')
+    prior.set(file, {home, path, settings, previous: hash(file)})
+  }
 }
 install()
 const originals = new Map()
@@ -142,8 +166,9 @@ for (const [home, before] of backups) {
   assert.equal(added.length, 1, 'one upgrade backup for ' + home)
   originals.set(home, join(dir, added[0]))
 }
-for (const [file, {home, path, current, previous}] of prior) {
-  assert.equal(hash(file), current, 'upgrade ' + path)
+for (const [file, entry] of prior) {
+  checkUpgrade(file, entry)
+  const {home, path, previous} = entry
   assert.equal(hash(join(originals.get(home), path)), previous, 'backup ' + path)
 }
 for (const [file, digest] of unrelated) assert.equal(hash(file), digest, 'preserve ' + file)
@@ -158,6 +183,6 @@ for (const [file, {home, path, previous}] of prior) {
   assert.equal(hash(file), previous, 'restore ' + path)
 }
 install()
-for (const [file, {current}] of prior) assert.equal(hash(file), current, 'repeat upgrade ' + file)
+for (const [file, entry] of prior) checkUpgrade(file, entry)
 for (const [file, digest] of unrelated) assert.equal(hash(file), digest, 'preserve ' + file)
 console.log('Installation migration baseline: OK')

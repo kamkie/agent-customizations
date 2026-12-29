@@ -4,6 +4,10 @@ export function loadCases() {
   return JSON.parse(readFileSync(new URL('./fixtures/dependency-cases.json', import.meta.url), 'utf8'))
 }
 
+function exactIdentity(value) {
+  return typeof value === 'string' && value === value.trim() ? value : ''
+}
+
 function copiesStatus(inventory) {
   if (!Array.isArray(inventory?.copies)) return 'unverified'
   if (inventory.copies.some(copy => copy?.status === 'affected')) return 'affected'
@@ -11,7 +15,7 @@ function copiesStatus(inventory) {
 
   const identities = new Set()
   for (const copy of inventory.copies) {
-    if (!copy?.path || !copy.version || !copy.identity || identities.has(copy.path)) return 'unverified'
+    if (!copy?.path || !copy.version || !exactIdentity(copy.identity) || identities.has(copy.path)) return 'unverified'
     identities.add(copy.path)
     if (copy.status === 'backport') {
       if (!copy.vendorReference || copy.confirmedIdentity !== copy.identity) return 'unverified'
@@ -36,7 +40,7 @@ function sourceStatus(source) {
 function artifactStatus(artifact, source) {
   const copies = copiesStatus(artifact?.inventory)
   if (copies === 'affected') return 'affected'
-  if (copies === 'clear' && artifact?.identity && source?.revision &&
+  if (copies === 'clear' && exactIdentity(artifact?.identity) && source?.revision &&
       artifact.sourceRevision === source.revision && artifact.behavior === 'passed') {
     return 'verified'
   }
@@ -46,14 +50,15 @@ function artifactStatus(artifact, source) {
 function environmentStatus(environment, artifact, artifactResult) {
   const deployed = environment?.deployment
   const report = environment?.inventory
-  const identity = typeof deployed?.identity === 'string' && deployed.identity.trim()
-  const scanned = typeof report?.artifactIdentity === 'string' && report.artifactIdentity.trim()
+  const identity = exactIdentity(deployed?.identity)
+  const scanned = exactIdentity(report?.artifactIdentity)
+  const candidate = exactIdentity(artifact?.identity)
   const copies = copiesStatus(report)
   if (copies === 'affected' && (!identity || !scanned)) return 'affected-inventory-unmatched'
   if (!identity) return 'unverified'
-  const matchingReport = report?.artifactIdentity === deployed.identity
+  const matchingReport = scanned === identity
   if (matchingReport && copies === 'affected') return 'affected'
-  if (artifact?.identity && deployed.identity !== artifact.identity) return 'different-artifact'
+  if (candidate && identity !== candidate) return 'different-artifact'
 
   if (artifactResult === 'verified' && matchingReport && copies === 'clear' &&
       report.comparable === true && Number.isFinite(Date.parse(deployed.observedAt)) &&

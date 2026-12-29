@@ -244,9 +244,22 @@ function parseArgs(argv) {
   return opts;
 }
 
+// Windows lookups by bare name (where.exe, cmd.exe, process creation) try the
+// current directory first, so a reviewed checkout could supply the program.
+// Search only absolute PATH entries instead.
+function findOnPath(file, requiredBeside = file) {
+  const entries = (process.env.PATH ?? "").split(path.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1"));
+  return entries
+    .filter((entry) => path.isAbsolute(entry) && fs.existsSync(path.join(entry, requiredBeside)))
+    .map((entry) => path.join(entry, file))
+    .find((candidate) => fs.existsSync(candidate));
+}
+
+const GIT = process.platform === "win32" ? findOnPath("git.exe") : "git";
+
 function tryGit(cwd, args) {
   try {
-    return execFileSync("git", args, {
+    return execFileSync(GIT, args, {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"]
@@ -517,41 +530,15 @@ function resolveCodexSpawnSpec() {
 
   // On Windows, prefer invoking the underlying npm JS launcher directly via node
   // so we do not spawn an intermediate cmd.exe wrapper that can orphan children.
-  try {
-    const found = execFileSync("where.exe", ["codex.cmd"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
-    })
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-
-    for (const cmdPath of found) {
-      const jsPath = path.join(path.dirname(cmdPath), "node_modules", "@openai", "codex", "bin", "codex.js");
-      if (fs.existsSync(jsPath)) {
-        return { command: process.execPath, args: [jsPath, "app-server"], shell: false };
-      }
-    }
-  } catch {
-    // Fall through to codex.exe / shell lookup.
+  const jsPath = findOnPath(path.join("node_modules", "@openai", "codex", "bin", "codex.js"), "codex.cmd");
+  if (jsPath) {
+    return { command: process.execPath, args: [jsPath, "app-server"], shell: false };
   }
-
-  try {
-    const exeFound = execFileSync("where.exe", ["codex.exe"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
-    })
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)[0];
-    if (exeFound && fs.existsSync(exeFound)) {
-      return { command: exeFound, args: ["app-server"], shell: false };
-    }
-  } catch {
-    // Fall through.
+  const exePath = findOnPath("codex.exe");
+  if (exePath) {
+    return { command: exePath, args: ["app-server"], shell: false };
   }
-
-  return { command: "codex", args: ["app-server"], shell: true };
+  throw new Error("Cannot find codex on PATH. Install the Codex CLI or set CODEX_APP_REVIEW_BIN.");
 }
 
 function shorten(text, max = 100) {
@@ -736,7 +723,7 @@ class AppServerClient {
       if (this.proc && this.proc.exitCode === null) {
         try {
           if (process.platform === "win32" && this.usedShell && this.proc.pid) {
-            execFileSync("taskkill", ["/PID", String(this.proc.pid), "/T", "/F"], { stdio: "ignore" });
+            execFileSync(path.join(process.env.SystemRoot, "System32", "taskkill.exe"), ["/PID", String(this.proc.pid), "/T", "/F"], { stdio: "ignore" });
           } else {
             this.proc.kill("SIGTERM");
           }

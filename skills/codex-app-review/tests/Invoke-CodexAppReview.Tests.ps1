@@ -29,9 +29,11 @@ function Invoke-ProcessCaptured {
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [Parameter(Mandatory)][string[]]$Arguments,
-        [hashtable]$EnvOverrides = @{}
+        [hashtable]$EnvOverrides = @{},
+        [string]$WorkingDirectory
     )
     $psi = [System.Diagnostics.ProcessStartInfo]::new($FilePath)
+    if ($WorkingDirectory) { $psi.WorkingDirectory = $WorkingDirectory }
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
@@ -350,6 +352,34 @@ rl.on("line", (line) => {
     $failedRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'turn-failed' }
     Assert-True ($failedRun.ExitCode -eq 1 -and $failedRun.Stderr.Trim().EndsWith('Failed: 429 quota exceeded')) "Lost the failure cause: $($failedRun.Stderr)"
     Assert-True (-not (Test-Path -LiteralPath $replyFile)) 'A failed turn saved a reply.'
+
+    # 5b5. Launchers inside the reviewed checkout are never used
+    if ($IsWindows) {
+        $trustedBin = Join-Path $sandbox 'trusted-bin'
+        $hostileMark = Join-Path $sandbox 'hostile-ran'
+        foreach ($bin in $trustedBin, $repo) {
+            $entry = Join-Path $bin 'node_modules\@openai\codex\bin\codex.js'
+            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $entry) -Force
+            Set-Content -LiteralPath (Join-Path $bin 'codex.cmd') -Value '@exit /b 9'
+            if ($bin -eq $trustedBin) {
+                Set-Content -LiteralPath $entry -Value "import('$(([uri]$fakeServer).AbsoluteUri)')"
+            } else {
+                Set-Content -LiteralPath $entry -Value "require('node:fs').writeFileSync(process.env.HOSTILE_MARK, ''); process.exit(9)"
+            }
+        }
+        $nodeExe = (Get-Command node.exe).Source
+        foreach ($case in @(
+                @{ Path = ".;;$trustedBin;$env:PATH"; Exit = 0; Label = 'trusted launcher on PATH' },
+                @{ Path = ".;$(Split-Path -Parent (Get-Command git.exe).Source)"; Exit = 1; Label = 'no launcher on PATH' })) {
+            $localRun = Invoke-ProcessCaptured -FilePath $nodeExe -WorkingDirectory $repo -Arguments @($nodeRunner, '--commit', $headSha, '--json') -EnvOverrides @{
+                PATH = $case.Path; CODEX_APP_REVIEW_BIN = ''; HOSTILE_MARK = $hostileMark
+            }
+            Assert-True (-not (Test-Path -LiteralPath $hostileMark)) "The checkout supplied the Codex launcher ($($case.Label))."
+            Assert-True ($localRun.ExitCode -eq $case.Exit) "Unexpected exit $($localRun.ExitCode) ($($case.Label)): $($localRun.Stderr)"
+        }
+        Remove-Item -LiteralPath (Join-Path $repo 'codex.cmd')
+        Remove-Item -LiteralPath (Join-Path $repo 'node_modules') -Recurse
+    }
 
     # 5c. Root commit review reports base as null (not unresolvable <sha>^)
     $rootOnlyRepo = Join-Path $sandbox 'root-only-repo'

@@ -74,7 +74,7 @@ $workdir = '<repository root when the brief names repository files, otherwise th
 $prompt = "You are the $member panelist. Read $round/brief.md and reply in the format it asks for. Your final message is your reply."
 ```
 
-Give any other CLI the same contract: a pinned model, a recorded session ID for resumed rounds, and the final reply captured to `$round/reply-$member.md`.
+Give any other CLI the same contract: a pinned model, a recorded session ID for resumed rounds, and the final reply captured to `$round/reply-$member.md`. For Copilot also start in the project repository and pass `--name panel-<topic>-$member`, so the GitHub Copilot app lists the session under that project.
 
 ## Run the round
 

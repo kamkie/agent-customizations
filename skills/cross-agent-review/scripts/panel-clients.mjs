@@ -1,6 +1,6 @@
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {existsSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
+import {existsSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync, rmSync} from 'node:fs'
 import {homedir, tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -228,7 +228,24 @@ async function nativeReview(request, context, cwd) {
   return claudeReview(request, context, cwd)
 }
 
-export async function isolatedReview({route, name, effort}, {head, base, focus, patch, first, fullChange}, cwd, run = execute) {
+// The Copilot app lists a CLI session under the project whose GitHub repository the
+// session recorded, and skips sessions without one. An empty repository with only the
+// origin URL records it without exposing the checkout's files, hooks or configuration.
+export function identifyRepository(dir, checkout = process.cwd()) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)))
+  const git = (cwd, ...args) => execFileSync('git', args,
+    {cwd, env, encoding:'utf8', stdio:['ignore','pipe','pipe'], windowsHide:true}).trim()
+  try {
+    // Never copy credentials embedded in the URL.
+    const url = git(checkout, 'remote', 'get-url', 'origin').replace(/^(https?:\/\/)[^/]*@/i, '$1')
+    git(dir, 'init', '--quiet', '--template=')
+    git(dir, 'remote', 'add', 'origin', url)
+  } catch (error) {
+    console.error('Copilot app will not list this review:', error.message)
+  }
+}
+
+export async function isolatedReview({route, name, effort}, {head, base, focus, patch, pr, first, fullChange}, cwd, run = execute) {
   // stdin keeps the patch out of command lines and avoids platform argument limits.
   const full = Boolean(fullChange ?? first)
   const marker = 'REVIEWED ' + randomUUID()
@@ -254,7 +271,8 @@ export async function isolatedReview({route, name, effort}, {head, base, focus, 
     return decode(route, name, stdout, marker)
   }
   const model = ids[name].replace(/-(\d)-(\d)$/, '-$1.$2')
-  const {stdout} = await run('copilot', ['--disable-builtin-mcps','--no-custom-instructions',
+  const {stdout} = await run('copilot', ['--name',sessionName({pr, first, fullChange}),
+    '--disable-builtin-mcps','--no-custom-instructions',
     '--no-auto-update','--no-ask-user','--available-tools','--deny-tool','shell','write',
     '--output-format','json','--stream','off','--model',model,'--reasoning-effort',effort], cwd, input + '\n')
   return decode(route, name, stdout, marker)
@@ -265,6 +283,7 @@ export async function invoke(request, context) {
   const native = ['claude','codex'].includes(request.route)
   console.error('Starting reviewer', request.index + 1, ids[request.name], request.route)
   try {
+    if (request.route === 'copilot') identifyRepository(dir)
     const response = await (native ? nativeReview : isolatedReview)(request, context, dir)
     console.error(ids[request.name], response.verdict)
     return response
@@ -274,6 +293,9 @@ export async function invoke(request, context) {
   } finally {
     if (native) {
       try { unlinkSync(join(dir,'intent.md')) } catch (e) { if (e.code !== 'ENOENT') throw e }
+    }
+    if (request.route === 'copilot') {
+      try { rmSync(join(dir,'.git'), {recursive:true, force:true, maxRetries:3}) } catch (e) { console.error(e.message) }
     }
     try { rmdirSync(dir) } catch { console.error('Inspect nonempty review directory', dir) }
   }

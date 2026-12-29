@@ -80,7 +80,7 @@ export function diagnostic(file, code, stdout, stderr) {
   return stderr.trim().split(/\r?\n/).at(-1) || file + ' exited ' + code
 }
 
-const withoutGit = env => Object.fromEntries(Object.entries(env).filter(([key]) => !/^GIT_/i.test(key)))
+const withoutGit = env => Object.fromEntries(Object.entries(env).filter(([key]) => !/^GIT_(?!CEILING_DIRECTORIES$)/i.test(key)))
 
 export function clientEnv(file, env = process.env) {
   // Diff-only reviewers must not reach the checkout through an inherited GIT_DIR.
@@ -234,7 +234,7 @@ async function nativeReview(request, context, cwd) {
 
 // Rebuild the URL from owner and name so nothing else in it, such as a token, is copied.
 export function githubUrl(url) {
-  const [, owner, name] = /^(?:(?:https?|ssh):\/\/(?:[^/]*@)?|git@)github\.com(?::\d+)?[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#]|$)/i.exec(url ?? '') ?? []
+  const [, owner, name] = /^(?:(?:https?|ssh):\/\/(?:[^/?#]*@)?|git@)github\.com(?::\d+)?[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#]|$)/i.exec(url ?? '') ?? []
   return owner && `https://github.com/${owner}/${name}.git`
 }
 
@@ -245,11 +245,12 @@ export function identifyRepository(dir, prUrl, checkout = process.cwd()) {
   const git = (cwd, ...args) => execFileSync('git', args,
     {cwd, env:withoutGit(process.env), encoding:'utf8', stdio:['ignore','pipe','ignore'], windowsHide:true}).trim()
   try {
-    // A fork's origin is not the reviewed project. Read the configured value
-    // because `remote get-url` applies insteadOf mirrors.
-    const url = githubUrl(prUrl ?? git(checkout, 'config', '--get', 'remote.origin.url'))
-    if (!url) throw Error('no GitHub repository')
+    // Even without an identity, this keeps Git from finding a checkout above the directory.
     git(dir, 'init', '--quiet', '--template=')
+    // A fork's origin is not the reviewed project. Read the configured value
+    // because `remote get-url` applies insteadOf mirrors. Git fetches from the first.
+    const url = githubUrl(prUrl ?? git(checkout, 'config', '--get-all', 'remote.origin.url').split(/\r?\n/)[0])
+    if (!url) throw Error('no GitHub repository')
     git(dir, 'remote', 'add', 'origin', url)
   } catch {
     // Command errors can quote the URL.

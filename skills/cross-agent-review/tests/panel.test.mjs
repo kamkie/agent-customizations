@@ -228,7 +228,8 @@ test('repository identity keeps only a GitHub owner and name', () => {
     'https://github.com/example/my.project.git?access_token=secret', 'https://github.com/example/my.project/pull/42',
     'git@github.com:example/my.project.git', 'ssh://git@github.com:22/example/my.project.git'])
     assert.equal(githubUrl(url), expected)
-  for (const url of [undefined, '', 'https://gitlab.example/example/project.git', 'https://github.com.example/a/b', 'ftps://user:secret@github.com/a/b'])
+  for (const url of [undefined, '', 'https://gitlab.example/example/project.git', 'https://github.com.example/a/b',
+    'https://mirror.example?auth=alice@github.com/secret/project.git', 'https://mirror.example#alice@github.com/secret/project.git', 'ftps://user:secret@github.com/a/b'])
     assert.equal(githubUrl(url), undefined)
 })
 
@@ -245,6 +246,7 @@ test('the Copilot directory records only the repository identity', () => {
     git(checkout, 'remote', 'add', 'origin', 'https://user:secret@github.com/example/project.git')
     writeFileSync(join(checkout, 'AGENTS.md'), 'checkout')
     git(checkout, 'config', 'url.https://mirror.example/.insteadOf', 'https://user:secret@github.com/')
+    git(checkout, 'config', '--add', 'remote.origin.url', 'https://github.com/example/backup.git')
     git(plain, 'init', '--quiet')
     process.env.GIT_DIR = join(root, 'elsewhere')
     identifyRepository(target, undefined, checkout)
@@ -254,9 +256,11 @@ test('the Copilot directory records only the repository identity', () => {
     assert.deepEqual(readdirSync(target), ['.git'])
     assert.equal(existsSync(join(target, '.git', 'hooks')), false)
     assert.equal(existsSync(join(root, 'elsewhere')), false)
-    // No origin: the review still runs, only unlisted.
+    // No origin: the review still runs, unlisted and without finding a checkout above it.
+    git(root, 'init', '--quiet')
     identifyRepository(unlinked, undefined, plain)
-    assert.deepEqual(readdirSync(unlinked), [])
+    assert.equal(git(unlinked, 'rev-parse', '--show-cdup'), '')
+    assert.equal(git(unlinked, 'remote'), '')
   } finally {
     if (saved === undefined) delete process.env.GIT_DIR
     else process.env.GIT_DIR = saved

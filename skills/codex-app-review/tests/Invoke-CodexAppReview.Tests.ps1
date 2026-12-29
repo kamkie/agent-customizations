@@ -374,8 +374,14 @@ rl.on("line", (line) => {
             }
         }
         $nodeExe = (Get-Command node.exe).Source
+        # A junction outside the checkout that leads into it.
+        $hostileLink = Join-Path $sandbox 'linked-bin'
+        $null = New-Item -ItemType Junction -Path $hostileLink -Target $repo
+        Set-Content -LiteralPath (Join-Path $repo 'git.exe') -Value 'not a program'
         foreach ($case in @(
                 @{ Path = ".;;$trustedBin;$env:PATH"; Exit = 0; Label = 'trusted launcher on PATH' },
+                @{ Path = "$repo;$hostileLink;$trustedBin;$env:PATH"; Exit = 0; Label = 'checkout on PATH before a trusted launcher' },
+                @{ Path = "$repo;$hostileLink;$(Split-Path -Parent (Get-Command git.exe).Source)"; Exit = 1; Label = 'only the checkout on PATH' },
                 @{ Path = ".;$(Split-Path -Parent (Get-Command git.exe).Source)"; Exit = 1; Label = 'no launcher on PATH' })) {
             $localRun = Invoke-ProcessCaptured -FilePath $nodeExe -WorkingDirectory $repo -Arguments @($nodeRunner, '--commit', $headSha, '--json') -EnvOverrides @{
                 PATH = $case.Path; CODEX_APP_REVIEW_BIN = ''; HOSTILE_MARK = $hostileMark
@@ -383,6 +389,8 @@ rl.on("line", (line) => {
             Assert-True (-not (Test-Path -LiteralPath $hostileMark)) "The checkout supplied the Codex launcher ($($case.Label))."
             Assert-True ($localRun.ExitCode -eq $case.Exit) "Unexpected exit $($localRun.ExitCode) ($($case.Label)): $($localRun.Stderr)"
         }
+        [IO.Directory]::Delete($hostileLink)
+        Remove-Item -LiteralPath (Join-Path $repo 'git.exe')
         Remove-Item -LiteralPath (Join-Path $repo 'codex.cmd')
         Remove-Item -LiteralPath (Join-Path $repo 'node_modules') -Recurse
     }

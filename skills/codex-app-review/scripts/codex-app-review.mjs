@@ -244,22 +244,51 @@ function parseArgs(argv) {
   return opts;
 }
 
-// Windows lookups by bare name (where.exe, cmd.exe, process creation) try the
-// current directory first, so a reviewed checkout could supply the program.
-// Search only absolute PATH entries instead.
+// Programs must not come from the code under review. Bare names are looked up in
+// the current directory first on Windows, and npm scripts put the checkout's
+// node_modules/.bin on PATH, so judge each candidate by its real location.
+const checkouts = new Set();
+
+function excludeCheckout(dir) {
+  for (let current = canonicalCwd(dir); ; current = path.dirname(current)) {
+    if (fs.existsSync(path.join(current, ".git"))) {
+      checkouts.add(current);
+      return;
+    }
+    if (path.dirname(current) === current) return;
+  }
+}
+
+function insideCheckout(file) {
+  const real = fs.realpathSync.native(file);
+  return [...checkouts].some((checkout) => {
+    const relative = path.relative(checkout, real);
+    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  });
+}
+
 function findOnPath(file, requiredBeside = file) {
   const entries = (process.env.PATH ?? "").split(path.delimiter).map((entry) => entry.trim().replace(/^"(.*)"$/, "$1"));
   return entries
     .filter((entry) => path.isAbsolute(entry) && fs.existsSync(path.join(entry, requiredBeside)))
     .map((entry) => path.join(entry, file))
-    .find((candidate) => fs.existsSync(candidate));
+    .find((candidate) => fs.existsSync(candidate) && !insideCheckout(candidate));
 }
 
-const GIT = process.platform === "win32" ? findOnPath("git.exe") : "git";
+let gitPath;
+
+function findGit() {
+  gitPath ??= findOnPath(process.platform === "win32" ? "git.exe" : "git");
+  if (!gitPath) {
+    throw new Error("Cannot find git on PATH outside the reviewed checkout.");
+  }
+  return gitPath;
+}
 
 function tryGit(cwd, args) {
+  const git = findGit();
   try {
-    return execFileSync(GIT, args, {
+    return execFileSync(git, args, {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"]
@@ -290,6 +319,8 @@ function resolveScope(cwd, opts) {
   if (!fs.existsSync(cwd)) {
     throw new Error(`Working directory does not exist: ${cwd}`);
   }
+  excludeCheckout(process.cwd());
+  excludeCheckout(cwd);
   const gitTop = tryGit(cwd, ["rev-parse", "--show-toplevel"]);
   const effectiveCwd = !opts.noGitRoot && gitTop ? canonicalCwd(gitTop) : canonicalCwd(cwd);
   const repoName = path.basename(effectiveCwd);
@@ -524,8 +555,11 @@ function resolveCodexSpawnSpec() {
     return { command: override, args: ["app-server"], shell: false };
   }
 
+  const missing = "Cannot find codex on PATH outside the reviewed checkout. Install the Codex CLI or set CODEX_APP_REVIEW_BIN.";
   if (process.platform !== "win32") {
-    return { command: "codex", args: ["app-server"], shell: false };
+    const command = findOnPath("codex");
+    if (!command) throw new Error(missing);
+    return { command, args: ["app-server"], shell: false };
   }
 
   // On Windows, prefer invoking the underlying npm JS launcher directly via node
@@ -538,7 +572,7 @@ function resolveCodexSpawnSpec() {
   if (exePath) {
     return { command: exePath, args: ["app-server"], shell: false };
   }
-  throw new Error("Cannot find codex on PATH. Install the Codex CLI or set CODEX_APP_REVIEW_BIN.");
+  throw new Error(missing);
 }
 
 function shorten(text, max = 100) {

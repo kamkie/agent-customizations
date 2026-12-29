@@ -1,8 +1,8 @@
 import {spawn, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {existsSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
+import {existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
 import {homedir, tmpdir} from 'node:os'
-import {dirname, join, resolve} from 'node:path'
+import {dirname, isAbsolute, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {family, ids, matchesModel} from './panel-policy.mjs'
 
@@ -135,16 +135,24 @@ export function decode(route, name, stdout, marker) {
 
 // Prefer a sibling installed in the same agent home. A repository checkout is
 // not trusted to supply the reviewer that judges it.
-export function codexReviewScript(env = process.env, home = homedir(), skillDir = dirname(dirname(primitive))) {
+export function codexReviewScript(env = process.env, home = homedir(), skillDir = dirname(dirname(primitive)), checkout = process.cwd()) {
   const agyDir = env.ANTIGRAVITY_CONFIG_DIR || join(home, '.gemini', 'config')
   const homes = [env.CLAUDE_CONFIG_DIR || join(home, '.claude'), env.COPILOT_HOME || join(home, '.copilot'),
     join(agyDir, 'plugins', 'agent-customizations'), agyDir]
   const skillsRoot = dirname(skillDir)
   const normalized = path => path.replace(/[\\/]+$/, '').toLowerCase()
   const sibling = homes.filter(path => normalized(join(path, 'skills')) === normalized(skillsRoot))
+  let root = realpathSync.native(checkout)
+  while (!existsSync(join(root, '.git')) && dirname(root) !== root) root = dirname(root)
+  // An agent home, or a link in one, can lead into the checkout.
+  const outside = path => {
+    const step = relative(root, realpathSync.native(path))
+    return dirname(root) === root || isAbsolute(step) || /^\.\.([\\/]|$)/.test(step)
+  }
   const script = [...sibling, ...homes]
-    .map(path => join(path, 'skills', 'codex-app-review', 'scripts', 'codex-app-review.mjs')).find(path => existsSync(path))
-  if (!script) throw Error('Install the codex-app-review skill before reviewing with Codex')
+    .map(path => join(path, 'skills', 'codex-app-review', 'scripts', 'codex-app-review.mjs'))
+    .find(path => existsSync(path) && outside(path))
+  if (!script) throw Error('Install the codex-app-review skill outside the reviewed checkout before reviewing with Codex')
   return script
 }
 

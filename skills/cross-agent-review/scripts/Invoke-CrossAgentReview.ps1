@@ -321,8 +321,13 @@ if ($Direction -eq 'to-codex') {
     $ownRoot = [IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
     $reviewScript = @($skillRoots | Where-Object { $_ -eq $ownRoot }) + $skillRoots |
         ForEach-Object { Join-Path $_ 'codex-app-review/scripts/codex-app-review.mjs' } |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-    if (-not $reviewScript) { Exit-Failed 'Install the codex-app-review skill before reviewing with Codex.' }
+        Where-Object {
+            if (-not (Test-Path -LiteralPath $_ -PathType Leaf)) { return $false }
+            # An agent home, or a link in one, can lead into the checkout.
+            $real = & node -p 'const f=require("node:fs"),p=require("node:path"),[r,s]=process.argv.slice(1).map(x=>f.realpathSync.native(x)),d=p.relative(r,s);p.isAbsolute(d)||d.split(p.sep)[0]===".."' $repo $_
+            $real -eq 'true'
+        } | Select-Object -First 1
+    if (-not $reviewScript) { Exit-Failed 'Install the codex-app-review skill outside the reviewed checkout before reviewing with Codex.' }
 
     $reviewArguments = @($reviewScript, '--cwd', $repo, '--base', $reviewBase,
         '--focus-file', (Resolve-Path -LiteralPath $FocusFile).ProviderPath, '--client-name', 'cross-agent-review', '--json')

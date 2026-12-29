@@ -312,6 +312,21 @@ console.log(JSON.stringify({status: 'completed', base: value('--base'), head: 'H
     $pinned = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
     Assert-True ($pinned.ExitCode -eq 0 -and $pinned.Stderr.Contains('Thread ready')) "Missing live Codex progress: $($pinned.Stderr)"
     Assert-True (($pinned.Stdout | ConvertFrom-Json).verdict -eq 'No defects. gpt-6.3-astra') 'Missing Codex verdict.'
+    # A home that links into the checkout must not supply the reviewer.
+    $trustedScript = Join-Path $fakeCopilotHome 'skills/codex-app-review/scripts/codex-app-review.mjs'
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $trustedScript) -Force
+    $codexReport.Replace('HEAD_SHA', $env:FAKE_PR_HEAD).Replace('No defects. ', 'Trusted. ') | Set-Content $trustedScript
+    $installedSkill = "$testRoot/skills/codex-app-review"
+    $hostileSkill = Join-Path $target '.git/hostile-skill'
+    Move-Item -LiteralPath $installedSkill -Destination $hostileSkill
+    $null = New-Item -ItemType Junction -Path $installedSkill -Target $hostileSkill
+    try {
+        $linkedRun = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
+        Assert-True (($linkedRun.Stdout | ConvertFrom-Json).verdict -like 'Trusted.*') "The checkout supplied the reviewer: $($linkedRun.Stderr)"
+    } finally {
+        [IO.Directory]::Delete((Resolve-Path -LiteralPath $installedSkill).ProviderPath)
+        Move-Item -LiteralPath $hostileSkill -Destination $installedSkill
+    }
     $codexReport | Set-Content $codexScript
     $wrongRange = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile)
     Assert-True ($wrongRange.ExitCode -eq 1 -and $wrongRange.Stderr.Contains('different range')) 'A review of another range was accepted.'

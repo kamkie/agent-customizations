@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import {appClient, configuredFor, publishReview, readAppConfig} from '../scripts/github-review.mjs'
 import {authorPull,validateArgs} from '../scripts/github-pr.mjs'
 import assert from 'node:assert/strict'
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
@@ -483,13 +483,18 @@ test('the Codex review script comes from an agent home, never from the reviewed 
   try {
     const checkout = join(home, 'repo')
     install(checkout)
-    const from = base => codexReviewScript({}, home, join(base, 'skills', 'cross-agent-review'))
+    mkdirSync(join(checkout, '.git'))
+    const from = (base, env = {}) => codexReviewScript(env, home, join(base, 'skills', 'cross-agent-review'), join(checkout, 'skills'))
     assert.throws(() => from(checkout), /Install the codex-app-review skill/)
     const copilot = install(join(home, '.copilot'))
     assert.equal(from(join(home, '.codex')), copilot)
     const claude = install(join(home, '.claude'))
     assert.equal(from(checkout), claude)
     assert.equal(from(join(home, '.copilot')), copilot)
+    assert.equal(from(checkout, {CLAUDE_CONFIG_DIR: checkout}), copilot)
+    const linked = join(home, 'linked')
+    symlinkSync(checkout, linked, 'junction')
+    assert.equal(from(checkout, {CLAUDE_CONFIG_DIR: linked}), copilot)
   } finally { rmSync(home, {recursive:true}) }
 })
 

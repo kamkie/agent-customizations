@@ -779,6 +779,7 @@ async function runTurn(client, threadId, startFn) {
   const buffered = [];
   let lastAgentMessage = "";
   const finalAnswers = [];
+  let reportsPhase = false;
   let reviewText = "";
   const commandsRun = [];
   let errorObj = null;
@@ -822,6 +823,7 @@ async function runTurn(client, threadId, startFn) {
           commandsRun.push(item.command);
         } else if (item.type === "agentMessage" && typeof item.text === "string") {
           lastAgentMessage = item.text;
+          if (item.phase) reportsPhase = true;
           if (item.phase === "final_answer") finalAnswers.push(item.text);
         } else if (item.type === "exitedReviewMode" && typeof item.review === "string") {
           reviewText = item.review;
@@ -887,7 +889,7 @@ async function runTurn(client, threadId, startFn) {
       status,
       // A Stop hook can add a closing message after the answer, so keep every
       // final answer. Older servers report no phase; use their last message.
-      reviewText: reviewText || finalAnswers.join("\n\n") || lastAgentMessage,
+      reviewText: reviewText || finalAnswers.join("\n\n") || (reportsPhase ? "" : lastAgentMessage),
       commandsRun,
       error: status === "completed" ? (finalTurn?.error ?? null) : (finalTurn?.error ?? errorObj ?? null)
     };
@@ -993,10 +995,10 @@ async function main() {
       reviewText: result.reviewText
     };
 
+    if (result.status === "completed" && !result.reviewText.trim()) {
+      throw new Error("Codex finished without a final answer.");
+    }
     if (opts.outputFile && result.status === "completed") {
-      if (!result.reviewText?.trim()) {
-        throw new Error("Codex returned no final message.");
-      }
       fs.writeFileSync(opts.outputFile, result.reviewText, "utf8");
     }
 

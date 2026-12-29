@@ -134,7 +134,9 @@ rl.on("line", (line) => {
       send({ method: "item/started", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
       send({ method: "item/completed", params: { threadId: tid, item: { type: "commandExecution", command: "git diff" } } });
       const say = (text, phase) => send({ method: "item/completed", params: { threadId: tid, item: { type: "agentMessage", text, phase } } });
-      if (behavior === "stop-hook") {
+      if (behavior === "commentary-only") {
+        say("I am checking the diff.", "commentary");
+      } else if (behavior === "stop-hook") {
         say("I will finish with ANOTHER ROUND: later.", "commentary");
         say("VERDICT intro v3: CHANGES\nBLOCKING: fix the title.", "final_answer");
         say("**Next:** no further action required", "final_answer");
@@ -353,8 +355,13 @@ rl.on("line", (line) => {
     $looseReview = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--configured-sandbox')
     Assert-True ($looseReview.ExitCode -eq 2) 'A review accepted a non-read-only sandbox.'
 
-    # 5b4. A failed turn reports its cause last and saves no reply
+    # 5b3b. Commentary alone is not an answer
     Remove-Item -LiteralPath $replyFile
+    $silentRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'commentary-only' }
+    Assert-True ($silentRun.ExitCode -eq 1 -and $silentRun.Stderr.Contains('without a final answer')) "Accepted commentary as the answer: $($silentRun.Stdout)"
+    Assert-True (-not (Test-Path -LiteralPath $replyFile)) 'Commentary was saved as a reply.'
+
+    # 5b4. A failed turn reports its cause last and saves no reply
     $failedRun = Invoke-NodeRunner $memberArgs @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'turn-failed' }
     Assert-True ($failedRun.ExitCode -eq 1 -and $failedRun.Stderr.Trim().EndsWith('Failed: 429 quota exceeded')) "Lost the failure cause: $($failedRun.Stderr)"
     Assert-True (-not (Test-Path -LiteralPath $replyFile)) 'A failed turn saved a reply.'

@@ -163,6 +163,22 @@ test('changed file selection handles removal, addition and local collisions', t 
   run(pack, process.execPath, ['--test'])
 })
 
+test('a case-only source rename leaves the original selection intact', t => {
+  const {root, git, cli, commit, source, folder, manifest, save, first, exportTo} = lab(t)
+  const pack = join(root, 'consumer')
+  exportTo(pack)
+  git(pack, 'init', '-q')
+  commit(pack, 'selection')
+  git(folder, 'mv', 'guide.md', 'temporary.md')
+  git(folder, 'mv', 'temporary.md', 'Guide.md')
+  manifest.requires = ['Guide.md']
+  save()
+  commit(source, 'change only the case')
+  assert.throws(() => cli('update', '--repo', source, '--rev', 'HEAD', '--from', pack), /Case-only rename/)
+  assert.deepEqual(cli('status', '--from', pack), {revision: first, changes: []})
+  assert.equal(git(pack, 'status', '--porcelain'), '')
+})
+
 test('a Windows checkout can verify and update a CRLF copy', t => {
   const {root, source, folder, git, commit, exportTo, cli} = lab(t)
   const pack = join(root, 'exported')

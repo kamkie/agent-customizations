@@ -143,6 +143,13 @@ function reconcile(dir, path, previous, current, next) {
 function update({repo, rev, from, preview}) {
   const {base, changes} = inspect(from, repo)
   const next = release(repo, rev)
+  const paths = new Set([...base.files.keys(), ...next.files.keys()])
+  const names = new Map()
+  for (const path of paths) {
+    const key = path.toLowerCase()
+    requireValue(!names.has(key), 'Case-only rename: ' + names.get(key) + ' to ' + path)
+    names.set(key, path)
+  }
   const dir = mkdtempSync(join(tmpdir(), 'sdlc-update-'))
   try {
     const before = join(dir, 'before')
@@ -150,7 +157,7 @@ function update({repo, rev, from, preview}) {
     mkdirSync(before)
     mkdirSync(after)
     const changed = []
-    for (const path of new Set([...base.files.keys(), ...next.files.keys()])) {
+    for (const path of paths) {
       const current = local(from, path)
       const result = reconcile(dir, path, base.files.get(path), current, next.files.get(path))
       if (current === result) continue

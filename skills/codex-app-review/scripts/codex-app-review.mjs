@@ -948,6 +948,12 @@ function describeRejection(err) {
   return describeErrors(detail && typeof detail === "object" ? [own, { message: own.message, ...detail }] : [own]);
 }
 
+// Only the whole first line counts: a later one can be a quotation.
+function readOutcome(text) {
+  const first = text.trimStart().split(/\r?\n/, 1)[0].replace(/[*_`#]/g, "").trim();
+  return /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(first)?.[1].toLowerCase() ?? null;
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   let client = null;
@@ -1041,6 +1047,7 @@ async function main() {
       status: result.status,
       commandsRunCount: result.commandsRun.length,
       error: result.error,
+      reviewOutcome,
       reviewText: result.reviewText
     };
 
@@ -1048,11 +1055,12 @@ async function main() {
       throw new Error("Codex finished without a final answer.");
     }
     // A refusal is also a completed turn. Do not count it as a review.
+    let reviewOutcome = null;
     if (result.status === "completed" && opts.mode === "adversarial" && !opts.prompt) {
-      const outcome = /^\W*REVIEW OUTCOME:\W*(findings|no findings|unable to review)\b/im.exec(result.reviewText)?.[1].toLowerCase();
-      if (!outcome || outcome === "unable to review") {
+      reviewOutcome = readOutcome(result.reviewText);
+      if (!reviewOutcome || reviewOutcome === "unable to review") {
         logStderr(`Codex answered: ${shorten(result.reviewText, 400)}`);
-        throw new Error(outcome ? "Codex reported that it could not review the changes." : "Codex answered without stating a review outcome.");
+        throw new Error(reviewOutcome ? "Codex reported that it could not review the changes." : "Codex did not start its answer with a review outcome.");
       }
     }
     if (opts.outputFile && result.status === "completed") {

@@ -155,6 +155,7 @@ export async function codexReview({name}, context, cwd, run = execute, script) {
   const report = JSON.parse(stdout)
   if (report.status !== 'completed') throw Error('Codex did not complete the review')
   if (report.base !== base || report.head !== head) throw Error('Reviewer range mismatch')
+  if (!report.reviewOutcome) throw Error('The installed codex-app-review skill does not report a review outcome; update it')
   return checked(name, null, report.reviewText)
 }
 

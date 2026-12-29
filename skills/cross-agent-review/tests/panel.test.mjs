@@ -452,7 +452,7 @@ test('direct Claude reviews carry a visible origin and a recognizable session na
 
 test('Codex reviews use the persisted app thread and reject a wrong range or incomplete turn', async () => {
   const context = {base:'abc', head:'def', pr:42, first:true, focus:'Original goal'}
-  const report = {status:'completed', base:'abc', head:'def', reviewText:'No defects.\nANOTHER ROUND: no'}
+  const report = {status:'completed', base:'abc', head:'def', reviewOutcome:'no findings', reviewText:'No defects.\nANOTHER ROUND: no'}
   const review = async (reply, inspect = () => {}) => {
     const dir = mkdtempSync(join(tmpdir(), 'codex-review-'))
     try {
@@ -474,6 +474,7 @@ test('Codex reviews use the persisted app thread and reject a wrong range or inc
   await assert.rejects(review({...report, head:'moved'}), /range mismatch/)
   await assert.rejects(review({...report, status:'interrupted'}), /did not complete/)
   await assert.rejects(review({...report, reviewText:''}), /No verdict/)
+  await assert.rejects(review({...report, reviewOutcome:undefined}), /does not report a review outcome/)
 })
 
 test('the Codex review script comes from an agent home, never from the reviewed checkout', () => {

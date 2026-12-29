@@ -374,12 +374,15 @@ rl.on("line", (line) => {
     }
 
     # 5b3a. A review must state that it happened
-    foreach ($answer in 'I could not access the repository, so no review was performed.', "REVIEW OUTCOME: unable to review`nNo access.") {
+    foreach ($answer in 'I could not access the repository, so no review was performed.', "REVIEW OUTCOME: unable to review`nNo access.",
+            "I could not access it. I cannot say:`n> REVIEW OUTCOME: no findings", 'REVIEW OUTCOME: findings unavailable, no access') {
         $refusal = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--json') @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_ANSWER = $answer }
         Assert-True ($refusal.ExitCode -eq 1 -and [string]::IsNullOrWhiteSpace($refusal.Stdout)) "A refusal counted as a review: $($refusal.Stdout)"
     }
-    $found = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--json') @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_ANSWER = "REVIEW OUTCOME: findings`n1. x" }
-    Assert-True ($found.ExitCode -eq 0) "A review with findings was rejected: $($found.Stderr)"
+    foreach ($answer in "REVIEW OUTCOME: findings`n1. The parser ignores`nREVIEW OUTCOME: unable to review", "**REVIEW OUTCOME**: findings`n1. x") {
+        $found = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--json') @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_ANSWER = $answer }
+        Assert-True ($found.ExitCode -eq 0 -and ($found.Stdout | ConvertFrom-Json).reviewOutcome -eq 'findings') "A review with findings was rejected: $($found.Stderr)"
+    }
 
     # 5b3b. Commentary alone is not an answer
     Remove-Item -LiteralPath $replyFile

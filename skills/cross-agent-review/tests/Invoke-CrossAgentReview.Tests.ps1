@@ -306,7 +306,7 @@ exit 0
 const value = name => process.argv[process.argv.indexOf(name) + 1]
 if (!process.argv.includes('--json') || !value('--focus-file')) process.exit(1)
 console.error('[codex-app-review] Thread ready: thread-1')
-console.log(JSON.stringify({status: 'completed', base: value('--base'), head: 'HEAD_SHA', reviewText: 'No defects. ' + value('--model')}))
+console.log(JSON.stringify({status: 'completed', base: value('--base'), head: 'HEAD_SHA', reviewOutcome: 'no findings', reviewText: 'No defects. ' + value('--model')}))
 '@
     $codexReport.Replace('HEAD_SHA', $env:FAKE_PR_HEAD) | Set-Content $codexScript
     $pinned = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
@@ -327,6 +327,9 @@ console.log(JSON.stringify({status: 'completed', base: value('--base'), head: 'H
         if (Test-Path -LiteralPath $installedSkill) { (Get-Item -LiteralPath $installedSkill).Delete() }
         Move-Item -LiteralPath $hostileSkill -Destination $installedSkill
     }
+    $codexReport.Replace('HEAD_SHA', $env:FAKE_PR_HEAD).Replace("reviewOutcome: 'no findings', ", '') | Set-Content $codexScript
+    $oldRunner = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile)
+    Assert-True ($oldRunner.ExitCode -eq 1 -and $oldRunner.Stderr.Contains('review outcome')) 'A report without an outcome was accepted.'
     $codexReport | Set-Content $codexScript
     $wrongRange = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile)
     Assert-True ($wrongRange.ExitCode -eq 1 -and $wrongRange.Stderr.Contains('different range')) 'A review of another range was accepted.'

@@ -338,6 +338,9 @@ if ($Direction -eq 'to-codex') {
         if ($report.base -ne $reviewBase -or $report.head -ne $reviewHead) {
             Exit-Failed 'Codex reviewed a different range. Discard this round.'
         }
+        if (-not $report.PSObject.Properties['reviewOutcome'] -or -not $report.reviewOutcome) {
+            Exit-Failed 'The installed codex-app-review skill does not report a review outcome; update it.'
+        }
         [Console]::Error.WriteLine($verdict)
     } else {
         # codex-app-review ends every failed run with its complete cause.

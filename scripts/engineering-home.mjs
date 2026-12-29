@@ -97,7 +97,10 @@ function snapshot({repo, rev, out, home}) {
   // Build next to the destination and publish the complete directory in one rename.
   const stage = mkdtempSync(join(dirname(out), '.engineering-'))
   try {
-    const target = home ? join(stage, 'sdlc') : stage
+    // Keep the staging area private, but create the export with the user's umask.
+    const output = join(stage, 'output')
+    mkdirSync(output)
+    const target = home ? join(output, 'sdlc') : output
     for (const [path, value] of files) write(target, path, value)
     if (home) {
       for (const name of ['README.md', 'AGENTS.md', 'CLAUDE.md']) {
@@ -107,15 +110,14 @@ function snapshot({repo, rev, out, home}) {
         for (const [, path] of page.matchAll(/\]\(sdlc\/([^)]+)\)/g)) {
           requireValue(files.has(path), 'Missing starter link target: ' + path)
         }
-        write(stage, name, page)
+        write(output, name, page)
       }
     }
     requireValue(!lstatSync(out, {throwIfNoEntry: false}), 'Destination already exists: ' + out)
-    renameSync(stage, out)
+    renameSync(output, out)
     return {revision: metadata.revision, directory: home ? join(out, 'sdlc') : out, count: files.size}
-  } catch (error) {
+  } finally {
     rmSync(stage, {recursive: true})
-    throw error
   }
 }
 

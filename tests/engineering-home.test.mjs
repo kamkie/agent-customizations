@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import test from 'node:test'
@@ -69,6 +69,9 @@ test('standalone home comes from committed files and runs disconnected', t => {
   const out = join(root, 'project portfolio')
   put(join(folder, 'README.md'), 'Uncommitted working notes')
   const pack = exportTo(out, '--home').directory
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(out).mode & 0o777, statSync(home).mode & 0o777)
+  }
   assert.deepEqual(readdirSync(out).sort(), ['AGENTS.md', 'CLAUDE.md', 'README.md', 'sdlc'])
   assert.match(read(join(out, 'AGENTS.md')), /sdlc\/README.md/)
   assert.doesNotMatch(read(join(out, 'AGENTS.md')), /handoff\.md/)
@@ -258,13 +261,15 @@ test('a case-only source rename leaves the original selection intact', t => {
 
 test('CRLF, forced colors and external diff preferences leave updates usable', t => {
   const {root, source, folder, git, commit, exportTo, cli} = lab(t)
+  const project = join(root, 'project')
+  exportTo(project)
+  git(project, 'init', '-q')
+  commit(project, 'adopt')
   const pack = join(root, 'exported')
-  exportTo(pack)
-  git(pack, 'init', '-q')
-  git(pack, 'config', 'core.autocrlf', 'true')
-  commit(pack, 'adopt')
+  git(root, 'clone', '-q', '--config', 'core.autocrlf=true', project, pack)
   const guide = join(pack, 'guide.md')
-  put(guide, 'Read locally\r\n')
+  assert.equal(read(guide), 'Read locally\r\n')
+  assert.equal(git(pack, 'status', '--porcelain'), '')
   assert.deepEqual(cli('status', '--from', pack).changes, [])
   put(join(folder, 'guide.md'), 'Updated locally\n')
   commit(source, 'refresh')

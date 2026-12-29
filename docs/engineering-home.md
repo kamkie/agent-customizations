@@ -41,7 +41,9 @@ repository. Leave project access, tooling and delivery decisions with its owner.
 A colleague can change a guide in an ordinary project review. The maintainer
 can inspect differences from the last import, preview a new revision and
 apply it on a consumer branch. Set `$next` to the chosen revision present
-in the source checkout.
+in the source checkout. Commit any local edits to the selected paths
+separately so reverting the import keeps them. Both preview and update
+report pending changes there. Other files stay outside the update.
 
 ```powershell
 $selection = '../catalog/tools/sdlc'

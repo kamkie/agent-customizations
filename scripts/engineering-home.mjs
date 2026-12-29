@@ -150,6 +150,10 @@ function update({repo, rev, from, preview}) {
     requireValue(!names.has(key), 'Case-only rename: ' + names.get(key) + ' to ' + path)
     names.set(key, path)
   }
+  // A later revert can restore only changes that preceded the import commit.
+  const pending = git(from, ['--literal-pathspecs', 'status', '--porcelain=v1',
+    '--untracked-files=all', '--ignored', '--', ...paths])
+  requireValue(!pending, 'Uncommitted selection paths. Save local work separately before import:\n' + pending)
   const dir = mkdtempSync(join(tmpdir(), 'sdlc-update-'))
   try {
     const before = join(dir, 'before')

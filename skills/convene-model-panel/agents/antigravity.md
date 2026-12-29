@@ -13,7 +13,7 @@ $node = (Get-Command node.exe).Source
         '--prompt', $prompt, '--output-file', "$round/reply-$member.md", '--json')
 ```
 
-Keep the thread ID from the `Thread ready:` line of the job log. On resumed rounds run the same command with `'--resume', '<thread-id>'` added. A failed run exits nonzero and writes no reply.
+Keep the thread ID from the `Thread ready:` line of the job log. On resumed rounds run the same command with `'--resume', '<thread-id>'` added. A failed run exits nonzero and writes no reply. When it reports that the thread has an active writer, the thread is open elsewhere, such as in Codex Desktop: start a fresh thread for the round.
 
 With the Claude CLI: load `claude-runner` to resolve `$claudeRunner` (`scripts/Invoke-ClaudeRunner.ps1`). Keep the exchange folder inside `$workdir` (confirmed with `git check-ignore`, or `$workdir` itself) so headless `claude -p` can read `$round/brief.md`, and pass `-PermissionMode dontAsk` with `-AllowedTools` covering the read/search tools (plus any diagnostic commands) the round needs:
 

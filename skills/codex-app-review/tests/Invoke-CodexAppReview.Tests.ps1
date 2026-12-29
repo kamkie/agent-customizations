@@ -366,6 +366,13 @@ rl.on("line", (line) => {
     $looseReview = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--configured-sandbox')
     Assert-True ($looseReview.ExitCode -eq 2) 'A review accepted a non-read-only sandbox.'
 
+    foreach ($extra in @('--no-git-root'), @()) {
+        $noGit = Invoke-ProcessCaptured -FilePath (Get-Command node).Source -Arguments (@($nodeRunner, '--cwd', $sandbox, '--prompt', 'x', '--json') + $extra) -EnvOverrides @{
+            CODEX_APP_REVIEW_BIN = $fakeServer; PATH = $sandbox
+        }
+        Assert-True ($noGit.ExitCode -eq 0) "A custom prompt required Git: $($noGit.Stderr)"
+    }
+
     # 5b3a. A review must state that it happened
     foreach ($answer in 'I could not access the repository, so no review was performed.', "REVIEW OUTCOME: unable to review`nNo access.") {
         $refusal = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--json') @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_ANSWER = $answer }

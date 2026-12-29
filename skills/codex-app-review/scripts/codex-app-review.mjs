@@ -321,7 +321,15 @@ function resolveScope(cwd, opts) {
   }
   excludeCheckout(process.cwd());
   excludeCheckout(cwd);
-  const gitTop = tryGit(cwd, ["rev-parse", "--show-toplevel"]);
+  let gitTop = null;
+  if (!(opts.prompt && opts.noGitRoot)) {
+    try {
+      gitTop = tryGit(cwd, ["rev-parse", "--show-toplevel"]);
+    } catch (err) {
+      // Only a review of Git changes needs Git.
+      if (!opts.prompt) throw err;
+    }
+  }
   const effectiveCwd = !opts.noGitRoot && gitTop ? canonicalCwd(gitTop) : canonicalCwd(cwd);
   const repoName = path.basename(effectiveCwd);
 

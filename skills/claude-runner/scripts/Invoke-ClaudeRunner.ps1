@@ -25,6 +25,8 @@ param(
     [switch]$ContinueLatest,
     [int]$FromPr,
     [string]$Name,
+    [ValidatePattern("^[a-z][a-z0-9-]*$")]
+    [string]$Entrypoint,
 
     [string]$WorkingDirectory = (Get-Location).Path,
     [string]$ClaudeConfigDirectory,
@@ -563,9 +565,13 @@ Write-Host ("[claude-runner] log mode: {0}" -f ($(if ($shouldAppendLog) { "appen
 $writer = [System.IO.StreamWriter]::new($LogPath, $shouldAppendLog, $utf8NoBom)
 $hadClaudeConfigDirectory = Test-Path Env:CLAUDE_CONFIG_DIR
 $previousClaudeConfigDirectory = $env:CLAUDE_CONFIG_DIR
+$previousEntrypoint = $env:CLAUDE_CODE_ENTRYPOINT
 
 try {
     $env:CLAUDE_CONFIG_DIR = $resolvedClaudeConfigDirectory
+    if ($Entrypoint) {
+        $env:CLAUDE_CODE_ENTRYPOINT = $Entrypoint
+    }
     Push-Location -LiteralPath $resolvedWorkingDirectory
     try {
         $renderLine = {
@@ -593,6 +599,11 @@ try {
         $env:CLAUDE_CONFIG_DIR = $previousClaudeConfigDirectory
     } else {
         Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue
+    }
+    if ($null -eq $previousEntrypoint) {
+        Remove-Item Env:CLAUDE_CODE_ENTRYPOINT -ErrorAction SilentlyContinue
+    } else {
+        $env:CLAUDE_CODE_ENTRYPOINT = $previousEntrypoint
     }
 }
 

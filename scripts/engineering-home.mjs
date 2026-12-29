@@ -178,6 +178,7 @@ function update({repo, rev, from, preview, resolved = []}) {
     // selection stay out of the patch. The consumer controls staging.
     if (changed.length) {
       const input = git(dir, ['diff', '--no-index', '--binary', '--no-renames',
+        '--no-ext-diff', '--no-textconv', '--no-color',
         '--src-prefix=a/', '--dst-prefix=b/', '--', 'before', 'after'], {allowed: [1]})
       const top = git(from, ['rev-parse', '--show-toplevel']).trim()
       const folder = git(from, ['rev-parse', '--show-prefix']).trim()

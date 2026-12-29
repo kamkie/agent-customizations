@@ -237,7 +237,7 @@ test('a case-only source rename leaves the original selection intact', t => {
   assert.equal(git(pack, 'status', '--porcelain'), '')
 })
 
-test('a Windows checkout can verify and update a CRLF copy', t => {
+test('CRLF, forced colors and external diff preferences leave updates usable', t => {
   const {root, source, folder, git, commit, exportTo, cli} = lab(t)
   const pack = join(root, 'exported')
   exportTo(pack)
@@ -249,6 +249,8 @@ test('a Windows checkout can verify and update a CRLF copy', t => {
   assert.deepEqual(cli('status', '--from', pack).changes, [])
   put(join(folder, 'guide.md'), 'Updated locally\n')
   commit(source, 'refresh')
+  put(join(root, 'empty.gitconfig'), '[color]\n  ui = always\n[diff]\n  external = missing-diff-tool\n')
+  cli('update', '--repo', source, '--from', pack, '--rev', 'HEAD', '--preview')
   cli('update', '--repo', source, '--from', pack, '--rev', 'HEAD')
   assert.equal(read(guide).trim(), 'Updated locally')
   assert.deepEqual(cli('status', '--from', pack, '--repo', source).changes, [])

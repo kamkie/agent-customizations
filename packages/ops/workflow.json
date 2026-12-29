@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "ops",
+  "entry": "README.md",
+  "requires": [
+    "evidence.md",
+    "outcome/queries.yml",
+    "migration/restore.sh",
+    "fixtures/test_isolation.py"
+  ],
+  "examples": {
+    "outcome": {
+      "guide": "outcome/README.md",
+      "test": "outcome/outcome.test.mjs"
+    },
+    "workload": {
+      "guide": "workload/README.md",
+      "test": "workload/workload.test.mjs"
+    },
+    "migration": {
+      "guide": "migration/README.md",
+      "test": "migration/migration.test.mjs"
+    },
+    "fixtures": {
+      "guide": "fixtures/README.md",
+      "test": "fixtures/fixtures.test.mjs"
+    }
+  }
+}

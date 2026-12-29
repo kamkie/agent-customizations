@@ -121,6 +121,8 @@ deployment targets.
   [conditional reads](external-references/batches.md#conditional-reads).
 - [Technology workflows](packages/technologies/README.md) — dependency
   discovery, remediation and verification across source, artifact and runtime.
+- [Operational evidence and recovery](packages/ops/README.md) — workload
+  identity, outcome checks, migration recovery and isolated test data.
 - `scripts/verify.ps1` — validates structure and scans managed sources for
   common publication hazards.
 - `scripts/evaluate-instructions.ps1` — runs input-only scenarios in fresh,

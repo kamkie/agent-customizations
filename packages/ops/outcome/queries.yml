@@ -1,0 +1,41 @@
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'requests_total{service="healthy"}'
+        values: '0+100x5'
+      - series: 'failures_total{service="healthy"}'
+        values: '0+1x5'
+      - series: 'requests_total{service="low"}'
+        values: '0+1x5'
+      - series: 'failures_total{service="low"}'
+        values: '0+0x5'
+      - series: 'probe{service="gone"}'
+        values: '1 1 1 stale _ _'
+      - series: 'probe{service="quiet"}'
+        values: '1 1 1 _ _ _'
+    promql_expr_test:
+      - expr: 'sum(increase(failures_total{service="healthy"}[5m])) / sum(increase(requests_total{service="healthy"}[5m])) < 0.02'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 0.01
+      - expr: 'sum(increase(requests_total{service="low"}[5m])) >= 100'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'probe{service="gone"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'probe{service="gone"}'
+            value: 1
+      - expr: 'probe{service="gone"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'probe{service="quiet"}'
+        eval_time: 4m
+        exp_samples:
+          - labels: 'probe{service="quiet"}'
+            value: 1
+      - expr: 'probe{service="missing"}'
+        eval_time: 5m
+        exp_samples: []

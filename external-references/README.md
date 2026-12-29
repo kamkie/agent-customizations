@@ -28,6 +28,9 @@ For a release, choose the check that answers the open question.
 - [Feature verification (B004)](fixtures/feature-check.md) follows the visible result of overlapping requests.
 - [Coordinated upgrades (B005)](batches.md#coordinated-upgrades) compares a Java launch failure with an npm peer and lockfile conflict.
 - [Workload observations (B006)](fixtures/workload-events.md) separates controller identity, observation coverage and possible cause.
+- [Technology discovery (B009)](fixtures/technology-discovery.md) compares resolved and shipped dependency paths.
+- [Release evidence (B010)](fixtures/ops-outcome.md) checks the workload, outcome and recovery.
+- [Contract evidence (B011)](fixtures/contract-evidence.md) compares test boundaries and a generated consumer before and after a provider change.
 
 ## Gather and maintain
 
@@ -45,7 +48,7 @@ or run the focused tests.
 
 ```sh
 node scripts/external-references.mjs
-node --test tests/external-references.test.mjs external-references/fixtures/workload-events.test.mjs
+node --test tests/external-references.test.mjs external-references/fixtures/workload-events.test.mjs external-references/fixtures/contract-evidence.test.mjs
 ```
 
 Each indexed unit has a source URL and locator, edition, digest state and

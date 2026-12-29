@@ -159,7 +159,9 @@ function audit(selected, previous, name, legacy) {
       continue
     }
     const commands = []
-    const current = bindings(parsed.hooks, active, home, false)
+    const bundle = config.pluginBundle?.root
+    const pluginHooks = file === config.retiredHooks?.destination && config.retiredHooks.handlerFormat === 'antigravity'
+    const current = bindings(pluginHooks ? parsed : parsed.hooks, active, home, false)
     if (file === config.hooks?.destination && selection.bindings &&
         isDeepStrictEqual(current, bindings(selection.bindings, active, home, Boolean(legacy)))) {
       const index = changed.findIndex(item => item.file === file && item.state === 'modified')
@@ -180,8 +182,9 @@ function audit(selected, previous, name, legacy) {
     for (const entry of [...active, ...(config.retiredHooks?.entries ?? [])]) {
       const expected = selection.hooks.includes(entry.id)
       const tagged = commands.filter(command => command.includes('-ManagedHookId "' + entry.id + '"'))
+      const relative = bundle && entry.script.startsWith(bundle + '/') ? entry.script.slice(bundle.length + 1) : entry.script
       const script = commands.some(command => !command.includes('-ManagedHookId') &&
-        normalize(command).includes('/' + normalize(entry.script) + '"'))
+        normalize(command).includes('/' + normalize(relative) + '"'))
       if (!expected && (tagged.length || script)) {
         hooks.push({id: entry.id, state: active.includes(entry) ? 'deselected-active' : 'retired-active'})
       } else if (expected && file === config.hooks.destination) {

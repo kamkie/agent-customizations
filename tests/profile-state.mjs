@@ -173,3 +173,16 @@ test('legacy comparison recognizes hooks at the other installation root', () => 
     if (process.platform === 'win32') assert.ok(inspect(base.toLowerCase(), name).clean)
   }
 })
+
+test('retired Antigravity handlers are visible even when the script is gone', () => {
+  const directory = join(temp, 'legacy plugin')
+  const bundle = join(directory, 'plugins', 'agent-customizations')
+  mkdirSync(bundle, {recursive: true})
+  for (const tail of ['', ' -ManagedHookId "session-ledger-stop"']) {
+    const command = 'pwsh -File "./hooks/session-ledger/SessionLedger.Hook.ps1"' + tail
+    const hooks = {'session-ledger': {Stop: [{type: 'command', command}]}}
+    writeFileSync(join(bundle, 'hooks.json'), JSON.stringify(hooks))
+    const result = inspect(empty, 'antigravity', 1, '--legacy-home', directory)
+    assert.ok(result.hooks.some(item => item.id === 'session-ledger-stop' && item.state === 'retired-active'))
+  }
+})

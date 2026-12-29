@@ -2,7 +2,7 @@ import {spawn, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {existsSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync} from 'node:fs'
 import {homedir, tmpdir} from 'node:os'
-import {dirname, join} from 'node:path'
+import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {family, ids, matchesModel} from './panel-policy.mjs'
 
@@ -201,6 +201,7 @@ export async function claudeDirectReview(request, context, run = execute) {
   const {base, head, first, fullChange, focus} = context
   // Print the ID before launch so a failed or hidden session stays resumable.
   const sessionId = randomUUID()
+  console.error('Claude config directory:', resolve(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')))
   console.error('Claude review session:', sessionId)
   const {stdout} = await run('claude', claudeDirectArgs(request, context, sessionId), process.cwd(),
     rangePrompt(base, head, focus, Boolean(fullChange ?? first)) + '\n')

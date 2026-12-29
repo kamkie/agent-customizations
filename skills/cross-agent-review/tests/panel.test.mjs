@@ -429,12 +429,19 @@ test('direct Claude reviews carry a visible origin and a recognizable session na
 
 test('direct Claude reviews print their session ID before launch, even when the client fails', async t => {
   const printed = []
+  const previous = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = join(tmpdir(), 'review-profile')
+  t.after(() => {
+    if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = previous
+  })
   t.mock.method(console, 'error', (...parts) => printed.push(parts.join(' ')))
   const context = {base:'abc', head:'def', first:true, focus:'goal'}
   const launched = []
   const run = outcome => async (file, args) => {
     const id = args[args.indexOf('--session-id') + 1]
     assert.equal(printed.at(-1), 'Claude review session: ' + id)
+    assert.equal(printed.at(-2), 'Claude config directory: ' + join(tmpdir(), 'review-profile'))
     launched.push(id)
     return outcome()
   }

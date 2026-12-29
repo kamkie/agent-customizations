@@ -707,6 +707,8 @@ class AppServerClient {
   }
 
   async close() {
+    // Nothing was spawned, so no exit event will ever arrive.
+    if (!this.proc) return;
     if (this.closed) {
       await this.exitPromise;
       return;

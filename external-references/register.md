@@ -7,6 +7,7 @@ that maintains the digest. The following links open the local readings.
 - API contracts — [OpenAPI](digests/shared/openapi.md)
 - Browser — [Fetch](digests/technologies/browser/fetch.md)
 - Dependencies — [npm explain](digests/technologies/dependencies/npm-explain.md), [npm overrides](digests/technologies/dependencies/npm-override.md), [Gradle insight](digests/technologies/dependencies/gradle-insight.md), [Gradle constraints](digests/technologies/dependencies/gradle-constraint.md), [Gradle tools](digests/technologies/dependencies/gradle-tools.md), [JVM class versions](digests/technologies/dependencies/java-class.md), [npm ci](digests/technologies/dependencies/npm-ci.md)
+- Dependency discovery — [SPRING-BOOT-JAR](digests/technologies/dependencies/spring-boot-jar.md), [YARN4-INSTALL](digests/technologies/dependencies/yarn4-install.md), [YARN4-WHY](digests/technologies/dependencies/yarn4-why.md), [YARN1-INSTALL](digests/technologies/dependencies/yarn1-install.md), [YARN1-WHY](digests/technologies/dependencies/yarn1-why.md)
 - Code review — [Cursor deslop](digests/technologies/code-review/cursor-deslop.md)
 - Verification — [pstack](digests/technologies/verification/pstack.md), [feature map](digests/technologies/verification/feature-map.md)
 - Operations — [Kstack](digests/technologies/operations/kstack.md), [owner references](digests/technologies/operations/owner-reference.md), [events](digests/technologies/operations/event.md)
@@ -148,6 +149,46 @@ that maintains the digest. The following links open the local readings.
     "revision": "v0.35.0",
     "url": "https://github.com/kubernetes/api/blob/v0.35.0/events/v1/types.go",
     "owner": "Operations"
+  },
+  {
+    "id": "SPRING-BOOT-JAR",
+    "publisher": "Spring",
+    "kind": "documentation",
+    "revision": "Spring Boot 3.5.16",
+    "url": "https://docs.spring.io/spring-boot/3.5/specification/executable-jar/nested-jars.html",
+    "owner": "Dependencies"
+  },
+  {
+    "id": "YARN4-INSTALL",
+    "publisher": "Yarn",
+    "kind": "documentation",
+    "revision": "Yarn CLI 4.12.0",
+    "url": "https://github.com/yarnpkg/berry/blob/@yarnpkg/cli/4.12.0/packages/plugin-essentials/sources/commands/install.ts",
+    "owner": "Dependencies"
+  },
+  {
+    "id": "YARN4-WHY",
+    "publisher": "Yarn",
+    "kind": "documentation",
+    "revision": "Yarn CLI 4.12.0",
+    "url": "https://github.com/yarnpkg/berry/blob/@yarnpkg/cli/4.12.0/packages/plugin-essentials/sources/commands/why.ts",
+    "owner": "Dependencies"
+  },
+  {
+    "id": "YARN1-INSTALL",
+    "publisher": "Yarn",
+    "kind": "documentation",
+    "revision": "Yarn Classic 1",
+    "url": "https://classic.yarnpkg.com/en/docs/cli/install",
+    "owner": "Dependencies"
+  },
+  {
+    "id": "YARN1-WHY",
+    "publisher": "Yarn",
+    "kind": "documentation",
+    "revision": "Yarn Classic 1",
+    "url": "https://classic.yarnpkg.com/en/docs/cli/why",
+    "owner": "Dependencies"
   }
 ]
 ```

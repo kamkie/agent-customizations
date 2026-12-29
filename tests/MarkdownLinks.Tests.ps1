@@ -102,6 +102,7 @@ try {
     $unscopedPath = Join-Path $fixture 'scratch/unmanaged.md'
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $unscopedPath) -Force
     [IO.File]::WriteAllText($unscopedPath, '[unmanaged](missing-unmanaged.md)')
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'packages') -Destination $fixture -Recurse
     $verifier = Join-Path $fixture 'scripts/verify.ps1'
     $output = @(& pwsh -NoProfile -File $verifier 2>&1)
     Assert-True ($LASTEXITCODE -eq 0) ('Shipped sources failed verification: ' + ($output -join ' '))

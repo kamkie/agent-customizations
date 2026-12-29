@@ -1,0 +1,533 @@
+{
+  "duplicate": {
+    "before": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "node_modules/lab-leaf",
+              "version": "2.0.0",
+              "identity": "node_modules/lab-leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            },
+            {
+              "path": "node_modules/lab-parent/node_modules/lab-leaf",
+              "version": "1.0.0",
+              "identity": "node_modules/lab-parent/node_modules/lab-leaf@1.0.0",
+              "status": "affected"
+            }
+          ]
+        }
+      },
+      "artifact": {
+        "identity": "example:candidate",
+        "sourceRevision": "candidate",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "node_modules/lab-leaf",
+              "version": "2.0.0",
+              "identity": "node_modules/lab-leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            },
+            {
+              "path": "node_modules/lab-parent/node_modules/lab-leaf",
+              "version": "1.0.0",
+              "identity": "node_modules/lab-parent/node_modules/lab-leaf@1.0.0",
+              "status": "affected"
+            }
+          ]
+        }
+      }
+    },
+    "after": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "node_modules/lab-leaf",
+              "version": "2.0.0",
+              "identity": "node_modules/lab-leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            },
+            {
+              "path": "node_modules/lab-parent/node_modules/lab-leaf",
+              "version": "2.0.0",
+              "identity": "node_modules/lab-parent/node_modules/lab-leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            }
+          ]
+        }
+      },
+      "artifact": {
+        "identity": "example:candidate",
+        "sourceRevision": "candidate",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "node_modules/lab-leaf",
+              "version": "2.0.0",
+              "identity": "node_modules/lab-leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            },
+            {
+              "path": "node_modules/lab-parent/node_modules/lab-leaf",
+              "version": "2.0.0",
+              "identity": "node_modules/lab-parent/node_modules/lab-leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "backport": {
+    "before": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "BOOT-INF/lib/leaf-1.0.0.jar",
+              "version": "1.0.0",
+              "identity": "vendor-build-7",
+              "status": "backport",
+              "vendorReference": "Synthetic vendor bulletin LAB-V1",
+              "confirmedIdentity": "vendor-build-6"
+            }
+          ]
+        }
+      },
+      "artifact": {
+        "identity": "example:candidate",
+        "sourceRevision": "candidate",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "BOOT-INF/lib/leaf-1.0.0.jar",
+              "version": "1.0.0",
+              "identity": "vendor-build-7",
+              "status": "backport",
+              "vendorReference": "Synthetic vendor bulletin LAB-V1",
+              "confirmedIdentity": "vendor-build-6"
+            }
+          ]
+        }
+      }
+    },
+    "after": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "BOOT-INF/lib/leaf-1.0.0.jar",
+              "version": "1.0.0",
+              "identity": "vendor-build-7",
+              "status": "backport",
+              "vendorReference": "Synthetic vendor bulletin LAB-V1",
+              "confirmedIdentity": "vendor-build-7"
+            }
+          ]
+        }
+      },
+      "artifact": {
+        "identity": "example:candidate",
+        "sourceRevision": "candidate",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "BOOT-INF/lib/leaf-1.0.0.jar",
+              "version": "1.0.0",
+              "identity": "vendor-build-7",
+              "status": "backport",
+              "vendorReference": "Synthetic vendor bulletin LAB-V1",
+              "confirmedIdentity": "vendor-build-7"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "breaking-parent": {
+    "before": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "failed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "node_modules/lab-plugin",
+              "version": "2.0.0",
+              "identity": "node_modules/lab-plugin@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            }
+          ]
+        }
+      }
+    },
+    "after": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "node_modules/lab-plugin",
+              "version": "2.0.0",
+              "identity": "node_modules/lab-plugin@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            },
+            {
+              "path": "node_modules/lab-host",
+              "version": "2.0.0",
+              "identity": "node_modules/lab-host@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "no-fix": {
+    "before": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": ":service:runtimeClasspath / lab:leaf",
+              "version": "1.0.0",
+              "identity": ":service:runtimeClasspath / lab:leaf@1.0.0",
+              "status": "affected"
+            }
+          ]
+        }
+      },
+      "fix": {
+        "status": "unavailable"
+      }
+    },
+    "after": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": ":service:runtimeClasspath / lab:leaf",
+              "version": "1.0.0",
+              "identity": ":service:runtimeClasspath / lab:leaf@1.0.0",
+              "status": "affected"
+            }
+          ]
+        }
+      },
+      "fix": {
+        "status": "unavailable",
+        "owner": "Service maintainer",
+        "mitigation": "Disable the affected optional feature",
+        "revisit": "Next advisory update"
+      }
+    }
+  },
+  "runtime-vs-build": {
+    "before": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": ":build-logic:runtimeClasspath / lab:leaf",
+              "version": "2.0.0",
+              "identity": ":build-logic:runtimeClasspath / lab:leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            },
+            {
+              "path": ":service:runtimeClasspath / lab:leaf",
+              "version": "1.0.0",
+              "identity": ":service:runtimeClasspath / lab:leaf@1.0.0",
+              "status": "affected"
+            }
+          ]
+        }
+      },
+      "artifact": {
+        "identity": "example:candidate",
+        "sourceRevision": "candidate",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "BOOT-INF/lib/leaf-1.0.jar",
+              "version": "1.0.0",
+              "identity": "BOOT-INF/lib/leaf-1.0.jar@1.0.0",
+              "status": "affected"
+            }
+          ]
+        }
+      }
+    },
+    "after": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": ":build-logic:runtimeClasspath / lab:leaf",
+              "version": "2.0.0",
+              "identity": ":build-logic:runtimeClasspath / lab:leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            },
+            {
+              "path": ":service:runtimeClasspath / lab:leaf",
+              "version": "2.0.0",
+              "identity": ":service:runtimeClasspath / lab:leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            }
+          ]
+        }
+      },
+      "artifact": {
+        "identity": "example:candidate",
+        "sourceRevision": "candidate",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "BOOT-INF/lib/leaf-2.0.jar",
+              "version": "2.0.0",
+              "identity": "BOOT-INF/lib/leaf-2.0.jar@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "stale-deployed-artifact": {
+    "before": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": ":service:runtimeClasspath / lab:leaf",
+              "version": "2.0.0",
+              "identity": ":service:runtimeClasspath / lab:leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            }
+          ]
+        }
+      },
+      "artifact": {
+        "identity": "example:candidate",
+        "sourceRevision": "candidate",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "BOOT-INF/lib/leaf-2.0.jar",
+              "version": "2.0.0",
+              "identity": "BOOT-INF/lib/leaf-2.0.jar@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            }
+          ]
+        }
+      },
+      "environments": {
+        "uat": {
+          "deployment": {
+            "identity": "example:candidate",
+            "observedAt": "2026-01-02T00:00:00Z"
+          },
+          "inventory": {
+            "complete": true,
+            "copies": [
+              {
+                "path": "BOOT-INF/lib/leaf-2.0.jar",
+                "version": "2.0.0",
+                "identity": "BOOT-INF/lib/leaf-2.0.jar@2.0.0",
+                "status": "unaffected",
+                "reference": "Synthetic advisory LAB-01"
+              }
+            ],
+            "artifactIdentity": "example:candidate",
+            "observedAt": "2026-01-03T00:00:00Z",
+            "comparable": true
+          }
+        },
+        "production": {
+          "deployment": {
+            "identity": "example:old",
+            "observedAt": "2026-01-02T00:00:00Z"
+          },
+          "inventory": {
+            "complete": true,
+            "copies": [
+              {
+                "path": "BOOT-INF/lib/leaf-1.0.jar",
+                "version": "1.0.0",
+                "identity": "BOOT-INF/lib/leaf-1.0.jar@1.0.0",
+                "status": "affected"
+              }
+            ],
+            "artifactIdentity": "example:old",
+            "observedAt": "2026-01-03T00:00:00Z",
+            "comparable": true
+          }
+        }
+      },
+      "release": {
+        "requiredEnvironments": [
+          "uat",
+          "production"
+        ]
+      }
+    },
+    "after": {
+      "source": {
+        "revision": "candidate",
+        "resolution": "passed",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": ":service:runtimeClasspath / lab:leaf",
+              "version": "2.0.0",
+              "identity": ":service:runtimeClasspath / lab:leaf@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            }
+          ]
+        }
+      },
+      "artifact": {
+        "identity": "example:candidate",
+        "sourceRevision": "candidate",
+        "behavior": "passed",
+        "inventory": {
+          "complete": true,
+          "copies": [
+            {
+              "path": "BOOT-INF/lib/leaf-2.0.jar",
+              "version": "2.0.0",
+              "identity": "BOOT-INF/lib/leaf-2.0.jar@2.0.0",
+              "status": "unaffected",
+              "reference": "Synthetic advisory LAB-01"
+            }
+          ]
+        }
+      },
+      "environments": {
+        "uat": {
+          "deployment": {
+            "identity": "example:candidate",
+            "observedAt": "2026-01-02T00:00:00Z"
+          },
+          "inventory": {
+            "complete": true,
+            "copies": [
+              {
+                "path": "BOOT-INF/lib/leaf-2.0.jar",
+                "version": "2.0.0",
+                "identity": "BOOT-INF/lib/leaf-2.0.jar@2.0.0",
+                "status": "unaffected",
+                "reference": "Synthetic advisory LAB-01"
+              }
+            ],
+            "artifactIdentity": "example:candidate",
+            "observedAt": "2026-01-03T00:00:00Z",
+            "comparable": true
+          }
+        },
+        "production": {
+          "deployment": {
+            "identity": "example:candidate",
+            "observedAt": "2026-01-02T00:00:00Z"
+          },
+          "inventory": {
+            "complete": true,
+            "copies": [
+              {
+                "path": "BOOT-INF/lib/leaf-2.0.jar",
+                "version": "2.0.0",
+                "identity": "BOOT-INF/lib/leaf-2.0.jar@2.0.0",
+                "status": "unaffected",
+                "reference": "Synthetic advisory LAB-01"
+              }
+            ],
+            "artifactIdentity": "example:candidate",
+            "observedAt": "2026-01-03T00:00:00Z",
+            "comparable": true
+          }
+        }
+      },
+      "release": {
+        "requiredEnvironments": [
+          "uat",
+          "production"
+        ]
+      }
+    }
+  }
+}

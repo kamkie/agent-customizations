@@ -27,7 +27,9 @@ equivalent PowerShell or POSIX shell command is
 docker run --rm --network none --mount "type=bind,source=$PWD,target=/checks,readonly" --entrypoint /bin/promtool prom/prometheus:v3.0.0 test rules /checks/outcome/queries.yml
 ```
 
-Expect `SUCCESS`. The [test series](queries.yml) yield a 1% failure rate,
-an empty result for traffic below the threshold and two empty probe results.
-Only the fixture itself tells us which sample went stale and which series
-was missing. Real observation still needs collection evidence.
+Expect `SUCCESS`. The [test series](queries.yml) yield a 1% failure rate and
+an empty result for traffic below the threshold. Both probes last report
+at minute two. At minute four the probe marked stale has disappeared while
+the quiet probe still returns its last value. Replace `stale` with `_` to
+see that assertion fail. A third, absent series also returns an empty result.
+Distinguishing these cases in a real deployment takes collection evidence.

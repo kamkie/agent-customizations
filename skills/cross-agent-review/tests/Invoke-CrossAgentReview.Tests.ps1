@@ -105,6 +105,7 @@ $promptText = if ($PromptFile) { Get-Content -LiteralPath $PromptFile -Raw } els
     PermissionMode = $PermissionMode
     AllowedTools = @($AllowedTools)
     Name = $Name
+    Entrypoint = $env:CLAUDE_CODE_ENTRYPOINT
 } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $env:FAKE_RUNNER_RECORD -Encoding utf8NoBOM
 Write-Output 'mock review complete'
 exit 0
@@ -144,6 +145,7 @@ exit 0
     Assert-True ($roundOneRecord.ReviewPr -eq 0) 'Round 1 unexpectedly fell back to the built-in PR reviewer without focus.'
     Assert-True ($roundOneRecord.PermissionMode -eq 'dontAsk') 'Round 1 did not use non-interactive read-only permissions.'
     Assert-True ($roundOneRecord.Name -eq 'review-pr-85') 'Round 1 did not use the PR full-change session name.'
+    Assert-True ($roundOneRecord.Entrypoint -eq 'cross-agent-review') 'Round 1 would be hidden from the Claude Desktop session list.'
     Assert-True ($roundOneRecord.PromptText.Contains("``git diff --find-renames --unified=80 $baseHead..$roundOneHead``")) 'Round 1 prompt omitted backtick-delimited git diff command.'
     Assert-True ($roundOneRecord.PromptText.Contains('review intent')) 'Round 1 prompt omitted the focus text.'
     Assert-True ($roundOneRecord.PromptText.Contains('hardcoded examples or narrow heuristics')) 'Round 1 prompt omitted goal-fit checks.'

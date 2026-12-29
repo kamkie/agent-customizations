@@ -6,7 +6,7 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {configure, decide, family, failure, matchesModel, plan, review} from '../scripts/panel-policy.mjs'
-import {checked, claudeDiagnostic, claudeRunnerArgs, decode, diagnostic, execute, hasClaudeRunner, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
+import {checked, claudeDiagnostic, claudeDirectArgs, claudeRunnerArgs, clientEnv, decode, diagnostic, execute, hasClaudeRunner, isolatedReview, rangePrompt} from '../scripts/panel-clients.mjs'
 
 test('App tokens carry the installation permissions needed for each PR operation', async () => {
   for (const [operation,grant,expected] of [
@@ -409,6 +409,22 @@ test('triage carries unanswered findings, requires evidence, respects maxRounds 
   decide(s,record)
   assert.equal(s.phase,'stalled')
   assert.throws(()=>decide(s,record))
+})
+
+test('direct Claude reviews carry a visible origin and a recognizable session name', () => {
+  const inherited = {CLAUDE_CODE_ENTRYPOINT:'claude-desktop', ComSpec:'cmd.exe'}
+  assert.equal(clientEnv('claude', ['-p'], inherited, 'linux').CLAUDE_CODE_ENTRYPOINT, 'cross-agent-review')
+  assert.equal(inherited.CLAUDE_CODE_ENTRYPOINT, 'claude-desktop')
+  assert.equal(clientEnv('copilot', [], inherited, 'win32'), inherited)
+  assert.deepEqual(clientEnv('node', ['adversarial-review'], inherited, 'win32'), {...inherited, SHELL:'cmd.exe'})
+  const session = context => {
+    const args = claudeDirectArgs({name:'opus', effort:'medium'}, context)
+    return args[args.indexOf('--name') + 1]
+  }
+  assert.equal(session({pr:42, first:true}), 'review-pr-42')
+  assert.equal(session({pr:42, fullChange:false}), 'review-pr-42-range')
+  assert.equal(session({fullChange:true}), 'review-full')
+  assert.equal(session({fullChange:false}), 'review-range')
 })
 
 test('Claude runner args and prompts always pass base, focus and goal-fit criteria', () => {

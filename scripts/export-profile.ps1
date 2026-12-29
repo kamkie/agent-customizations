@@ -1,7 +1,9 @@
 #Requires -Version 7.2
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Compatibility', 'WithoutClosing', 'Team', 'ProjectOnly')][string]$Profile,
+    [Parameter(Mandatory)][ValidateSet('Compatibility', 'WithoutClosing', 'Team', 'ProjectOnly', 'Contextual')][string]$Profile,
+    [ValidateSet('source', 'campaign', 'planning', 'review', 'interface', 'all')][string]$Context = 'source',
+    [string[]]$IncludeSkill = @(),
     [ValidateSet('All', 'Codex', 'Claude', 'Copilot', 'Antigravity')][string]$Target = 'All',
     [switch]$NativeLayout,
     [Parameter(Mandatory)][string]$OutputDirectory
@@ -9,16 +11,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'AgentCustomization.Common.ps1')
+if ($Profile -eq 'Contextual') {
+    . (Join-Path $PSScriptRoot 'ProfileContext.ps1')
+} elseif ($IncludeSkill.Count -or $PSBoundParameters.ContainsKey('Context')) {
+    throw 'Select the Contextual profile to configure a context.'
+}
 
 # Cut the coupled group out of the original text at build time. Changes to
 # its boundaries need a fresh comparison with the installed behavior.
 function Remove-ProfileSpan([string]$Text, [string]$Pattern) {
     $span = [regex]::Matches($Text, $Pattern)
-    if ($span.Count -ne 1) { throw "Expected one closing span matching $Pattern" }
+    if ($span.Count -ne 1) { throw "Expected one profile span matching $Pattern" }
     $Text.Remove($span[0].Index, $span[0].Length)
 }
 
-function Get-ProfileInstructions($Config, $Name) {
+function Get-ProfileInstructions($Config, $Name, $Selection) {
     if ($Profile -eq 'Team') {
         $shared = [IO.File]::ReadAllLines((Join-Path $root 'global/shared.md'))
         $prefixes = @(
@@ -36,6 +43,7 @@ function Get-ProfileInstructions($Config, $Name) {
     }
     $content = Get-CustomizationInstructionContent -Target $Config
     if ($Profile -eq 'Compatibility') { return $content }
+    if ($Profile -eq 'Contextual') { return Get-ContextInstructions $content $Selection }
 
     $content = Remove-ProfileSpan $content ' Keep blocked cleanup in [^\n]+? and finish independent steps\.'
     $content = Remove-ProfileSpan $content '(?<=Report blocked work) below(?=\.)'
@@ -56,13 +64,20 @@ function Write-ProfileFile($Folder, [string]$Relative, [string]$Text, [string]$S
     }
 }
 
-function Copy-ProfileItem($Folder, $Item, $Name) {
+function Copy-ProfileItem($Folder, $Item, $Name, [string]$Adapter) {
     if ($Item.Kind -eq 'Skill') {
         $map = Get-CustomizationSkillContentMap -SkillRoot $Item.Source -TargetName $Name
         if (!$map.ContainsKey('SKILL.md')) { throw "Missing skill $($Item.Name)" }
+        if ($Adapter -and !$map.ContainsKey($Adapter)) { throw "Missing adapter $($Item.Name)/$Adapter" }
         foreach ($pair in $map.GetEnumerator()) {
+            if ($Adapter -and $pair.Key -notlike 'scripts/*') { continue }
             $relative = Join-Path $Item.Destination $pair.Key
-            if ($Profile -eq 'WithoutClosing' -and $Item.Name -eq 'closeout-merged-pr' -and $pair.Key -eq 'SKILL.md') {
+            if ($Profile -eq 'Contextual' -and $pair.Key -eq 'SKILL.md') {
+                $text = if ($pair.Value.Kind -eq 'File') {
+                    [IO.File]::ReadAllText($pair.Value.SourcePath)
+                } else { $pair.Value.Content }
+                Write-ProfileFile $folder $relative -Text (Get-ContextSkillText $text)
+            } elseif ($Profile -eq 'WithoutClosing' -and $Item.Name -eq 'closeout-merged-pr' -and $pair.Key -eq 'SKILL.md') {
                 $text = if ($pair.Value.Kind -eq 'File') {
                     [IO.File]::ReadAllText($pair.Value.SourcePath)
                 } else { $pair.Value.Content }
@@ -101,8 +116,18 @@ function Export-ProfileTarget([string]$Name) {
         files = [ordered]@{}
     }
     if ($Profile -eq 'ProjectOnly') { return $info }
+    $selection = $null
+    if ($Profile -eq 'Contextual') {
+        $selection = Get-ProfileContext $config $contextSpec
+        $info.context = $Context
+        $info.adapters = $selection.Helpers
+        $info.unavailable = $selection.Unavailable
+        $info.campaign = $selection.Campaign
+        $info.includeSkill = @($IncludeSkill)
+        $info.summaryBytes = $selection.SummaryBytes
+    }
     $info.instructions = $config.instructions.destination
-    Write-ProfileFile $folder $info.instructions -Text (Get-ProfileInstructions $config $Name)
+    Write-ProfileFile $folder $info.instructions -Text (Get-ProfileInstructions $config $Name $selection)
     if ($config.PSObject.Properties['pluginBundle']) {
         $manifest = Join-Path $config.pluginBundle.root 'plugin.json'
         Write-ProfileFile $folder $manifest -Text (Get-CustomizationPluginBundleContent -Target $config)
@@ -110,6 +135,12 @@ function Export-ProfileTarget([string]$Name) {
 
     if ($Profile -ne 'Team') {
         foreach ($item in Get-CustomizationDirectoryItems -TargetName $Name) {
+            if ($selection -and $item.Kind -eq 'Skill' -and $item.Name -cnotin $selection.Visible) {
+                if ($selection.Helpers.Contains($item.Name)) {
+                    Copy-ProfileItem $folder $item $Name -Adapter $selection.Helpers[$item.Name]
+                }
+                continue
+            }
             Copy-ProfileItem $folder $item $Name
             if ($item.Kind -eq 'Skill') { $info.skills += $item.Name }
             else { $info.plugins += $item.Name }
@@ -177,6 +208,12 @@ $receipt = [ordered]@{
     sourceCommit = Get-ProfileSourceCommit
     manifestHash = (Get-FileHash -LiteralPath (Join-Path $root 'config/manifest.json')).Hash.ToLowerInvariant()
     targets = [ordered]@{}
+}
+if ($Profile -eq 'Contextual') {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'profile-catalog.json'))
+    $contextSpec = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+    $receipt.contextHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    $receipt.contextAdapters = $contextSpec.adapters
 }
 try {
     $null = New-Item -ItemType Directory -Path $stage

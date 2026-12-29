@@ -18,6 +18,7 @@ pwsh ./scripts/export-profile.ps1 -Profile ProjectOnly -OutputDirectory ./.tmp/e
 | WithoutClosing | The same personal setup with the final-answer footer, its cross-references, the Claude correction and the two closing Stop bindings and scripts omitted |
 | Team | Selected shared lines on continuity, verification, recovery and preserving work. Antigravity also receives its bundle marker |
 | ProjectOnly | Empty client directories. The project or exported engineering home supplies its own guidance |
+| Contextual | Personal instructions and hooks with the chosen task's skills and executable adapters |
 
 Inside each export, `codex`, `claude`, `copilot` and `antigravity` are
 separate client homes. The receipt inventories selected skills, plugins,
@@ -127,6 +128,59 @@ inherits its working directory and other environment variables. Project
 instructions, client login, hook trust, server reuse and external plugin
 directories can still affect behavior. Check those separately when comparing
 real clients. An export provides the selected files only.
+
+## Reduce the visible catalog for personal work
+
+Select by the work you expect to do. Keep the target repository and tracker
+owner in the task. A single investigation can reach several checkouts and
+the contributor's fork can differ from the actual PR base.
+
+```powershell
+& ./scripts/export-profile.ps1 -Profile Contextual -Context source -NativeLayout -OutputDirectory ./.tmp/source
+& ./scripts/export-profile.ps1 -Profile Contextual -Context review -IncludeSkill @('explain-test','shared-term') -OutputDirectory ./.tmp/review
+node ./scripts/profile-state.mjs inspect --receipt ./.tmp/source/profile.json --target codex
+```
+
+| Context | Visible procedures |
+| --- | --- |
+| `source` | Managed jobs, cross-engine review, publication evidence, Git handoff, refresh and closeout, and standalone Jira closeout |
+| `planning` | Source plus discovery, research, panel and triage tools available on the client |
+| `campaign` | Source plus campaign coordination, worker entry and the matching campaign instruction |
+| `review` | Source plus code comparisons and change-by-change review |
+| `interface` | Review plus the available UI and acceptance tools |
+| `all` | Every mapped skill for that client |
+
+Use `-IncludeSkill` for extras. The exporter follows the dependencies in
+`scripts/profile-catalog.json`. The receipt names visible skills, extras,
+unavailable client mappings and any executable-only adapters. An older
+selection uses its own recorded bindings. `context.catalogMatches` tells
+you if the current choice catalog matches that generation and returns
+`null` when the catalog is absent. A missing selected script still counts
+as drift. A reporting
+estimate counts UTF-8 bytes for each name, a colon and space, the description
+and a line feed. Client formatting, other plugins and the project can add
+more context. Compare actual discovery before drawing conclusions about cost.
+
+The runner and app review adapters keep their normal script paths when their
+skill entries are hidden. Copilot also names the runner in its own instructions,
+so its entry stays visible. Adding a campaign worker brings its coordinator
+and restores the campaign instructions. These selections leave the shared
+host routing and primary tracker scope intact. The smaller personal export
+still includes personal behavior. Use Team or ProjectOnly for a handover.
+
+### Change repositories and resume
+
+On each handoff, record the goal, source revision, logical home, actual base
+repository and branch, work item owner, proof and next check in the task.
+Compare them with the current checkout and host record when resuming.
+For example, the `base.repo.full_name` field of a GitHub pull request
+identifies where the publication policy applies. A checkout's `origin` can
+name the fork instead. Project instructions own checks and release effects.
+
+For two independent tasks, launch each process against its own export.
+If the next stage needs a different skill set, keep the old directory and
+handoff available. A client can keep sessions in its configuration home.
+Moving the conversation to another home may require a fresh session.
 
 ## Maintaining the choices
 

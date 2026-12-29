@@ -51,7 +51,15 @@ foreach ($name in Get-CustomizationTargetNames) {
     Assert-Profile ($next.Contains('Never ask whether to continue')) "Missing next paragraph for $name"
     $diff = @(Get-CustomizationStatus -TargetName $name -HomePath $reduced | Where-Object State -ne InSync)
     $binding = $name -in 'codex','claude'
-    Assert-Profile ($diff.Count -eq 1 + [int]$binding) "Unexpected impact for $name at $($diff | Out-String)"
+    Assert-Profile ($diff.Count -eq 2 + [int]$binding) "Unexpected impact for $name at $($diff | Out-String)"
+    $closeout = @($omitted[$name].files.Keys | Where-Object { $_ -like '*/closeout-merged-pr/SKILL.md' })
+    Assert-Profile ($closeout.Count -eq 1) "Missing closeout skill for $name"
+    $cleanup = [IO.File]::ReadAllText((Join-Path $reduced $closeout[0]))
+    Assert-Profile ($cleanup.Contains('report the blocked item as unfinished')) "Lost cleanup behavior for $name"
+    foreach ($path in $omitted[$name].files.Keys | Where-Object { $_ -like '*.md' }) {
+        $body = [IO.File]::ReadAllText((Join-Path $reduced $path))
+        Assert-Profile ($body -notmatch '`Not done`|unchanged footer|closing-phrase-stop|\*\*(Done|Not done):') "Closing leak in $name/$path"
+    }
     Assert-Profile (@($diff | Where-Object Kind -eq Instructions).Count -eq 1) "Unexpected instruction delta for $name"
     if ($binding) {
         $script = 'hooks/closing-phrase/ClosingPhrase.StopHook.ps1'

@@ -61,7 +61,16 @@ function Copy-ProfileItem($Folder, $Item, $Name) {
         if (!$map.ContainsKey('SKILL.md')) { throw "Missing skill $($Item.Name)" }
         foreach ($pair in $map.GetEnumerator()) {
             $relative = Join-Path $Item.Destination $pair.Key
-            if ($pair.Value.Kind -eq 'File') {
+            if ($Profile -eq 'WithoutClosing' -and $Item.Name -eq 'closeout-merged-pr' -and $pair.Key -eq 'SKILL.md') {
+                $text = if ($pair.Value.Kind -eq 'File') {
+                    [IO.File]::ReadAllText($pair.Value.SourcePath)
+                } else { $pair.Value.Content }
+                $span = 'keep only the blocked item in `Not done`'
+                if ([regex]::Matches($text, [regex]::Escape($span)).Count -ne 1) {
+                    throw 'Review the closeout workflow closing reference.'
+                }
+                Write-ProfileFile $folder $relative -Text $text.Replace($span, 'report the blocked item as unfinished')
+            } elseif ($pair.Value.Kind -eq 'File') {
                 Write-ProfileFile $Folder $relative -Source $pair.Value.SourcePath
             } else {
                 Write-ProfileFile $Folder $relative -Text $pair.Value.Content

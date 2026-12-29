@@ -5,10 +5,11 @@ experiments. Choose a directory whose parent exists. The command prints
 the location of its `profile.json` receipt.
 
 ```powershell
-pwsh ./scripts/export-profile.ps1 -Profile Compatibility -OutputDirectory ./baseline
-pwsh ./scripts/export-profile.ps1 -Profile WithoutClosing -OutputDirectory ./alternate
-pwsh ./scripts/export-profile.ps1 -Profile Team -Target Codex -OutputDirectory ./core
-pwsh ./scripts/export-profile.ps1 -Profile ProjectOnly -OutputDirectory ./empty
+$null = [IO.Directory]::CreateDirectory((Join-Path $PWD '.tmp'))
+pwsh ./scripts/export-profile.ps1 -Profile Compatibility -OutputDirectory ./.tmp/baseline
+pwsh ./scripts/export-profile.ps1 -Profile WithoutClosing -OutputDirectory ./.tmp/alternate
+pwsh ./scripts/export-profile.ps1 -Profile Team -Target Codex -OutputDirectory ./.tmp/core
+pwsh ./scripts/export-profile.ps1 -Profile ProjectOnly -OutputDirectory ./.tmp/empty
 ```
 
 | Selection | What the client receives |
@@ -30,14 +31,16 @@ Run the standard status check on the compatible selection. Add the other
 explicit home parameters for a multi-client check.
 
 ```powershell
-pwsh ./scripts/status.ps1 -Target Codex -CodexHome ./baseline/codex
-git diff --no-index -- ./baseline/codex/AGENTS.md ./alternate/codex/AGENTS.md
+pwsh ./scripts/status.ps1 -Target Codex -CodexHome ./.tmp/baseline/codex
+git diff --no-index -- ./.tmp/baseline/codex/AGENTS.md ./.tmp/alternate/codex/AGENTS.md
 ```
 
 The second command returns 1 for a difference. The standard status command
 compares against the live manifest, so omissions in the other selections
 appear as differences. The export tests check the expected differences for
 every target, including whether the closing commands are still registered.
+The reduced closeout workflow reports unfinished cleanup without referring
+to a personal footer field. The compatibility copy stays unchanged.
 
 The exporter draws from the same reviewed files and composition helpers as
 the installer. It stages the result beside the destination and publishes

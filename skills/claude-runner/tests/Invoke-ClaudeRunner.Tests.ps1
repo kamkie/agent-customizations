@@ -33,6 +33,7 @@ try {
     @'
 $args | ConvertTo-Json -Compress | Add-Content -LiteralPath $env:FAKE_CLAUDE_ARGS_LOG
 $env:CLAUDE_CONFIG_DIR | Add-Content -LiteralPath $env:FAKE_CLAUDE_CONFIG_LOG
+"entrypoint=$env:CLAUDE_CODE_ENTRYPOINT"
 Write-Output $env:FAKE_CLAUDE_EVENT
 exit [int]$env:FAKE_CLAUDE_EXIT
 '@ | Set-Content -LiteralPath (Join-Path $fakeBin "claude.ps1") -Encoding utf8NoBOM
@@ -191,6 +192,25 @@ exit [int]$env:FAKE_CLAUDE_EXIT
     Assert-True ($firstArgs.Contains("--max-budget-usd") -and $firstArgs.Contains("1.25")) "Claude did not receive the budget control."
     Assert-True ($firstArgs.Contains("--max-turns") -and $firstArgs.Contains("4")) "Claude did not receive the turn control."
     Assert-True ($run.Output.Contains("mock complete")) "Claude stream output was not rendered."
+
+    $hadOriginalEntrypoint = Test-Path Env:CLAUDE_CODE_ENTRYPOINT
+    $originalEntrypoint = $env:CLAUDE_CODE_ENTRYPOINT
+    try {
+        $env:CLAUDE_CODE_ENTRYPOINT = "inherited-origin"
+        $entrypointArgs = @("-Prompt", "origin", "-WorkingDirectory", $target, "-ClaudeConfigDirectory", $claudeConfig)
+        $inheritedOrigin = Invoke-RunnerProcess $entrypointArgs
+        Assert-True ($inheritedOrigin.Output.Contains("entrypoint=inherited-origin")) "Omitting -Entrypoint changed the inherited session origin."
+        $namedOrigin = Invoke-RunnerProcess ($entrypointArgs + @("-Entrypoint", "convene-model-panel"))
+        Assert-True ($namedOrigin.Output.Contains("entrypoint=convene-model-panel")) "Claude did not receive the requested session origin."
+        & $runner -Prompt "origin" -WorkingDirectory $target -ClaudeConfigDirectory $claudeConfig -Entrypoint "convene-model-panel" *> $null
+        Assert-True ($env:CLAUDE_CODE_ENTRYPOINT -eq "inherited-origin") "The runner leaked its session origin into the caller."
+    } finally {
+        if ($hadOriginalEntrypoint) {
+            $env:CLAUDE_CODE_ENTRYPOINT = $originalEntrypoint
+        } else {
+            Remove-Item Env:CLAUDE_CODE_ENTRYPOINT -ErrorAction SilentlyContinue
+        }
+    }
 
     $env:FAKE_CLAUDE_EVENT = '{"type":"system","subtype":"init","session_id":"11111111-1111-4111-8111-111111111111"}'
     $env:FAKE_CLAUDE_EXIT = "130"

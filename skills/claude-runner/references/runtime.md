@@ -56,6 +56,7 @@ Resolve `$claudeRunnerSkillDirectory` to the loaded skill's directory. Before a 
 - Moving model alias: `-ModelAlias fable|haiku|opus|sonnet`.
 - Exact model: `-ExactModel claude-...`. Do not combine it with `-ModelAlias`.
 - Effort: `-Effort low|medium|high|xhigh|max`.
+- Claude Desktop visibility: `-Entrypoint <calling-skill>` with `-Name <title>` records the caller as the session's origin. Desktop hides the `claude -p` default, `sdk-cli`, and must use the same Claude config directory. Use it for sessions the user will want to open, and leave it out for routine jobs. This relies on undocumented Desktop behavior.
 
 ## Invocation examples
 

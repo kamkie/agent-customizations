@@ -31,10 +31,10 @@ $allowedTools = 'Read,Glob,Grep'
 & $jobs start -Name "panel-$member-r$n" -Executable pwsh -WorkingDirectory $workdir -Lifetime Persistent `
     -Arguments @('-NoProfile', '-File', $claudeRunner, '-WorkingDirectory', $workdir,
         '-ModelAlias', '<model-alias>', '-PermissionMode', 'dontAsk', '-AllowedTools', $allowedTools,
-        '-Prompt', $prompt)
+        '-Entrypoint', 'convene-model-panel', '-Name', "panel-<topic>-$member", '-Prompt', $prompt)
 ```
 
-Use `-ExactModel '<model-id>'` instead of `-ModelAlias` for an exact model ID, and pass `'-Resume', '<session-id>'` from `[claude-runner] session:` on resumed rounds. After completion, extract the **last** `result` event from the printed `[claude-runner] diagnostic log:` JSONL file (resumed sessions append to the same file), confirm it did not error, and write its `.result` text to `$round/reply-$member.md` before counting the round:
+`-Entrypoint` lets Claude Desktop list the member's session under `$workdir` with the `-Name` title. Keep both on resumed rounds. Use `-ExactModel '<model-id>'` instead of `-ModelAlias` for an exact model ID, and pass `'-Resume', '<session-id>'` from `[claude-runner] session:` on resumed rounds. After completion, extract the **last** `result` event from the printed `[claude-runner] diagnostic log:` JSONL file (resumed sessions append to the same file), confirm it did not error, and write its `.result` text to `$round/reply-$member.md` before counting the round:
 
 ```powershell
 $diagnosticLog = '<printed-[claude-runner]-diagnostic-log-path>'

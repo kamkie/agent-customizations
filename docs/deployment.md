@@ -142,6 +142,9 @@ The installer checks all selected instruction files before writing any target, i
 
 ## Preview a hook transition
 
+For a complete side-by-side build, [export isolated profiles](profiles.md).
+The compatibility selection preserves the current mapping.
+
 Removing a hook from a manifest can leave its previous registration and script
 in place while status reports zero drift. Before editing the current manifest,
 compare it with a proposed JSON copy using the [read-only preview](../scripts/preview-hook-transition.ps1).

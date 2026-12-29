@@ -511,6 +511,13 @@ For each finding, provide:
 5. Concrete failure scenario
 6. Concrete fix recommendation
 
+Start your final answer with exactly one of these lines:
+REVIEW OUTCOME: findings
+REVIEW OUTCOME: no findings
+REVIEW OUTCOME: unable to review
+
+Use the last one when you could not inspect the changes, and say why.
+
 Finish with:
 - A brief summary verdict
 - One final line: \`ANOTHER ROUND: yes\` or \`ANOTHER ROUND: no\` with a one-sentence reason.`;
@@ -1014,6 +1021,14 @@ async function main() {
 
     if (result.status === "completed" && !result.reviewText.trim()) {
       throw new Error("Codex finished without a final answer.");
+    }
+    // A refusal is also a completed turn. Do not count it as a review.
+    if (result.status === "completed" && opts.mode === "adversarial" && !opts.prompt) {
+      const outcome = /^\W*REVIEW OUTCOME:\W*(findings|no findings|unable to review)\b/im.exec(result.reviewText)?.[1].toLowerCase();
+      if (!outcome || outcome === "unable to review") {
+        logStderr(`Codex answered: ${shorten(result.reviewText, 400)}`);
+        throw new Error(outcome ? "Codex reported that it could not review the changes." : "Codex answered without stating a review outcome.");
+      }
     }
     if (opts.outputFile && result.status === "completed") {
       fs.writeFileSync(opts.outputFile, result.reviewText, "utf8");

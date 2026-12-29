@@ -145,7 +145,7 @@ rl.on("line", (line) => {
         say("VERDICT intro v3: CHANGES\nBLOCKING: fix the title.", "final_answer");
         say("**Next:** no further action required", "final_answer");
       } else {
-        say("No defects found.\n\nANOTHER ROUND: no — clean diff.");
+        say(process.env.FAKE_ANSWER || "**REVIEW OUTCOME:** no findings\n\nNo defects found.\n\nANOTHER ROUND: no — clean diff.");
       }
       if (behavior === "turn-failed") {
         send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "failed", error: JSON.parse(process.env.FAKE_TURN_ERROR) } } });
@@ -358,6 +358,14 @@ rl.on("line", (line) => {
     Assert-True ($memberStart.params.ephemeral -eq $false) 'A panel member thread was not persisted.'
     $looseReview = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--configured-sandbox')
     Assert-True ($looseReview.ExitCode -eq 2) 'A review accepted a non-read-only sandbox.'
+
+    # 5b3a. A review must state that it happened
+    foreach ($answer in 'I could not access the repository, so no review was performed.', "REVIEW OUTCOME: unable to review`nNo access.") {
+        $refusal = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--json') @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_ANSWER = $answer }
+        Assert-True ($refusal.ExitCode -eq 1 -and [string]::IsNullOrWhiteSpace($refusal.Stdout)) "A refusal counted as a review: $($refusal.Stdout)"
+    }
+    $found = Invoke-NodeRunner @('--cwd', $repo, '--base', $baseSha, '--json') @{ CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_ANSWER = "REVIEW OUTCOME: findings`n1. x" }
+    Assert-True ($found.ExitCode -eq 0) "A review with findings was rejected: $($found.Stderr)"
 
     # 5b3b. Commentary alone is not an answer
     Remove-Item -LiteralPath $replyFile

@@ -75,7 +75,7 @@ node "$skill/scripts/codex-app-review.mjs" \
 
 ## Guardrails and handoff
 
-- Every script-driven run enforces `sandbox: "read-only"` (except a custom prompt with `--configured-sandbox`) and `approvalPolicy: "never"`, and fails if `HEAD` moves during a committed-range review.
+- Every script-driven run enforces `sandbox: "read-only"` (except a custom prompt with `--configured-sandbox`) and `approvalPolicy: "never"`, and fails if `HEAD` moves during a committed-range review. An adversarial review also fails unless Codex states a `REVIEW OUTCOME` of findings or no findings.
 - A review takes minutes and may outlive a short tool call. Stream progress to a log or run under `managed-jobs` (or native async execution) without a buffering filter; confirm startup from `[codex-app-review] Thread ready: <threadId>` on stderr.
 - Progress writes to **stderr**; the final review writes to **stdout** (Markdown by default, or one JSON object with `--json` containing `threadId`, `turnId`, `title`, `cwd`, `mode`, `scope`, `base`, `head`, `status`, `commandsRunCount`, `error`, and `reviewText`).
 - Always report the returned `threadId`, `title`, status, and findings so the user can open and inspect the thread in Codex Desktop.

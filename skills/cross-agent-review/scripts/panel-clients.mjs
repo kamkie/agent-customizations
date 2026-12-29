@@ -74,6 +74,9 @@ export function diagnostic(file, code, stdout, stderr) {
   // codex-app-review ends every failed run with its complete cause.
   const codexError = /^\[codex-app-review\] Failed: ([^]+)$/m.exec(stderr)?.[1]?.trim()
   if (codexError) return codexError
+  // Without a cause line the run was cut off. Its progress lines quote the
+  // review, so they must not decide a retry. Usage errors (exit 2) have none.
+  if (code !== 2) stderr = stderr.replace(/^\[codex-app-review\] .*$/gm, '')
   return stderr.trim().split(/\r?\n/).at(-1) || file + ' exited ' + code
 }
 

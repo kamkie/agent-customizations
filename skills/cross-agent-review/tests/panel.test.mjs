@@ -243,6 +243,9 @@ test('Codex failures keep the details that decide a retry, on both launch paths'
     ['HTTP/1.1 502 Bad Gateway', {kind:'transient'}],
     ['HTTP/2 503', {kind:'transient'}],
     ['HTTP 500 Internal Server Error', {kind:'transient'}],
+    ['unexpected status 500 Internal Server Error', {kind:'transient'}],
+    ['Request failed, request ID req_f429da3f\nHTTP 500', {kind:'transient'}],
+    ['request ID 7-429-1', {kind:'failed'}],
     ['HTTP/2 504', {kind:'transient'}],
     ["You've hit your usage limit. Try again later.", {kind:'quota'}],
     ['Busy\nservice unavailable', {kind:'transient'}],
@@ -251,6 +254,9 @@ test('Codex failures keep the details that decide a retry, on both launch paths'
     assert.deepEqual(failure(diagnostic(process.execPath, 1, '', log(cause))), expected, cause)
     assert.deepEqual(failure(diagnostic('pwsh', 1, JSON.stringify({transportError:cause}), '')), expected, cause)
   }
+  const cutOff = '[codex-app-review] Reasoning: authentication failed, quota\n'
+  assert.equal(failure(diagnostic(process.execPath, 1, '', cutOff)).kind, 'failed')
+  assert.match(diagnostic(process.execPath, 2, '', '[codex-app-review] Unknown argument: --x\n'), /Unknown argument/)
   const s = fresh('opus', 1, '', 'codex')
   assert.equal(await attempt(s, () => { throw Error('exited unexpectedly (code 1)\n401 Unauthorized') }), false)
   assert.equal(s.pending.slots[0].attempts.length, 1)

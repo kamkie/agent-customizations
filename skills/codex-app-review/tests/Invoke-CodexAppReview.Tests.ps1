@@ -156,6 +156,10 @@ rl.on("line", (line) => {
           send({ method: "error", params: { threadId: tid, turnId: "turn-adv-1", error } });
         }
       }
+      if (behavior === "exit-after-notice") {
+        process.stdout.write("", () => process.exit(7));
+        break;
+      }
       if (behavior === "turn-failed") {
         send({ method: "turn/completed", params: { threadId: tid, turn: { id: "turn-adv-1", status: "failed", error: JSON.parse(process.env.FAKE_TURN_ERROR) } } });
         break;
@@ -412,6 +416,11 @@ rl.on("line", (line) => {
         FAKE_ERROR_NOTICE = '[{"message":"Sign in","codexErrorInfo":"unauthorized"},{"message":"Closing"}]'
     }
     Assert-True ($lateDetail.Stderr.Trim().EndsWith("Failed: Stopped`nSign in`nauthentication failed`nClosing")) "A generic terminal error hid the cause: $($lateDetail.Stderr)"
+    $exited = Invoke-NodeRunner $memberArgs @{
+        CODEX_APP_REVIEW_BIN = $fakeServer; FAKE_BEHAVIOR = 'exit-after-notice'
+        FAKE_ERROR_NOTICE = '[{"message":"Sign in","codexErrorInfo":"unauthorized"}]'
+    }
+    Assert-True ($exited.ExitCode -eq 1 -and $exited.Stderr -match '(?s)Failed: codex app-server exited unexpectedly.*authentication failed') "An exit hid the reported cause: $($exited.Stderr)"
     foreach ($case in @(
             @{ Data = '{"codexErrorInfo":"unauthorized"}'; Cause = "Request failed`nauthentication failed" },
             @{ Data = '{"error":{"message":"429"},"additionalDetails":"Retry-After: 12"}'; Cause = "Request failed`n429`nRetry-After: 12" },

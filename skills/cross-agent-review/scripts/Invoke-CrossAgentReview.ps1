@@ -347,8 +347,12 @@ if ($Direction -eq 'to-codex') {
         $log = $diagnostics -join "`n"
         $cause = if ($log -match '(?ms)^\[codex-app-review\] Failed: (.+)\z') { $Matches[1] }
             else { ($diagnostics | Where-Object { $_ -notmatch '^\[codex-app-review\] ' }) -join "`n" }
-        # Usage errors exit before a run starts and carry only the script's prefix.
-        if (-not $cause) { $cause = $log -replace '(?m)^\[codex-app-review\] ' }
+        # Only usage errors (exit 2) carry their cause in prefixed lines. Progress
+        # lines of a run that was cut off quote the review.
+        if (-not $cause) {
+            $cause = if ($reviewerExit -eq 2) { $log -replace '(?m)^\[codex-app-review\] ' }
+                else { "codex-app-review exited $reviewerExit" }
+        }
         @{transportError = $cause.Trim()} | ConvertTo-Json -Compress
     }
 } else {

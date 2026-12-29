@@ -111,12 +111,13 @@ export function pool(route, name) {
 }
 
 export function failure(message) {
-  if (/unauthenticated|not logged in|authentication|invalid api key|missing scope|unauthori[sz]ed|forbidden|HTTP(\/[\d.]+)? (401|403)|billing/i.test(message))
+  const status = codes => new RegExp('(HTTP(/[\\d.]+)?|status( code)?)[ :]+(' + codes + ')\\b', 'i').test(message)
+  if (/unauthenticated|not logged in|authentication|invalid api key|missing scope|unauthori[sz]ed|forbidden|billing/i.test(message) || status('401|403'))
     return {kind: 'access'}
   const delay = /retry-after:\s*(\d{1,2})\s*(?:s\b|$)/im.exec(message)
   if (delay && +delay[1] <= 30) return {kind: 'transient', delay: +delay[1]}
-  if (/quota|usage limit|limit reached|rate.limit|out of credits|429|retry-after/i.test(message)) return {kind: 'quota'}
-  if (/timed? ?out|ECONNRESET|temporar|HTTP(\/[\d.]+)? 50[0234]|unavailable/i.test(message)) return {kind: 'transient'}
+  if (/quota|usage limit|limit reached|rate.limit|out of credits|(?<![\w-])429(?![\w-])|retry-after/i.test(message)) return {kind: 'quota'}
+  if (/timed? ?out|ECONNRESET|temporar|unavailable/i.test(message) || status('50[0234]')) return {kind: 'transient'}
   return {kind: 'failed'}
 }
 

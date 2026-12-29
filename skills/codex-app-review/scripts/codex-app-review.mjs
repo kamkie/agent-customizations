@@ -902,7 +902,11 @@ async function runTurn(client, threadId, startFn) {
       resolveDone(response.turn);
     }
 
-    const finalTurn = await donePromise;
+    const finalTurn = await donePromise.catch((err) => {
+      // The server can report the cause and exit before it ends the turn.
+      err.causes = errors;
+      throw err;
+    });
     const status = finalTurn?.status ?? "unknown";
     return {
       threadId: activeThreadId,
@@ -1082,7 +1086,7 @@ async function main() {
     await client.close();
     process.exit(result.status === "completed" ? 0 : 1);
   } catch (err) {
-    logStderr(`Failed: ${describeFailure([err], "unknown error")}`);
+    logStderr(`Failed: ${describeFailure([err, ...(err?.causes ?? [])], "unknown error")}`);
     if (client) {
       await client.close().catch(() => {});
     }

@@ -343,6 +343,11 @@ process.exitCode = 1
     $failure = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
     Assert-True ($failure.ExitCode -ne 0) 'A transport failure counted as a review.'
     Assert-True (($failure.Stdout | ConvertFrom-Json).transportError -eq "429 quota exceeded`nRetry-After: 12") 'Lost or mixed Codex diagnostic.'
+    foreach ($case in @{ Exit = 1; Cause = 'codex-app-review exited 1' }, @{ Exit = 2; Cause = 'Reasoning: authentication failed' }) {
+        "console.error('[codex-app-review] Reasoning: authentication failed'); process.exitCode = $($case.Exit)" | Set-Content $codexScript
+        $cutOff = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile)
+        Assert-True (($cutOff.Stdout | ConvertFrom-Json).transportError -eq $case.Cause) "Wrong cause for exit $($case.Exit): $($cutOff.Stdout)"
+    }
     "console.error('HTTP 503'); process.exitCode = 1" | Set-Content $codexScript
     $startup = Invoke-Controller @('-Direction','to-codex','-FocusFile',$focusFile,'-ExactModel','gpt-6.3-astra')
     Assert-True (($startup.Stdout | ConvertFrom-Json).transportError -eq 'HTTP 503') 'Lost top-level Codex failure.'

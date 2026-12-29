@@ -51,8 +51,9 @@ the user-visible requirement in this synthetic contract.
 | --- | --- |
 | Provider v2, direct HTTP | An unchanged tag gets an empty 304. An edit gives the old tag a new 200, text and validator. |
 | Provider v2 + consumer v2 | Refresh reuses the saved body after 304, displays the edit after 200, and keeps language entries separate. |
-| Provider v2 + consumer v1 | Refresh returns old text without a GET. A direct GET shows the edit, so the provider test alone misses the failure. |
-| Provider v1 + consumer v2 | Refresh works with unconditional 200s, covering the provider rollback in this example. |
+| Either provider + consumer v1 | Refresh returns old text without a GET. A direct GET shows the edit, so the provider test alone misses the failure. |
+| Provider v1 + consumer v2 | A fresh page refreshes with unconditional 200s. |
+| Provider v2 → v1 → v2 + consumer v2 | The same page sends its saved validator to v1, accepts the untagged 200, then gets a new tag from v2 and revalidates it. |
 
 The fixture asserts actual HTTP responses and models the stored-body step
 in JavaScript. For a browser release, repeat the check using native Fetch

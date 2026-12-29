@@ -27,9 +27,9 @@ answer is usually enough.
 
 > The candidate consumer v2 evicts the requested language on Refresh.
 > [The paired check](http/README.md) passes with providers v2 and v1.
-> With the older consumer, the page still shows old text even on provider v2.
-> Deploy the consumer first. Rolling the provider back to v1 retains the
-> refresh behavior in this example. Rolling the consumer back loses it.
+> A page opened on provider v2 still refreshes across a switch to v1 and
+> back. The previous consumer shows old text with both providers.
+> Deploy the consumer first. Keep that version during provider recovery.
 > The release owner still needs to check native browser caching through the
 > deployed route and record the displayed translation here.
 

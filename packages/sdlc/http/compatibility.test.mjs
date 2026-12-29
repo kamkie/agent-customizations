@@ -9,7 +9,7 @@ async function startProvider(t, version) {
     ['de', { text: 'Guten Morgen', revision: 1 }],
   ]);
   const requests = [];
-  const server = createServer((request, response) => {
+  const endpoint = createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost');
     const language = url.searchParams.get('language');
     const catalog = catalogs.get(language);
@@ -34,20 +34,23 @@ async function startProvider(t, version) {
     response.end(JSON.stringify({ text: catalog.text }));
   });
 
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+  endpoint.listen(0, '127.0.0.1');
+  await once(endpoint, 'listening');
   t.after(() => new Promise((resolve, reject) => {
-    server.close(error => error ? reject(error) : resolve());
+    endpoint.close(error => error ? reject(error) : resolve());
   }));
 
   return {
     requests,
+    switchVersion(next) {
+      version = next;
+    },
     edit(language, text) {
       const { revision } = catalogs.get(language);
       catalogs.set(language, { text, revision: revision + 1 });
     },
     url(language) {
-      return `http://127.0.0.1:${server.address().port}/catalog?language=${language}`;
+      return `http://127.0.0.1:${endpoint.address().port}/catalog?language=${language}`;
     },
   };
 }
@@ -80,6 +83,8 @@ function createConsumer(provider, version) {
         const tag = response.headers.get('etag');
         if (tag) {
           storedResponses.set(url, { tag, text });
+        } else {
+          storedResponses.delete(url);
         }
       }
       view.set(url, text);
@@ -138,17 +143,43 @@ for (const providerVersion of ['v2', 'v1']) {
   });
 }
 
-test('the previous consumer returns stale text despite a conforming provider', async t => {
+for (const providerVersion of ['v1', 'v2']) {
+  test(`the previous consumer skips refresh with provider ${providerVersion}`, async t => {
+    const provider = await startProvider(t, providerVersion);
+    const consumer = createConsumer(provider, 'v1');
+    const original = await consumer.read('en');
+    const revised = `${original}, everyone`;
+    provider.edit('en', revised);
+
+    assert.equal(await consumer.read('en', { refresh: true }), original);
+    assert.equal(provider.requests.length, 1, 'application reuse bypassed HTTP');
+
+    const direct = await fetch(provider.url('en'));
+    assert.equal(direct.status, 200);
+    assert.deepEqual(await direct.json(), { text: revised });
+  });
+}
+
+test('an open page survives a provider rollback and a second upgrade', async t => {
   const provider = await startProvider(t, 'v2');
-  const consumer = createConsumer(provider, 'v1');
-  const original = await consumer.read('en');
-  const revised = `${original}, everyone`;
-  provider.edit('en', revised);
+  const consumer = createConsumer(provider, 'v2');
+  const refresh = () => consumer.read('en', { refresh: true });
+  const first = await consumer.read('en');
+  assert.equal(await refresh(), first);
+  const oldTag = provider.requests.at(-1).validator;
+  assert.ok(oldTag);
 
-  assert.equal(await consumer.read('en', { refresh: true }), original);
-  assert.equal(provider.requests.length, 1, 'application reuse bypassed HTTP');
+  provider.switchVersion('v1');
+  provider.edit('en', 'Edited on the old provider');
+  assert.equal(await refresh(), 'Edited on the old provider');
+  assert.deepEqual(provider.requests.at(-1), { language: 'en', validator: oldTag, status: 200 });
 
-  const direct = await fetch(provider.url('en'));
-  assert.equal(direct.status, 200);
-  assert.deepEqual(await direct.json(), { text: revised });
+  // The untagged response replaced the previous representation.
+  provider.switchVersion('v2');
+  provider.edit('en', 'Edited after upgrading again');
+  assert.equal(await refresh(), 'Edited after upgrading again');
+  assert.deepEqual(provider.requests.at(-1), { language: 'en', validator: undefined, status: 200 });
+  assert.equal(await refresh(), 'Edited after upgrading again');
+  assert.equal(provider.requests.at(-1).status, 304);
+  assert.notEqual(provider.requests.at(-1).validator, oldTag);
 });

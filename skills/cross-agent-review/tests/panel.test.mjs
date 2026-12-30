@@ -38,11 +38,12 @@ test('every delegation model gets an independent reviewer or is refused before w
 })
 
 test('moving from T3 Code to the controller keeps the extra reviewer on schedule', () => {
-  // Mirrors the --count and --max-rounds rule in SKILL.md for each point of the move.
-  for (const requested of [1,2,3]) for (const earlier of [1,2,3,4]) {
+  // Mirrors the --count and --max-rounds rule in SKILL.md for each point of the move,
+  // including T3 Code failing before its first completed round.
+  for (const requested of [1,2,3]) for (const earlier of [0,1,2,3,4]) {
     for (let local = 1; local <= 5 - earlier; local++) {
       const completed = earlier + local - 1
-      const count = completed >= 3 && local !== 4 ? Math.min(3, requested + 1) : requested
+      const count = completed >= 3 && local < 4 ? Math.min(3, requested + 1) : requested
       const seats = plan(configure('astra', count), local, 5 - earlier)
       assert.equal(seats.length, plan(configure('astra', requested), completed + 1).length,
         `requested ${requested}, ${earlier} T3 rounds, controller round ${local}`)

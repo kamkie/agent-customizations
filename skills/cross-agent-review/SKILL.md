@@ -28,7 +28,7 @@ Later rounds cover the last reviewed head through the current head, plus open fi
 
 If a reviewer fails, retry a transient failure once, then try another suitable T3 Code model. Move to the controller only when none is left. First make sure the T3 Code task has ended, using `task_cancel` if needed. Then pass the open findings in `--focus` and the rounds that remain of the five as `--max-rounds`, because the controller starts counting at one. Its first round covers the whole branch.
 
-Keep the extra reviewer on schedule after a move. Before each controller round, count the completed rounds on both routes. Once three are complete, pass `--count` as one more than originally requested, up to three. The exception is the controller's own fourth round, which adds that reviewer itself, so pass the original number there.
+Keep the extra reviewer on schedule after a move. Before each controller round, count the completed rounds on both routes. Once three are complete, pass `--count` as one more than originally requested, up to three. From its own fourth round on, the controller adds that reviewer itself, so pass the original number there.
 
 ## Run a controller round
 

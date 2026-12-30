@@ -6,15 +6,20 @@ change with a clear regression test, go straight to implementation and review.
 
 ## Kickoff prompt
 
-Copy this into the coordinating thread and fill in the brackets.
+Copy this into the coordinating thread and fill in the brackets. Include
+the mockup sentence when you want to explore a UI decision.
 
 > Coordinate a multi-model iteration on [goal]. Start from [revision and
 > evidence]. Success means [observable outcome], while [invariants] still hold.
 > Use [budget and available models] and deliver through [endpoint].
-> Convene Astra, Opus, Neon and Fable for independent diagnoses. Give them the
+> Run panelists, authors and reviewers in separate visible sessions where
+> supported. Link each thread so I can follow and steer the work.
+> Convene Astra, Sol, Fable, Opus and Neon for independent diagnoses. Give them the
 > same evidence. Resolve disagreements with the smallest distinguishing test.
-> Assign each change an author and a reviewer from another family. Open drafts
-> early and share CI coverage with everyone. Compare the candidate with the
+> Alternate Astra and Opus as author and cross-reviewer. Push each coherent
+> change as a draft before cross-review and share CI coverage with everyone.
+> For [UI decision], show [variants] in a switchable mockup and carry the
+> chosen behavior into the acceptance checks. Compare the candidate with the
 > baseline on saved examples, then on fresh cases where needed. Report what
 > changed, what it cost, what remains uncertain and your recommendation.
 
@@ -26,8 +31,8 @@ assignments at medium effort. Record the actual models and effort used.
 | Role | Starting lineup | Deliverable |
 | --- | --- | --- |
 | Coordinator | Gemini 4 Neon | Plan, assignments, decision record and final recommendation |
-| Diagnostic panel | GPT-6.3 Astra, Claude Opus 5.6, Gemini 4 Neon, Claude Fable 5.2 | Independent explanations and counterexamples |
-| Implementation | Astra for product behavior, Opus for evaluation code | Separate changes with regression evidence |
+| Full diagnostic panel | GPT-6.3 Astra, Sol, Claude Fable 5.2, Claude Opus 5.6, Gemini 4 Neon | Independent explanations and counterexamples |
+| Implementation | Astra takes the first change, Opus the next, then swap again | One owner per change with regression evidence |
 | Cross-review | Opus reviews Astra, Astra reviews Opus | Reproduction, severity and proposed repair |
 | Evaluation | Astra and Opus, with Neon for a three-family comparison | Per-case verdicts with quoted evidence and uncertainty |
 
@@ -44,7 +49,8 @@ family, especially when a judge also generated a candidate.
    final check. Keep one short record of decisions, owners and evidence.
 2. **Ask for independent diagnoses.** Give each member the same input packet.
    Ask for a cause, a specific observation supporting it, a counterexample
-   and a test that would change their mind. For a second round, circulate
+   and a test that would change their mind. Run a small feasibility experiment
+   when the answer depends on a library, device or runtime. For a second round, circulate
    the conflicting claims and new evidence only on disputed points. Record
    the remaining minority view and what would settle it.
 3. **Isolate the cause.** For example, a summary may lose a deadline, an
@@ -54,12 +60,52 @@ family, especially when a judge also generated a candidate.
    rubric changes when attribution matters.
 4. **Deliver in parallel where independent.** Give each writer a branch and
    worktree from the verified base. For dependent changes, record the parent
-   revision. Open a draft on the first coherent push. Start CI and independent
-   review together under the project's delivery rules. Give reviewers the
+   revision and target the parent branch. Keep the session links in the
+   decision record so the user can return to each worker after handoff.
+   Label work by feature until the host assigns a number, then link the real
+   PR or MR and its parent in each handoff. Open a draft on the first
+   coherent push. Start CI and independent review together under the
+   project's delivery rules. Give reviewers the
    revision, relevant invariants, existing results and remaining questions.
 5. **Resolve findings.** Reproduce the issue, add a focused regression check,
    push the repair and review the affected range. Leave covered full suites
    to CI on each revision. Track each finding with its disposition and evidence.
+
+## Compare a design before building it
+
+When the user wants a mockup, start with the decision they need to make.
+For example, can someone find the active tool in a narrow window while
+keeping the document visible?
+
+1. **Make alternatives switchable.** Put the current layout and two proposals
+   in one interactive mockup. Try icons alone, a label on the active tab and
+   labels on every tab. Keep the same content, selection, scroll position and
+   window size as the user switches. Provide a reset to the starting state.
+2. **Make the interaction real.** Let the user open, switch and collapse
+   panels and resize the window. Show which settings apply in each mode.
+   Use sample data and label simulated values. Check the target toolkit's
+   layout capabilities before recommending a variant.
+3. **Iterate on the same example.** Update the mockup as feedback arrives.
+   Record the chosen defaults and turn each correction into an observable
+   check. For example, switching tools in the lower group leaves the upper
+   group open, and reopening a hidden document restores its selection.
+4. **Try the implemented behavior.** With implementation in scope, replay
+   the same actions on the baseline and candidate builds. If the choice
+   depends on speed or accuracy, compare working variants on the same saved
+   inputs. Report the revision, active variant, observed result and remaining
+   differences from the mockup. Recheck the latest build after a repair.
+
+Choose the comparison that answers the outstanding question.
+
+| Question | Interactive comparison |
+| --- | --- |
+| Which interaction feels clearer? | Switch variants in the mockup while performing the same task. |
+| What moved in the build? | Use [compare-screenshots](../skills/compare-screenshots/SKILL.md) for a slider or side-by-side view at matching dimensions, theme and state. |
+| Which changes explain the behavior? | Use [review-by-change](../skills/review-by-change/SKILL.md) to group related UI, logic and test changes. |
+| What changed since the last review? | Use [compare-code](../skills/compare-code/SKILL.md) for a searchable diff between the reviewed and repaired revisions. |
+
+Open the comparison and exercise its controls before sharing it. Include a
+short task to try, the version labels and the trade-off to look for.
 
 ## Choose the cheapest experiment that answers the question
 

@@ -519,6 +519,20 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(overlap('X-API-Key: abc token-one-two'), '[REDACTED]: [REDACTED] [REDACTED]')
   })
 
+  test('T3 credential phrases identify short values without hiding status text', () => {
+    for (const secret of ['(403)', '401.', 'abc', '4400', 'billing', 'true']) {
+      const redact = createRedactor({T3CODE_API_KEY: secret})
+      for (const label of ['Incorrect API key provided: ', 'invalid token: ', 'Password supplied was: ', 'the pin is = ', 'X-API-Key: '])
+        assert.equal(redact(label + secret), label + '[REDACTED]')
+      for (const quote of ['"', "'", '`']) assert.equal(redact(`Invalid API key ${quote}${secret}${quote}`), `Invalid API key ${quote}[REDACTED]${quote}`)
+      assert.equal(redact(JSON.stringify({error: `API key provided: ${secret}`})), JSON.stringify({error: 'API key provided: [REDACTED]'}))
+      for (const text of [`token request status: ${secret}`, `key limit: ${secret}`, `authentication failed ${secret}`, `monkey provided: ${secret}`])
+        assert.equal(redact(text), text)
+    }
+    const status = createRedactor({T3CODE_API_KEY: '(403)'})
+    assert.equal(status('Request failed (403)'), 'Request failed (403)')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

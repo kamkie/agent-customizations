@@ -38,6 +38,8 @@ const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
 const trivialLiteral = /^(true|false|null|\d+)$/i
 const diagnosticWord = /^(?:unauthenticated|authentication|unauthori[sz]ed|forbidden|billing|status|retry-after|reached|credits|timed? ?out|ECONNRESET|temporar(?:y|ily)?|unavailable)$/i
 
+const givenWords = 'provided|supplied|given|received|entered|submitted|specified|configured|passed|sent|used|value|is|was'
+
 const fusedCache = new Map()
 
 // Split "secretid" like "secret_id". An unknown prefix may precede the known parts
@@ -293,10 +295,11 @@ export function createRedactor(env = process.env) {
     .map(s => /^\d+$/.test(s) ? `(?<!\\d\\.?)${s}(?!\\d)` : `(?<!\\w)${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
   const alternatives = [...contextualSecrets].sort((a, b) => b.length - a.length)
     .map(escapeRegExp).join('|')
-  // Recognize assignments, CLI flags and authorization schemes. A sentence
+  // Recognize assignments, phrases such as "API key provided: abc" or "token 'abc'",
+  // CLI flags and authorization schemes. A sentence
   // terminator after the value is distinct from a longer token like abc.def.
   const assignment = contextualSecrets.size && new RegExp(
-    String.raw`(?<![\w.-])((?:["']?([\w.-]+)["']?[ \t]*[:=][ \t]*|(--?\w[\w.-]*)(?:["']?\s*,\s*|[ \t]+)|(?:Bearer|Basic)[ \t]+)["']?)(${alternatives})(?=$|[\s"',;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
+    String.raw`(?<![\w.-])((?:["']?([\w.-]+)["']?(?:[ \t]+(?:${givenWords})){0,2}(?:[ \t]*[:=][ \t]*|[ \t]+(?=["'`+'`'+String.raw`]))|(--?\w[\w.-]*)(?:["']?\s*,\s*|[ \t]+)|(?:Bearer|Basic)[ \t]+)["'`+'`'+String.raw`]?)(${alternatives})(?=$|[\s"'`+'`'+String.raw`,;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
   // Every rule reads the original text, so masking one value cannot hide the
   // label that identifies another.
   const plainEdits = text => {

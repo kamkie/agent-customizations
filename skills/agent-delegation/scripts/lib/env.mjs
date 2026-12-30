@@ -31,7 +31,8 @@ const configSuffixWords = new Set(['enabled', 'disabled', 'mode', 'count', 'limi
   'issuer', 'audience', 'ttl', 'expiry', 'expires', 'expiresin', 'prefix', 'suffix', 'meta', 'metadata'])
 const tokenCountPrefixes = new Set(['max', 'min', 'total', 'input', 'output', 'prompt', 'completion', 'context', 'cache', 'cached', 'reasoning'])
 // Everything a fused name may be made of, longest first.
-const nameParts = [...new Set([...keyKinds, ...credentialWords, ...configSuffixWords, ...tokenCountPrefixes, 'oauth', 'refresh', 'id', 'ids', 'by'])]
+const nameParts = [...new Set([...keyKinds, ...credentialWords, ...configSuffixWords, ...tokenCountPrefixes, 'oauth', 'refresh', 'id', 'ids', 'by',
+  'value', 'values', 'map', 'store', 'list', 'grouped', 'indexed', 'keyed'])]
   .sort((a, b) => b.length - a.length)
 const genericUsers = new Set(['user', 'root', 'admin', 'git'])
 const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
@@ -76,7 +77,7 @@ function findParts(word) {
   // The dimension after "by" can be any word, as in "apikeysbyprovider".
   for (let by = word.indexOf('by', 1); by > 0 && by + 2 < word.length; by = word.indexOf('by', by + 1)) {
     const head = findKnownParts(word.slice(0, by)), dimension = word.slice(by + 2)
-    if (!credentialWords.has(head.at(-1))) continue
+    if (!head.some(part => credentialWords.has(part))) continue
     const suffix = [...configSuffixWords].find(suffix => suffix.length >= 4 && dimension.length > suffix.length && dimension.endsWith(suffix))
     const parts = findKnownParts(dimension)
     return [...head, 'by', ...(parts.length === 1 && suffix ? [dimension.slice(0, -suffix.length), suffix] : parts)]
@@ -111,15 +112,15 @@ function nameWords(name) {
     .flatMap(splitFused)
 }
 
-// These describe a whole map, as in "apiKeysByNameLimit". Others may name its dimension.
-const dimensionWords = new Set(['name', 'names', 'path', 'dir', 'file', 'type', 'kind', 'scope', 'scopes', 'branch', 'author', 'issuer', 'audience', 'port'])
+const attribution = /^(?:added|approved|changed|created|deleted|generated|granted|issued|modified|owned|provided|removed|requested|revoked|rotated|set|updated|used|verified)$/
 
-// "apiKeysByName" holds API keys, so only the words before "by" describe its values.
-// "passwordChangedBy" is no map, and a plain "apiKeysByNamePath" value is a path.
+// "secretValuesByName" holds secrets, so only the words before "by" describe its values.
+// Any words can name the dimension of an object or list. For a plain value, a final
+// metadata word describes it instead: "apiKeysByNamePath" is a path.
 function credentialMapWords(words, container) {
   const by = words.lastIndexOf('by'), last = words.at(-1), dimensions = words.length - by - 1
-  if (by < 1 || !dimensions || !isSecretWord(words[by - 1])) return null
-  if (dimensions > 1 && configSuffixWords.has(last) && !(container && dimensionWords.has(last))) return null
+  if (by < 1 || !dimensions || !words.slice(0, by).some(isSecretWord) || attribution.test(words[by - 1])) return null
+  if (container ? /^(?:meta|metadata|count|usage)$/.test(last) : dimensions > 1 && configSuffixWords.has(last)) return null
   return words.slice(0, by)
 }
 

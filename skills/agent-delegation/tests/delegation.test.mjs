@@ -702,6 +702,22 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.ok(performance.now() - started < 3000)
   })
 
+  test('T3 credential maps depend on their structure rather than their dimension', () => {
+    const collects = (name, value) => createRedactor({T3_ACP_MCP_CALL: JSON.stringify({[name]: value})})('x opaque-value-1') === 'x [REDACTED]'
+    const heads = ['apiKeys', 'secretValues', 'tokenMap', 'secretsStore', 'secretsGrouped', 'passwords']
+    const dimensions = ['Name', 'AuthScheme', 'ServiceLevel', 'Path', 'Provider', 'FileFormat', 'UserName', 'ServerPort']
+    for (const head of heads) for (const dimension of dimensions) {
+      const camel = `${head}By${dimension}`, snake = camel.replace(/[A-Z]/g, c => '_' + c.toLowerCase())
+      for (const name of [camel, snake, camel.toLowerCase()]) {
+        assert.equal(collects(name, {prod: 'opaque-value-1'}), true, name)
+        assert.equal(collects(name, [{type: 'opaque-value-1', secret: 'opaque-value-1'}]), true, name)
+      }
+    }
+    for (const name of ['apiKeysByNameMetadata', 'maxTokensByModel', 'tokenCountByModel', 'secretNamesByScope', 'apiKeyIdsByOwner', 'sortedByName'])
+      assert.equal(collects(name, {prod: 'opaque-value-1'}), false, name)
+    for (const attribution of ['Changed', 'Updated', 'Created', 'Rotated']) assert.equal(collects(`secret${attribution}ByName`, {name: 'opaque-value-1'}), false)
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

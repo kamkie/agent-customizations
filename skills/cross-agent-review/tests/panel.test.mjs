@@ -17,7 +17,25 @@ const runtime = join(skills, 'agent-delegation/scripts')
 cpSync(new URL('../scripts/', import.meta.url), panel, {recursive:true})
 cpSync(new URL('../../agent-delegation/scripts/', import.meta.url), runtime, {recursive:true})
 const {configure, decide, family, failure, plan, review} = await import(pathToFileURL(join(panel, 'panel-policy.mjs')))
+const {ids: catalog} = await import(pathToFileURL(join(runtime, 'lib/models.mjs')))
 const {delegationScript, invoke} = await import(pathToFileURL(join(panel, 'panel-clients.mjs')))
+
+test('every delegation model gets an independent reviewer or is refused before work starts', () => {
+  const refused = []
+  for (const author of Object.keys(catalog)) {
+    let config
+    try { config = configure(author) }
+    catch (error) {
+      assert.equal(error.message, 'Unknown model: ' + author)
+      refused.push(author)
+      continue
+    }
+    const [primary] = plan(config, 1)
+    assert.notEqual(family(primary.name), family(author), author)
+  }
+  // The sztafeta skill and guide name this gap. Update them when it changes.
+  assert.deepEqual(refused, ['haiku'])
+})
 
 test('App tokens carry the installation permissions needed for each PR operation', async () => {
   for (const [operation,grant,expected] of [

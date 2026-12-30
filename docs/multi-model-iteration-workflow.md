@@ -45,11 +45,13 @@ flowchart TD
     B -->|Independent diagnoses| C["Panel and focused probe"]
     B -->|Design choice| D["Switchable mockup"]
     B -->|Known change| E["Pick author by task, context and quota"]
+    E --> Q{"Can another family review this author?"}
+    Q -->|No| E
     C --> F{"Requested endpoint"}
     D --> F
     F -->|Advice or design| G["Recommendation or mockup"]
     F -->|Delivery| E
-    E --> N["Author works in own thread and worktree"]
+    Q -->|Yes| N["Author works in own thread and worktree"]
     N --> H["Push draft"]
     H --> I["CI"]
     H --> J["Review by another model family"]
@@ -75,7 +77,14 @@ family. For example:
 | Show the matched name in results | Astra | Same code path, and enough quota for repairs | Opus |
 | Build the filter drawer | Opus | Made the mockup, while Astra's quota is nearly used up | Astra |
 
-If the user names an author or asks for a rotation, follow that instead.
+Before the author starts, the conductor checks that the project's review tool
+accepts the pair. For example, Haiku may know the code and have quota left, but
+the [cross-agent-review](../skills/cross-agent-review/SKILL.md) controller does
+not accept Haiku as an author. If the project requires that controller, the
+conductor picks an author it can review, such as Astra with Opus as reviewer.
+
+If the user names an author or asks for a rotation, follow that instead and say
+up front when it leaves a review missing.
 
 ## Kickoff prompt
 

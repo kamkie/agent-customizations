@@ -61,35 +61,56 @@ function reviewTools(pr) {
 }
 
 function reviewOutcome(verdict) {
-  let fence = null
+  const lines = String(verdict ?? '').split(/\r?\n/)
   let candidateCount = 0
-  let firstOutcomeLine = null
-  const outcomes = new Set()
-  for (const raw of String(verdict ?? '').split(/\r?\n/)) {
-    if (fence) {
-      const close = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(raw)
-      if (close && close[1][0] === fence.char && close[1].length >= fence.len) fence = null
-      continue
-    }
-    const open = /^\s{0,3}(`{3,}|~{3,})(.*)$/.exec(raw)
-    if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
-      fence = {char: open[1][0], len: open[1].length}
-      continue
-    }
-    if (/^(\t| {4})/.test(raw)) continue
+  let declared = null
+  let i = 0
+  // Require the opening declaration on a top-level plain prose line within 6
+  // non-empty lines, before any fence, list, blockquote, or indented code block.
+  for (; i < lines.length; i++) {
+    const raw = lines[i]
+    if (!raw.trim()) continue
+    if (/^(?:\t| {4}| +\t)/.test(raw)) return null
     const trimmed = raw.trim()
-    if (!trimmed || trimmed.startsWith('>')) continue
+    if (trimmed.startsWith('>') || /^(?:[-*+]|\d+[.)])\s/.test(trimmed) || /(?:^|\s)(`{3,}|~{3,})/.test(trimmed))
+      return null
     const clean = trimmed.replace(/[*_`#]/g, '').trim()
     if (!clean) continue
     candidateCount++
     const match = /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(clean)
     if (match) {
-      firstOutcomeLine ??= candidateCount
-      outcomes.add(match[1].toLowerCase())
+      declared = match[1].toLowerCase()
+      i++
+      break
     }
+    if (candidateCount >= 6) return null
   }
-  if (firstOutcomeLine === null || firstOutcomeLine > 6 || outcomes.size !== 1) return null
-  return [...outcomes][0]
+  if (!declared || declared === 'unable to review') return null
+  // Reject if any subsequent top-level unfenced/unquoted line declares a conflicting outcome.
+  let fence = null
+  for (; i < lines.length; i++) {
+    const raw = lines[i]
+    const indented = /^(?:\t| {4}| +\t)/.test(raw)
+    if (fence) {
+      if (!indented) {
+        const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw)
+        if (close && close[1][0] === fence.char && close[1].length >= fence.len) fence = null
+      }
+      continue
+    }
+    if (indented) continue
+    const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw)
+    if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
+      fence = {char: open[1][0], len: open[1].length}
+      continue
+    }
+    const trimmed = raw.trim()
+    if (!trimmed || trimmed.startsWith('>') || /^(?:[-*+]|\d+[.)])\s/.test(trimmed)) continue
+    const clean = trimmed.replace(/[*_`#]/g, '').trim()
+    const match = /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(clean)
+    if (match && match[1].toLowerCase() !== declared) return null
+  }
+  return declared
 }
 
 function hasAnotherRoundVote(verdict) {

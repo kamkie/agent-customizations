@@ -68,8 +68,10 @@ function lineReader(onLine) {
 }
 
 function toError(value) {
-  if (value instanceof Error) return value
-  try { return Error(String(value)) } catch { return Error('Stream callback failed') }
+  try {
+    if (value instanceof Error) return value
+    return Error(String(value))
+  } catch { return Error('Stream callback failed') }
 }
 
 // Resolves for every exit code. The caller reads the outcome from the output.
@@ -80,8 +82,7 @@ export function runProcess(cli, args, {cwd, env, input = '', onLine = () => {}, 
     const failCallback = error => {
       if (hasCallbackError) return
       hasCallbackError = true
-      callbackError = toError(error)
-      stopProcess(child)
+      try { callbackError = toError(error) } finally { stopProcess(child) }
     }
     const safeOnLine = (line, stream) => {
       if (hasCallbackError) return

@@ -22,7 +22,17 @@ export * as errors from './lib/errors.mjs'
 export * as discovery from './lib/discovery.mjs'
 
 const transports = {claude, codex, agy, copilot}
-const stderrLog = message => process.stderr.write(`[agent-delegation] ${message}\n`, () => {})
+const guardedStreams = new WeakSet()
+function guardStream(stream) {
+  if (stream && typeof stream.on === 'function' && !guardedStreams.has(stream)) {
+    guardedStreams.add(stream)
+    stream.on('error', () => {})
+  }
+}
+const stderrLog = message => {
+  guardStream(process.stderr)
+  process.stderr.write(`[agent-delegation] ${message}\n`, () => {})
+}
 
 // Throws for a request that must not start. Never chooses wider access or another client.
 function prepare(options, starting) {
@@ -129,8 +139,9 @@ export async function runAssignment(options, {env = process.env, log = stderrLog
     }
     receipt.status = 'completed'
   } catch (error) {
-    receipt.error = redact(String(error?.message || error))
-    const failure = receipt.status === 'rejected' ? {kind: 'failed'} : classifyFailure(receipt.error)
+    const rawError = String(error?.message || error)
+    const failure = receipt.status === 'rejected' ? {kind: 'failed'} : classifyFailure(rawError)
+    receipt.error = redact(rawError)
     receipt.failureKind = failure.kind
     receipt.retryAfterSeconds = failure.retryAfterSeconds ?? null
     safeLog('Failed: ' + receipt.error)
@@ -226,7 +237,7 @@ export async function main(args) {
 const self = fileURLToPath(import.meta.url)
 if (existsSync(process.argv[1] ?? '') && realpathSync.native(process.argv[1]) === realpathSync.native(self)) {
   // A closed or failing progress stream must never abort the receipt on stdout.
-  process.stderr.on('error', () => {})
+  guardStream(process.stderr)
   // Stop the client first, then still print the receipt with its session ID.
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => interrupt(signal))
   const {text, value, code} = await main(process.argv.slice(2))

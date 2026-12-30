@@ -295,19 +295,31 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(pushUrl.stdout.trim(), '')
 
     const redact = createRedactor({...env, T3CODE_PASSWORD: '123456789', T3CODE_API_KEY: 'ab1xY',
-      T3CODE_DESKTOP_WS_URL: 'ws://127.0.0.1:1234/?token=ws-tok-555', T3_ACP_MCP_HEADERS: 'Bearer hdr-tok-666',
-      T3_ACP_MCP_CALL: '{"token":"dummy-synthetic-777"}'})
-    assert.equal(redact('auth failed: tok-xyz-999 pw=123456789 key=ab1xY ws-tok-555 hdr-tok-666'),
-      'auth failed: [REDACTED] pw=[REDACTED] key=[REDACTED] [REDACTED] [REDACTED]')
-    // Non-secret booleans and numbers must not corrupt JSONL lines, while structured secrets and keys are redacted.
-    const sampleJson = '{"type":"result","is_error":true,"port":4400,"pw":"123456789","tok-xyz-999":{"nested":"ab1xY"},"input":{"token":"dummy-synthetic-777"}}'
+      T3CODE_AUTH_ENABLED: '1', T3CODE_MAX_TOKENS: '4', T3CODE_AUTH_MODE: 'type',
+      T3CODE_DESKTOP_WS_URL: 'ws://user:pass-444@127.0.0.1:1234/?access_token=ws-tok-555&token=Bb%2Bc%3D%3D',
+      T3_ACP_MCP_HEADERS: 'Authorization: Basic hdr-basic-666\nX-API-Key: hdr-key-667',
+      T3_ACP_MCP_CALL: '{"token":"dummy-synthetic-777","scope":"read"}'})
+    assert.equal(redact('auth failed: tok-xyz-999 pw=123456789 key=ab1xY ws-tok-555 Bb+c== pass-444 hdr-basic-666 hdr-key-667'),
+      'auth failed: [REDACTED] pw=[REDACTED] key=[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]')
+    // Config flags and short numbers must never corrupt ordinary answers, line numbers or error classification.
+    assert.equal(redact('a.mjs:112 HTTP 429 type'), 'a.mjs:112 HTTP 429 type')
+    // Reserialized structured JSON in text strings still redacts credential leaves.
+    assert.doesNotMatch(redact('error: {"scope":"read","token":"dummy-synthetic-777"}'), /dummy-synthetic-777/)
+    // Non-secret booleans and numbers survive, while explicit numeric JSON credentials, structured objects and keys are redacted.
+    const sampleJson = '{"type":"result","is_error":true,"port":4400,"pin":123456789,"pw":"123456789","tok-xyz-999":{"nested":"ab1xY"},"input":{"scope":"read","token":"dummy-synthetic-777"}}'
     const redactedJson = JSON.parse(redactJsonLine(sampleJson, redact))
     assert.equal(redactedJson.is_error, true)
     assert.equal(redactedJson.port, 4400)
+    assert.equal(redactedJson.pin, '[REDACTED]')
     assert.equal(redactedJson.pw, '[REDACTED]')
     assert.equal(redactedJson['[REDACTED]'].nested, '[REDACTED]')
     assert.equal(redactedJson.input, '[REDACTED]')
     assert.equal(redactedJson['tok-xyz-999'], undefined)
+
+    // Failure classification runs before redaction so short secrets cannot alter retry classes.
+    const authRetry = await run('claude', {}, {error: 'HTTP 401\nRetry-After: 7'}, {T3_ACP_MCP_AUTHORIZATION: '401'})
+    assert.equal(authRetry.receipt.failureKind, 'access')
+    assert.doesNotMatch(authRetry.receipt.error, /401/)
 
     // JSON-escaped secrets (quotes and backslashes) are redacted inside valid JSONL diagnostics and failure receipts.
     const jsonSecret = '{"token":"dummy\\synthetic-777"}'
@@ -356,23 +368,30 @@ describe('agent delegation', {concurrency: 4}, () => {
       assert.equal(unhandled, null)
     } finally { process.off('unhandledRejection', onUnhandled) }
 
-    // Destroying the CLI stderr reader mid-run must still deliver a parseable JSON receipt on stdout.
-    const brokenStderr = await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [delegate, 'run', '--model', 'opus', '--prompt', polish], {
-        cwd: repo, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-        env: {...baseEnv, ...overrides, CLAUDE_CONFIG_DIR: join(box, 'claude-config'), FAKE: JSON.stringify({text: polish})},
+    // Destroying stderr mid-run must still deliver a parseable receipt for both CLI and imported runAssignment() callers.
+    for (const [execArgs] of [
+      [[delegate, 'run', '--model', 'opus', '--prompt', polish]],
+      [['--input-type=module', '-e', `import {runAssignment} from ${JSON.stringify(new URL('../scripts/delegate.mjs', import.meta.url).href)}; const r = await runAssignment({transport:'claude', model:'opus', cwd:${JSON.stringify(repo)}, prompt:${JSON.stringify(polish)}}); process.stdout.write(JSON.stringify(r))`]],
+    ]) {
+      const brokenStderr = await new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, execArgs, {
+          cwd: repo, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+          env: {...baseEnv, ...overrides, CLAUDE_CONFIG_DIR: join(box, 'claude-config'), FAKE: JSON.stringify({text: polish})},
+        })
+        child.stderr.destroy()
+        let stdout = ''
+        child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
+        child.on('error', reject)
+        child.once('close', code => resolve({code, stdout}))
       })
-      child.stderr.destroy()
-      let stdout = ''
-      child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
-      child.on('error', reject)
-      child.once('close', code => resolve({code, stdout}))
-    })
-    assert.equal(brokenStderr.code, 0)
-    assert.equal(JSON.parse(brokenStderr.stdout).status, 'completed')
+      assert.equal(brokenStderr.code, 0)
+      assert.equal(JSON.parse(brokenStderr.stdout).status, 'completed')
+    }
 
-    // Stream-callback throws (including falsy values and non-stringifiable objects) stop the child and reject cleanly.
-    for (const thrown of [Object.assign(Error('no space left on device'), {code: 'ENOSPC'}), null, false, 0, '', Object.create(null)]) {
+    // Stream-callback throws (including falsy values, null-proto objects, and revoked proxies) stop the child and reject cleanly.
+    const revoked = Proxy.revocable({}, {})
+    revoked.revoke()
+    for (const thrown of [Object.assign(Error('no space left on device'), {code: 'ENOSPC'}), null, false, 0, '', Object.create(null), revoked.proxy]) {
       await assert.rejects(
         runProcess({command: process.execPath, prefix: [fakeCli], batch: false}, ['-p'], {
           cwd: repo, env: {...baseEnv, FAKE: JSON.stringify({text: polish})},

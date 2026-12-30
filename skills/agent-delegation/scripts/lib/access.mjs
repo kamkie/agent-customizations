@@ -57,5 +57,6 @@ export function diffOnlyInput(prompt, patch) {
 
 export function withoutMarker(text, marker) {
   if (!text.includes(marker)) throw Error('The answer does not confirm that the complete patch was received')
-  return text.replaceAll(marker, '').trim()
+  // First-line indentation can distinguish an example from a review declaration.
+  return text.replaceAll(marker, '').trimEnd()
 }

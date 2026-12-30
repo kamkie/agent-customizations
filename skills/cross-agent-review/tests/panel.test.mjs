@@ -348,6 +348,38 @@ test('every reviewer gets its explicit access, exact range, adversarial brief an
   })
 })
 
+test('diff-only marker removal preserves indented examples for the outcome check', async () => {
+  const {runAssignment} = await import(pathToFileURL(join(runtime, 'delegate.mjs')))
+  const fake = join(box, 'fake-cli.mjs')
+  cpSync(new URL('../../agent-delegation/tests/fake-cli.mjs', import.meta.url), fake)
+  for (const [route, name] of [['agy', 'neon'], ['copilot', 'sol']]) {
+    const receive = text => invoke({...request, route, name}, context, options => runAssignment(options, {
+      env: {PATH: process.env.PATH, [`AGENT_DELEGATION_${route.toUpperCase()}_BIN`]: fake, FAKE: JSON.stringify({text})},
+    }))
+    assert.equal((await receive(clean)).verdict, clean)
+    await assert.rejects(receive('    ' + clean), /review outcome/)
+  }
+})
+
+test('only the opening prose block can declare a review outcome or contradict it', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: findings'
+  const conflict = '**REVIEW OUTCOME: no findings**'
+  for (const boundary of ['', ' \t', '```text', '  ~~~markdown', '- Example', '*', '  1) Example', '> Quote',
+    '    example', ' \texample']) {
+    const body = [boundary, conflict, 'REVIEW OUTCOME: unable to review'].join('\r\n')
+    const text = header + '\r\n' + body
+    assert.equal((await receive(text)).verdict, text)
+    await assert.rejects(receive(['Example', boundary, conflict].join('\r\n')), /review outcome/)
+  }
+  for (const prose of ['Checked.', 'Example with ```inline code```.', 'Details\n'.repeat(7) + 'Conclusion']) {
+    await assert.rejects(receive([header, prose, conflict].join('\n')), /review outcome/)
+  }
+  const sixth = '\n' + 'Intro\n'.repeat(5) + header
+  assert.equal((await receive(sixth)).verdict, sixth)
+  await assert.rejects(receive('Intro\n'.repeat(6) + header), /review outcome/)
+})
+
 test('receipts preserve model checks, incomplete outcomes, advisory votes and bounded retry delays', async () => {
   const receive = fields => invoke(request, context, () => ({...completed, ...fields}))
   await assert.rejects(receive({observedModel:'claude-sonnet-5-5'}), /Unexpected reviewer model/)
@@ -362,7 +394,6 @@ test('receipts preserve model checks, incomplete outcomes, advisory votes and bo
     '- ~~~text\n  REVIEW OUTCOME: no findings\n  ~~~\n\nREVIEW OUTCOME: unable to review',
     ' \tREVIEW OUTCOME: no findings',
     '````markdown\n```text\nREVIEW OUTCOME: no findings\n```\n````\nNo actual outcome',
-    'REVIEW OUTCOME: no findings\n- ```text\n  example\nREVIEW OUTCOME: findings',
     '    REVIEW OUTCOME: no findings\nNo actual outcome',
     '> REVIEW OUTCOME: no findings\nNo actual outcome',
   ])
@@ -371,8 +402,11 @@ test('receipts preserve model checks, incomplete outcomes, advisory votes and bo
     'REVIEW OUTCOME: findings\nA defect',
     '**REVIEW OUTCOME: findings**\nA defect\n**ANOTHER ROUND: yes**',
     '## REVIEW OUTCOME: no findings\nChecked.\n`ANOTHER ROUND: no`',
-    'Completed read-only review.\n\n**REVIEW OUTCOME: findings**\nA defect\nANOTHER ROUND: yes',
+    'Completed read-only review.\n**REVIEW OUTCOME: findings**\nA defect\nANOTHER ROUND: yes',
+    'REVIEW OUTCOME: no findings\n- ```text\n  example\nREVIEW OUTCOME: findings',
+    'REVIEW OUTCOME: no findings\n- Example\n  ```text\n  example\n\nREVIEW OUTCOME: unable to review',
     'REVIEW OUTCOME: findings\n- ```text\n  REVIEW OUTCOME: no findings\n  ```\nANOTHER ROUND: yes',
+    'REVIEW OUTCOME: findings\n- Example\n    ```text\n  REVIEW OUTCOME: no findings\n    ```\nANOTHER ROUND: yes',
   ]) assert.equal((await receive({text})).verdict, text)
   const state = fresh('astra', 1, '!opus', 'claude')
   const waits = []

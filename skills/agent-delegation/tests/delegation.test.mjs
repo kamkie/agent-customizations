@@ -401,6 +401,41 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(mixed('provided: x7Q!9'), 'provided: [REDACTED]')
   })
 
+  test('T3 JSON redaction covers duplicate fields, keeps formatting and survives deep nesting', () => {
+    const password = 'demo-unauthorized-123'
+    const redact = createRedactor({T3CODE_PASSWORD: password, T3CODE_API_KEY: 'abc', T3_ACP_MCP_CALL: '{"b":[1,{"c":"d"}],"a":"call"}'})
+    const escaped = '\\u0064' + password.slice(1)
+    for (const [first, second] of [[password, 'different'], ['different', password], [escaped, 'different'], [password, escaped]]) {
+      const source = `{"password":"${first}","password":"${second}","message":"ECONNRESET"}`
+      const clean = source.replaceAll(password, '[REDACTED]').replaceAll(escaped, '[REDACTED]')
+      assert.equal(redactJsonLine(source, redact), clean)
+      assert.equal(redact('failed: ' + source), 'failed: ' + clean)
+      assert.equal(errors.classifyFailure(redact.forClassify(source)).kind, 'transient')
+    }
+    assert.equal(redact('{"apiKey":"abc","apiKey":{"nested":["abc"]}}'), '{"apiKey":"[REDACTED]","apiKey":{"nested":["[REDACTED]"]}}')
+    const pretty = '{\n  "id": 1.0,\n  "big": 12345678901234567890,\n  "text": "\\u0105\\/",\n  "apiKey" : "abc"\n}'
+    assert.equal(redact(pretty), pretty.replace('"abc"', '"[REDACTED]"'))
+    assert.equal(redact('call [{ "a": "call", "b": [1, {"c":"d"}] }, 2]'), 'call ["[REDACTED]", 2]')
+    const collected = createRedactor({T3CODE_CREDENTIALS: '{"password":"first-secret","password":"last-secret"}'})
+    assert.equal(collected('first-secret last-secret'), '[REDACTED] [REDACTED]')
+
+    const nest = (text, depth) => '['.repeat(depth) + text + ']'.repeat(depth)
+    for (const depth of [8000, 100000]) {
+      const source = nest('{"apiKey":"abc"}', depth), clean = nest('{"apiKey":"[REDACTED]"}', depth)
+      // Compare booleans to keep a failure message small.
+      assert.ok(redact(source) === clean)
+      assert.ok(redactJsonLine(source, redact) === clean)
+      assert.equal(errors.classifyFailure(redact.forClassify('ECONNRESET ' + source)).kind, 'transient')
+    }
+    const deep = createRedactor({T3CODE_CREDENTIALS: nest('"deep-secret"', 8000)})
+    assert.equal(deep('failed: deep-secret'), 'failed: [REDACTED]')
+    assert.equal(deep(nest(' "deep-secret"', 8000)), '"[REDACTED]"')
+    const fields = '{' + '"id":1,'.repeat(200000) + '"apiKey":"abc"}'
+    assert.ok(redact(fields) === fields.replace('abc', '[REDACTED]'))
+    const wide = '[' + '1,'.repeat(200000) + '"abc"]'
+    assert.ok(redact(`{"apiKey":${wide}}`) === `{"apiKey":${wide.replace('abc', '[REDACTED]')}}`)
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

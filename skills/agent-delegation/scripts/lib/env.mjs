@@ -34,10 +34,22 @@ const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
 const trivialLiteral = /^(true|false|null|\d+)$/i
 const diagnosticWord = /^(?:unauthenticated|authentication|unauthori[sz]ed|forbidden|billing|status|retry-after|reached|credits|timed? ?out|ECONNRESET|temporar(?:y|ily)?|unavailable)$/i
 
+const fusedCache = new Map()
+
 // Split "secretid" like "secret_id" when known parts cover the whole word.
 // Keep other words intact, so "monkey" is not a key.
 function splitFused(word) {
   if (word.length > 64) return [word]
+  // JSON repeats the same few field names many times.
+  let parts = fusedCache.get(word)
+  if (!parts) {
+    if (fusedCache.size >= 1000) fusedCache.clear()
+    fusedCache.set(word, parts = findParts(word))
+  }
+  return parts
+}
+
+function findParts(word) {
   const splits = [[]]
   for (let end = 1; end <= word.length; end++) {
     const part = nameParts.find(part => splits[end - part.length] && word.endsWith(part, end))
@@ -74,16 +86,59 @@ function isExplicitT3Secret(name) {
   return /^T3_ACP_MCP_AUTHORIZATION$/i.test(name) || (/^(T3_|T3CODE_)/i.test(name) && isSecretKey(name))
 }
 
-// Both passes must agree on header pairs and on inherited credential fields.
-function jsonFields(node, insideSecret) {
-  const entries = Object.entries(node)
+// Parse JSON into nodes with source positions, or return undefined when it is
+// invalid. JSON.parse keeps only the last duplicate field, but the source holds
+// every one. Explicit stacks here and below allow any nesting depth.
+function parseNodes(text) {
+  try { JSON.parse(text) } catch { return }
+  const open = []
+  let root, key
+  const add = node => {
+    const parent = open.at(-1)
+    if (!parent) root = node
+    else if (parent.items) parent.items.push(node)
+    else if (key) { parent.fields.push({key, node}); key = undefined }
+    else key = node
+  }
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '{' || ch === '[') {
+      const node = {start: i, [ch === '{' ? 'fields' : 'items']: []}
+      add(node)
+      open.push(node)
+    } else if (ch === '}' || ch === ']') {
+      open.pop().end = i + 1
+    } else if (!/[\s,:]/.test(ch)) {
+      const start = i
+      if (ch === '"') {
+        for (i++; text[i] !== '"'; i++) if (text[i] === '\\') i++
+      } else while (i + 1 < text.length && !/[\s,\]}]/.test(text[i + 1])) i++
+      add({start, end: i + 1, value: JSON.parse(text.slice(start, i + 1))})
+    }
+  }
+  return root
+}
+
+// Visit containers before their children. Return false from visit to skip them.
+function walkNodes(root, insideSecret, visit) {
+  const pending = [[root, insideSecret]]
+  while (pending.length) {
+    const [node, sensitive] = pending.pop()
+    if (visit(node, sensitive) === false) continue
+    for (const item of node.items ?? []) pending.push([item, sensitive])
+    if (node.fields) for (const field of jsonFields(node.fields, sensitive)) pending.push(field)
+  }
+}
+
+// Collection and redaction must agree on header pairs and inherited credential fields.
+function jsonFields(fields, insideSecret) {
   // Prefer the label that names a credential, then "name" over "key", whatever their order.
-  const labels = entries.some(([k]) => /^value$/i.test(k)) ? [/^name$/i, /^key$/i].flatMap(pattern =>
-    entries.filter(([k, v]) => pattern.test(k) && typeof v === 'string')) : []
-  const label = labels.find(([, v]) => isSecretKey(v)) ?? labels[0]
-  return entries.map(([k, v]) => {
-    const name = label && /^value$/i.test(k) ? label[1] : k
-    return [k, v, k !== label?.[0] && isSecretKey(name, insideSecret)]
+  const labels = fields.some(({key}) => /^value$/i.test(key.value)) ? [/^name$/i, /^key$/i].flatMap(pattern =>
+    fields.filter(({key, node}) => pattern.test(key.value) && typeof node.value === 'string')) : []
+  const label = labels.find(({node}) => isSecretKey(node.value)) ?? labels[0]
+  return fields.map(field => {
+    const name = label && /^value$/i.test(field.key.value) ? label.node.value : field.key.value
+    return [field.node, field !== label && isSecretKey(name, insideSecret)]
   })
 }
 
@@ -106,11 +161,22 @@ function makeReplacer(list) {
 
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-function canonicalJson(value) {
-  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']'
-  if (value && typeof value === 'object')
-    return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonicalJson(value[k])).join(',') + '}'
-  return JSON.stringify(value)
+// Serialize nodes without formatting or field order. Leave out any text over the
+// limit, so deep nesting does not copy ever longer strings.
+function canonicalJson(root, limit = Infinity) {
+  const order = [], canonical = new Map()
+  walkNodes(root, false, node => { order.push(node) })
+  for (const node of order.reverse()) {
+    const fields = node.fields && [...new Map(node.fields.map(field => [field.key.value, field.node]))]
+    const children = node.items ?? fields?.map(([, child]) => child) ?? []
+    if (!children.every(child => canonical.has(child))) continue
+    const text = node.items ? '[' + children.map(child => canonical.get(child)).join(',') + ']'
+      : fields ? '{' + fields.sort(([a], [b]) => a < b ? -1 : 1)
+        .map(([key, child]) => JSON.stringify(key) + ':' + canonical.get(child)).join(',') + '}'
+        : JSON.stringify(node.value)
+    if (text.length <= limit) canonical.set(node, text)
+  }
+  return canonical
 }
 
 export function createRedactor(env = process.env) {
@@ -142,16 +208,6 @@ export function createRedactor(env = process.env) {
     const escaped = JSON.stringify(value).slice(1, -1)
     longSecrets.push(value)
     if (escaped !== value) longSecrets.push(escaped)
-  }
-
-  const collectJsonLeaves = (node, insideSecret = false) => {
-    if (typeof node === 'string' || Number.isFinite(node)) {
-      if (insideSecret) addTextSecret(String(node), {explicit: true})
-      return
-    }
-    if (Array.isArray(node)) { for (const item of node) collectJsonLeaves(item, insideSecret); return }
-    if (!node || typeof node !== 'object') return
-    for (const [, v, sensitive] of jsonFields(node, insideSecret)) collectJsonLeaves(v, sensitive)
   }
 
   for (const [key, raw] of Object.entries(env ?? {})) {
@@ -196,16 +252,17 @@ export function createRedactor(env = process.env) {
     }
     const trimmed = raw.trim()
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        const parsed = JSON.parse(trimmed)
-        if (parsed && typeof parsed === 'object') {
-          exactJson.add(canonicalJson(parsed))
-          collectJsonLeaves(parsed, explicit)
-        }
-      } catch { /* not JSON */ }
+      const root = parseNodes(trimmed)
+      if (root) {
+        exactJson.add(canonicalJson(root).get(root))
+        walkNodes(root, explicit, ({value}, sensitive) => {
+          if (sensitive && (typeof value === 'string' || Number.isFinite(value))) addTextSecret(String(value), {explicit: true})
+        })
+      }
     }
   }
 
+  const exactLimit = Math.max(0, ...[...exactJson].map(text => text.length))
   const replaceLong = makeReplacer(longSecrets)
   const bounded = boundedSecrets.size && new RegExp([...boundedSecrets]
     .map(s => /^\d+$/.test(s) ? `(?<!\\d)${s}(?!\\d)` : `(?<!\\w)${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
@@ -231,20 +288,36 @@ export function createRedactor(env = process.env) {
       (!name && !flag || isSecretKey(name || flag)) && contextualSecrets.has(value) ? prefix + '[REDACTED]' : match) : clean
   }
 
-  const redactJson = (value, insideSecret = false) => {
-    if (typeof value === 'string') {
-      if (insideSecret && known.has(value.trim())) return '[REDACTED]'
-      return redact(value)
+  // Replace only the values and names that hold credentials. Keep the other source text.
+  const redactJson = text => {
+    const root = parseNodes(text)
+    if (!root) return
+    const canonical = exactJson.size && canonicalJson(root, exactLimit)
+    const edits = []
+    const replace = ({start, end}, clean) => { edits.push({start, end, clean: JSON.stringify(clean)}) }
+    walkNodes(root, false, (node, sensitive) => {
+      const {value} = node
+      if (node.items || node.fields) {
+        if (canonical && exactJson.has(canonical.get(node))) { replace(node, '[REDACTED]'); return false }
+        for (const {key} of node.fields ?? []) {
+          const clean = redactPlain(key.value)
+          if (clean !== key.value) replace(key, clean)
+        }
+      } else if (typeof value === 'string') {
+        const clean = sensitive && known.has(value.trim()) ? '[REDACTED]' : redact(value)
+        if (clean !== value) replace(node, clean)
+      } else {
+        // Compare canonical strings so a zero-padded PIN never matches numeric 0.
+        const name = [String(value), text.slice(node.start, node.end)].find(name => known.has(name))
+        if (name && (sensitive || typeof value === 'number' && !contextualSecrets.has(name))) replace(node, '[REDACTED]')
+      }
+    })
+    let clean = '', consumed = 0
+    for (const edit of edits.sort((a, b) => a.start - b.start)) {
+      clean += text.slice(consumed, edit.start) + edit.clean
+      consumed = edit.end
     }
-    if (typeof value === 'number') {
-      // Compare canonical strings so a zero-padded PIN never matches numeric 0.
-      return known.has(String(value)) && (insideSecret || String(Math.abs(value)).length >= 6) ? '[REDACTED]' : value
-    }
-    if (!value || typeof value !== 'object') return value
-    if (exactJson.size && exactJson.has(canonicalJson(value))) return '[REDACTED]'
-    if (Array.isArray(value)) return value.map(item => redactJson(item, insideSecret))
-    return Object.fromEntries(jsonFields(value, insideSecret).map(([k, v, sensitive]) =>
-      [redactPlain(k), redactJson(v, sensitive)]))
+    return clean + text.slice(consumed)
   }
 
   const redact = text => known.size || longSecrets.length ? redactEmbeddedJson(String(text), redactPlain, redactJson) : String(text)
@@ -273,11 +346,10 @@ function redactEmbeddedJson(text, plain, structured) {
       quoted = true
     } else if (depth && (ch === '}' || ch === ']') && --depth === 0) {
       const fragment = text.slice(start, i + 1)
-      let parsed
-      try { parsed = JSON.parse(fragment) } catch { continue }
-      const clean = JSON.stringify(structured(parsed))
+      const clean = structured(fragment)
+      if (clean === undefined) continue
       // Keep plain-text matches spanning incidental fragments like "p[123]ss".
-      if (clean === JSON.stringify(parsed)) {
+      if (clean === fragment) {
         if (fragment.length === text.length) return text
         continue
       }

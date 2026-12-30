@@ -125,16 +125,19 @@ describe('agent delegation', {concurrency: 4}, () => {
     const claude = await args('claude')
     assert.ok(has(claude, '--permission-mode', 'auto') && has(claude, '--model', 'opus') && !claude.includes('--allowedTools'))
     assert.ok(has(await args('claude', {allowedTools: ['Bash(npm test *)']}), '--allowedTools', 'Bash(npm test *)'))
-    assert.ok(has(await args('claude', {access: 'write', cwd: worktree}), '--permission-mode', 'auto'))
+    assert.ok(has(claude, '--permission-prompts', 'none'))
+    assert.ok(has(await args('claude', {access: 'write', cwd: worktree}), '--permission-mode', 'auto', '--permission-prompts', 'none'))
     const review = await args('claude', {access: 'read-only', allowedTools: ['Bash(git diff *)']})
     assert.ok(has(review, '--permission-mode', 'dontAsk', '--restricted', '--strict-mcp-config', '--tools', 'Read,Glob,Grep,Bash'))
     assert.deepEqual(review.slice(review.indexOf('--allowedTools') + 1), ['Read', 'Glob', 'Grep', 'Bash(git diff *)'])
     assert.ok(has(review, '--disallowedTools', 'Edit', 'Write', 'NotebookEdit'))
+    assert.ok(!review.includes('--permission-prompts'))
 
-    assert.ok(has(await args('agy'), '--mode', 'auto'))
+    assert.ok(has(await args('agy'), '--no-server', '--mode', 'auto'))
     for (const access of ['read-only', 'diff-only']) {
       const agy = await args('agy', {access, patch: access === 'diff-only' ? 'diff' : undefined})
       assert.ok(has(agy, '--mode', 'plan', '--sandbox', '--settings'))
+      assert.ok(agy.includes('--no-server'))
       const {deny} = JSON.parse(agy[agy.indexOf('--settings') + 1]).permissions
       // Plan mode alone lets write_file change the checkout.
       for (const rule of ['write_file(*)', 'edit_file(*)', 'command(*)', 'mcp(*)']) assert.ok(deny.includes(rule))
@@ -147,6 +150,23 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.ok(has(readOnly, '--available-tools', 'view', 'grep', 'glob', '--deny-tool', 'shell', 'write'))
     assert.ok(has(await args('copilot', {access: 'diff-only', patch: 'diff'}), '--available-tools', '--deny-tool', 'shell', 'write'))
     for (const flag of ['--disable-builtin-mcps', '--no-custom-instructions', '--no-auto-update', '--no-ask-user']) assert.ok(readOnly.includes(flag))
+  })
+
+  test('Claude PR resume reports the linked session, without starting or renaming one', async () => {
+    const {receipt, launch, messages} = await run('claude', {fromPr: 42}, {sessionId: 'linked'})
+    assert.ok(has(launch.args, '--from-pr', '42'))
+    for (const flag of ['--session-id', '--resume', '--name']) assert.ok(!launch.args.includes(flag))
+    assert.equal(receipt.sessionId, 'linked')
+    assert.ok(messages.some(m => m.includes('Claude session: linked')))
+    assert.equal((await run('claude', {fromPr: 42}, {stderr: 'no match'})).receipt.sessionId, null)
+  })
+
+  test('Copilot adds external directories to auto and read-only sessions', async () => {
+    const dirs = [folder('shared brief'), folder('evidence')]
+    for (const access of ['auto', 'read-only']) {
+      const {launch} = await run('copilot', {access, addDirs: dirs})
+      assert.ok(has(launch.args, '--add-dir', dirs[0], '--add-dir', dirs[1]))
+    }
   })
 
   test('codex opens a persistent thread under the sandbox of its profile', async () => {
@@ -183,6 +203,11 @@ describe('agent delegation', {concurrency: 4}, () => {
       ['agy', {access: 'write', cwd: worktree}, /agy does not support write/],
       ['copilot', {access: 'write', cwd: worktree}, /copilot does not support write/],
       ['claude', {access: 'full'}, /does not support full/],
+      ['claude', {fromPr: 'abc'}, /from-pr/],
+      ['claude', {fromPr: 4, resume: 'id'}, /from-pr/],
+      ['codex', {fromPr: 4}, /from-pr/],
+      ['copilot', {access: 'diff-only', patch: 'diff', addDirs: [repo]}, /add-dir/],
+      ['claude', {addDirs: [repo]}, /add-dir/],
       ['claude', {access: 'write'}, /isolated worktree/],
       ['codex', {access: 'read-only', configuredSandbox: true}, /configured-sandbox/],
       ['claude', {configuredSandbox: true}, /configured-sandbox/],
@@ -438,6 +463,9 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.deepEqual([refused.status, refused.value.status], [2, 'rejected'])
     assert.equal(cli({}, 'run', '--nonsense').value.status, 'rejected')
     assert.equal(cli({}, 'plan', '--model', 'opus').status, 0)
+    assert.ok(has(cli({}, 'plan', '--model', 'opus', '--from-pr', '12').value.argv, '--from-pr', '12'))
+    const added = cli({}, 'plan', '--model', 'opus', '--transport', 'copilot', '--add-dir', box, '--add-dir', repo)
+    assert.ok(has(added.value.argv, '--add-dir', box, '--add-dir', repo))
     assert.match(cli({}, '--help').value, /auto \(default\)/)
   })
 })

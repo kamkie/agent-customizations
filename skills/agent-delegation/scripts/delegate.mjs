@@ -40,6 +40,11 @@ function prepare(options, starting) {
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw Error('Working directory does not exist: ' + cwd)
   if (access === 'write') requireWorktree(cwd)
   if (allowedTools.length && transport !== 'claude') throw Error('--allowed-tool works only with claude')
+  const {fromPr, addDirs = []} = options
+  if (fromPr != null && (transport !== 'claude' || resume || !/^[1-9]\d*$/.test(fromPr)))
+    throw Error('--from-pr needs a Claude PR number and cannot be combined with --resume')
+  if (addDirs.length && (transport !== 'copilot' || access === 'diff-only'))
+    throw Error('--add-dir works only with copilot auto or read-only access')
   if (repositoryUrl && (transport !== 'copilot' || access !== 'diff-only')) throw Error('--repository-url works only with copilot diff-only runs')
   if (resume !== null && !/^[A-Za-z0-9][\w.:-]*$/.test(resume)) throw Error('Invalid session ID: ' + resume)
   if (resume && access === 'diff-only') throw Error('A diff-only run starts a new session and cannot resume one')
@@ -55,8 +60,8 @@ function prepare(options, starting) {
   }
   // Antigravity cannot name a conversation. A resumed session keeps its name unless a new one is given.
   const title = transport === 'agy' ? null :
-    options.title?.replace(/\s+/g, ' ').trim() || (resume ? null : 'delegate-' + basename(checkoutRoot(cwd) ?? cwd))
-  return {transport, model, effort, access, effectiveAccess, title, resume, allowedTools,
+    options.title?.replace(/\s+/g, ' ').trim() || (resume || fromPr ? null : 'delegate-' + basename(checkoutRoot(cwd) ?? cwd))
+  return {transport, model, effort, access, effectiveAccess, title, resume, fromPr, allowedTools, addDirs: addDirs.map(canonical),
     repositoryUrl, clientName, cwd, outputFile, prompt: options.prompt, patch: options.patch}
 }
 
@@ -165,6 +170,8 @@ const usage = `Usage: node delegate.mjs <run|plan|probe> [options]
   --title <text>           Session name (not supported by agy)
   --client-name <name>     Origin recorded in Codex and Claude sessions (default: agent-delegation)
   --resume <id>            Continue the session from an earlier receipt
+  --from-pr <n>            Resume the Claude session linked to a PR number
+  --add-dir <dir>          Extra Copilot directory, repeatable (auto or read-only)
   --allowed-tool <rule>    Extra Claude tool, repeatable
   --repository-url <url>   GitHub URL that lists a copilot diff-only session
   --configured-sandbox     Codex write only: use the sandbox from the user's Codex config, as auto does
@@ -183,6 +190,7 @@ export async function main(args) {
     const {values: v} = parseArgs({args: rest, options: action === 'probe' ? {cwd: string} : {
       model: string, access: string, transport: string, effort: string, prompt: string, 'prompt-file': string, 'patch-file': string,
       cwd: string, title: string, 'client-name': string, resume: string, 'allowed-tool': {type: 'string', multiple: true},
+      'from-pr': string, 'add-dir': {type: 'string', multiple: true},
       'repository-url': string, 'configured-sandbox': boolean, 'output-file': string,
       ...(action === 'plan' ? {'allow-missing-binary': boolean} : {}),
     }})
@@ -193,6 +201,7 @@ export async function main(args) {
       prompt: v['prompt-file'] === undefined ? v.prompt : readText(v['prompt-file']),
       patch: v['patch-file'] === undefined ? undefined : readText(v['patch-file']),
       clientName: v['client-name'], allowedTools: v['allowed-tool'], repositoryUrl: v['repository-url'],
+      fromPr: v['from-pr'], addDirs: v['add-dir'],
       configuredSandbox: v['configured-sandbox'], outputFile: v['output-file'], allowMissingBinary: v['allow-missing-binary'],
     }
     if (action === 'plan') {

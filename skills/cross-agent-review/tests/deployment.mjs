@@ -1,19 +1,34 @@
 // Exercise the installed entrypoints against real Git history without starting paid clients.
 import {execFileSync} from 'node:child_process'
-import {mkdirSync, writeFileSync} from 'node:fs'
+import {copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import assert from 'node:assert/strict'
 
-const root = resolve(process.argv[2])
+import {tmpdir} from 'node:os'
+import {after} from 'node:test'
+
+// CI supplies the actual four installations. Standalone node --test uses disposable copies.
+const original = process.cwd()
+const root = process.argv[2] ? resolve(process.argv[2]) : realpathSync.native(mkdtempSync(join(tmpdir(), 'panel-install-')))
+after(() => {
+  process.chdir(original)
+  if (!process.argv[2]) rmSync(root, {recursive:true, force:true, maxRetries:3})
+})
 const box = join(root,'review-fixture')
 mkdirSync(box)
 const intent = join(box,'intent.md')
 const decision = join(box,'decision.json')
 writeFileSync(intent,'Review the committed change')
 const controllers = []
+const scripts = []
 for (const home of ['codex','claude','copilot','antigravity/plugins/agent-customizations']) {
+  if (!process.argv[2]) for (const skill of ['agent-delegation','cross-agent-review'])
+    cpSync(new URL('../../' + skill + '/scripts/', import.meta.url), join(root,home,'skills',skill,'scripts'), {recursive:true})
   const script = join(root,home,'skills/cross-agent-review/scripts/review-panel.mjs')
+  scripts.push(script)
+  const {delegationScript} = await import(new URL('./panel-clients.mjs', pathToFileURL(script)))
+  assert.equal(delegationScript(box), realpathSync.native(join(root,home,'skills/agent-delegation/scripts/delegate.mjs')))
   const seats = JSON.parse(execFileSync(process.execPath,[script,'plan','--author','astra','--round','4']))
   assert.deepEqual(seats.map(s=>s.name),['opus','neon'])
   controllers.push((await import(pathToFileURL(script))).main)
@@ -175,4 +190,20 @@ git('add','large.txt')
 git('commit','-qm','large')
 await assert.rejects(main([...first,'--models','!neon'],unused),/1 MiB/)
 assert.equal((await main(['status'])).pending.slots[0].attempts.length,0)
+
+// Exercise the real panel-to-runtime boundary on each installed target.
+const fake = join(box, 'fake-cli.mjs')
+copyFileSync(new URL('../../agent-delegation/tests/fake-cli.mjs', import.meta.url), fake)
+const overrides = Object.fromEntries(['CLAUDE','CODEX','AGY','COPILOT'].map(key => ['AGENT_DELEGATION_' + key + '_BIN',fake]))
+for (const [i, route] of ['claude','codex','agy','copilot'].entries()) {
+  git('switch','-qc','integration-' + route,'main')
+  const head = commit('change for ' + route)
+  const model = ['opus','astra','neon','sol'][i]
+  const args = [...review, '--author', i === 0 ? 'astra' : 'opus', '--models', '!' + model, '--primary', route]
+  const text = 'REVIEW OUTCOME: no findings\nANOTHER ROUND: no, covered.'
+  const result = JSON.parse(execFileSync(process.execPath, [scripts[i], ...args], {windowsHide:true,
+    env:{...process.env, ...overrides, CLAUDE_CONFIG_DIR:join(box,'config'), FAKE:JSON.stringify({text})}}))
+  assert.equal(result.head, head)
+  assert.deepEqual(result.slots[0].result, {name:model, route, observed:null, verdict:text})
+}
 console.log('Installed panel on all four targets: OK')

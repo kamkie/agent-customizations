@@ -1,6 +1,6 @@
 ---
 name: agent-delegation
-description: Hand one assignment to one agent on a chosen model and get its answer back, through T3 Code, a native subagent, or the locally installed Claude Code, Codex, Antigravity or Copilot CLI. Use for a one-off delegation to another model or vendor, a second opinion from a single model, implementation by another model in an isolated worktree, a delegated CLI session that stays visible in its desktop app, and following up on, resuming or recovering such a delegate. Do not use for a panel or council of several models (use convene-model-panel), a review-and-repair loop over a committed change (use cross-agent-review), a multi-part delivery campaign (use orchestrate-work-campaigns), running servers, builds or other processes (use managed-jobs), or a plain search by a subagent on the current model.
+description: Hand one assignment to one agent on a chosen model and get its answer back, through T3 Code, a native subagent, or the locally installed Claude Code, Codex, Antigravity or Copilot CLI. Use for a one-off delegation to another model or vendor, a second opinion from a single model, implementation by another model in an isolated worktree, a direct claude -p request, a persisted review thread in Codex Desktop, and following up on, resuming or recovering such a delegate. Do not use for a panel or council of several models (use convene-model-panel), a review-and-repair loop over a committed change (use cross-agent-review), a multi-part delivery campaign (use orchestrate-work-campaigns), running servers, builds or other processes (use managed-jobs), or a plain search by a subagent on the current model.
 ---
 
 # Agent Delegation
@@ -8,6 +8,8 @@ description: Hand one assignment to one agent on a chosen model and get its answ
 One assignment goes to one model and comes back as an answer you check. Repository gates still apply to anything the delegate produces.
 
 ## Choose who runs it
+
+For an explicit CLI request or a session that must appear in a desktop app, use the matching local client. Otherwise choose in this order.
 
 1. **T3 Code.** Call its `delegate_task` tool when you have it. Ask for `isolation: "worktree"` when the delegate edits files. To follow up, steer or recover that delegate, send a message to its `childThreadId` with `t3_thread_send`, even after it has ended. Do not start a second one for the same work.
 2. **Native subagent.** Use it when this client runs the requested model itself. The runtime notes at the end name the tool.
@@ -26,13 +28,13 @@ The scripts never call T3 Code tools. A local delegate inherits your environment
 | `diff-only` | See only the prompt and `--patch-file`, in an empty folder. Use it for untrusted changes. | agy, copilot |
 | `write` | Implement in the linked Git worktree in `--cwd`. Any other folder is refused. | claude, codex |
 
-With `auto`, Claude Code and Antigravity approve actions through their own safety check, Copilot allows every tool and URL, and Codex uses the sandbox from the user's Codex config, which can be full access. With `write`, Claude Code works as in `auto`, while Codex can edit only the worktree and has no network by default.
+With `auto` or `write`, Claude Code denies actions that would trigger an interactive prompt. Antigravity uses an embedded server for each run. With `auto`, Claude Code and Antigravity approve actions through their own safety check, Copilot allows every tool and URL, and Codex uses the sandbox from the user's Codex config, which can be full access. With `write`, Claude Code works as in `auto`, while Codex can edit only the worktree and has no network by default.
 
 Models: `opus`, `sonnet`, `fable`, `haiku` (Claude), `astra`, `astra62`, `sol` (GPT), `neon`, `carbon`, `hydrogen` (Gemini), or an exact model ID. Without `--transport` the first client that serves the model with that access is used: Claude Code, Antigravity, then Copilot for Claude; Codex, then Copilot for GPT; Antigravity, then Copilot for Gemini.
 
 ## Run it
 
-The delegate sees only the prompt. Write the goal, relevant paths, constraints, what you already ruled out, and the answer you expect into a UTF-8 file outside the repository. Resolve `$skill` to this file's directory.
+The prompt carries the assignment. Write the goal, relevant paths, constraints, what you already ruled out, and the answer you expect into a UTF-8 file outside the repository. Resolve `$skill` to this file's directory.
 
 ```powershell
 $skill = '<path-to-this-skill-directory>'
@@ -63,6 +65,8 @@ $lifetime = '<Session or Persistent, from the runtime notes>'
 Other options:
 
 - `--effort <level>` sets the reasoning effort.
+- `--add-dir <dir>` makes an extra directory available to Copilot with `auto` or `read-only` access. Repeat it for each external brief or exchange folder. Relative paths start at the calling directory.
+- `--from-pr <n>` resumes a Claude session linked to a PR number in place of `--resume`. The session ID comes from Claude after launch.
 - `--allowed-tool <rule>` adds a Claude tool and is repeatable, such as `'Bash(git diff *)'`. Read-only runs refuse rules that could change something.
 - `--configured-sandbox` gives a Codex `write` run the sandbox from the user's Codex config, for example when the work needs the network. Read-only runs refuse it.
 - `--client-name <name>` records the calling workflow in Claude and Codex sessions.

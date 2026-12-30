@@ -12,7 +12,7 @@ export function buildArgs({model, effort, access, resume}) {
   // Auto mode approves searches, commands and edits after its own safety check.
   const mode = access === 'auto' ? ['--mode', 'auto'] :
     ['--mode', 'plan', '--sandbox', '--settings', JSON.stringify({permissions: {deny}})]
-  return [...mode, '--output-format', 'stream-json',
+  return ['--no-server', ...mode, '--output-format', 'stream-json',
     '--model', formatRouteModel('agy', model, effort), ...(resume ? ['--conversation', resume] : []),
     '--input-format', 'stream-json', '--print=']
 }

@@ -1,8 +1,8 @@
 # Reviewer stance for a prompt-driven range review
 
-Use this when manually constructing a range-scoped review because no controller path is available or a substitute reviewer runs the round. The controller already builds an equivalent prompt for `to-claude` rounds; the Codex reviewer receives its range and focus directly.
+Use this when manually constructing a range-scoped review because no controller path is available or a substitute reviewer runs the round. The controller builds the range and focus prompt for every route.
 
-Write the review brief to a file outside the repository (for example in `$env:TEMP`) and pass it through `-PromptFile`; do not pass a multi-line prompt inline as a quoted argument.
+Write the review brief to a file outside the repository (for example in `$env:TEMP`) and pass it to `agent-delegation` with `--prompt-file` and `--access read-only`; do not pass a multi-line prompt inline as a quoted argument.
 
 ## Prompt template
 

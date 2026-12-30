@@ -13,10 +13,10 @@ const permissions = {
   'diff-only': ['--available-tools', '--deny-tool', 'shell', 'write'],
 }
 
-export function buildArgs({model, effort, access, title, resume}, sessionId = '<generated-uuid>') {
+export function buildArgs({model, effort, access, title, resume, addDirs = []}, sessionId = '<generated-uuid>') {
   return [...(resume ? ['--resume=' + resume] : ['--name', title, '--session-id', sessionId]),
     '--disable-builtin-mcps', '--no-custom-instructions', '--no-auto-update', '--no-ask-user',
-    ...permissions[access],
+    ...permissions[access], ...addDirs.flatMap(dir => ['--add-dir', dir]),
     '--output-format', 'json', '--stream', 'off',
     '--model', formatRouteModel('copilot', model), ...(effort ? ['--reasoning-effort', effort] : [])]
 }

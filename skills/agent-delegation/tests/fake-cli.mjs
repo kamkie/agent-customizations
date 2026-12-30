@@ -74,7 +74,7 @@ if (args.includes('--version')) {
     send({event: 'init', conversation_id: 'conversation-1', init: {model: fake.model}})
     await sendSplit({event: 'result', result: {status: fake.error ? 'ERROR' : 'SUCCESS', error: fake.error, response: text}})
   } else if (args.includes('-p')) {
-    send({type: 'system', subtype: 'init', model: fake.model})
+    send({type: 'system', subtype: 'init', model: fake.model, session_id: fake.sessionId})
     send({type: 'result', is_error: false, result: 'an earlier result'})
     await sendSplit({type: 'result', is_error: Boolean(fake.error), result: fake.error ?? text})
   } else {

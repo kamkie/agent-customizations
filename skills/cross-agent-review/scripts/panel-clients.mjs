@@ -79,21 +79,38 @@ const blockTag = new RegExp('^(?:address|article|aside|base|basefont|blockquote|
 
 // Match a tag name and complete attributes, including quoted values containing >.
 const attributes = /(?:\s+[a-z_:][a-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*/
-const htmlTag = new RegExp('<([a-z][a-z0-9-]*)' + attributes.source + '/?>|</([a-z][a-z0-9-]*)\\s*>', 'i')
+const htmlTag = new RegExp('<([a-z][a-z0-9-]*)' + attributes.source + '/?>|</([a-z][a-z0-9-]*)\\s*>', 'gi')
+const formatting = /^(?:a|b|strong|i|em|u|span|code|mark|small|sub|sup|ins)$/i
 const openingTag = new RegExp(htmlTag.source, 'iy')
 const codeSpan = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/
-const codeElement = new RegExp('<code' + attributes.source + '>' + /([\s\S]*?)<\/code\s*>/.source)
+const codeElement = new RegExp('(<code' + attributes.source + '>)' + /([\s\S]*?)<\/code\s*>/.source)
 const inline = new RegExp([/\\[\\<`]/, codeSpan, codeElement, htmlTag, /[*_`#]|\\?\n/].map(re => re.source).join('|'), 'gi')
 
-function headerKind(raw, line, paragraphOpen) {
+function headerKind(source, start, paragraphOpen) {
+  const raw = source.slice(start, source.indexOf('\n', start))
+  const line = raw.trim()
   if (!line) return 'blank'
-  if (leadingColumns(raw) >= 4) return 'body'
+  if (leadingColumns(raw) >= 4) return 'indented'
   if (paragraphOpen && /^(?:=+|-{2,})$/.test(line)) return 'underline'
   if (/^#{1,6}(?:\s|$)/.test(line)) return 'heading'
   if (/^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)) return 'rule'
   if (/^(?:[>|]|`{3,}|~{3,}|(?:[-*+]|\d+[.)])(?:\s|$))/.test(line) ||
       /^\[[^\]]+\]:/.test(line) || /^<(?:!--|\?|!\[CDATA\[|![a-z])/i.test(line)) return 'body'
+  if (line.startsWith('<')) {
+    openingTag.lastIndex = start + raw.indexOf('<')
+    const tag = openingTag.exec(source)
+    if (tag && (blockTag.test(tag[1] || tag[2]) ||
+        (!paragraphOpen && /^[^\S\n]*\n/.test(source.slice(openingTag.lastIndex))))) return 'body'
+  }
   return 'prose'
+}
+
+function crossesBlock(source, start, end) {
+  for (let i = source.indexOf('\n', start); i >= 0 && i < end; i = source.indexOf('\n', i + 1)) {
+    const kind = headerKind(source, i + 1, true)
+    if (kind !== 'prose' && kind !== 'indented' && kind !== 'underline') return true
+  }
+  return false
 }
 
 // Consume complete spans before classifying another source line. A literal
@@ -101,31 +118,34 @@ function headerKind(raw, line, paragraphOpen) {
 // source lines advance the position used for the six-line limit.
 function inlineLine(source, start, count, lines) {
   let text = ''
+  let ambiguous = false
   let pos = start
   inline.lastIndex = start
   for (let match; (match = inline.exec(source));) {
-    const [token, , literal, code, open, close] = match
+    const [token, ticks, literal, codeTag, code, open, close] = match
     const name = (open || close)?.toLowerCase()
-    const content = literal ?? code
     text += source.slice(pos, match.index)
     pos = inline.lastIndex
-    // A delimiter in a later paragraph cannot extend the opening header.
-    const gap = content?.match(/\n[^\S\n]*\n/)
-    if (gap) {
-      lines.push({text:text + '<code>', count})
-      return match.index + token.indexOf(content) + gap.index + 1
-    }
-    count += token.match(/\n(?=[^\S\n]*\S)/g)?.length ?? 0
-    if (token.endsWith('\n') || name === 'br') {
-      lines.push({text, count})
+    const delimiter = ticks || codeTag
+    const unmatched = delimiter && token.includes('\n') && crossesBlock(source, match.index + delimiter.length, pos)
+    count += (unmatched ? delimiter : token).match(/\n(?=[^\S\n]*\S)/g)?.length ?? 0
+    if (unmatched) {
+      // Resume at the unmatched opener. A later line may contradict a
+      // verdict, but an ambiguous example cannot establish one by itself.
+      ambiguous = true
+      text += delimiter
+      pos = inline.lastIndex = match.index + delimiter.length
+    } else if (token.endsWith('\n') || name === 'br') {
+      lines.push({text, count, ambiguous})
       if (token.endsWith('\n')) return pos
       text = ''
-    } else if (content !== undefined) {
-      // Delimiters on separate lines enclose an example. Inline formatting
-      // can still wrap all or part of an actual declaration.
-      text += /^[^\S\n]*\n/.test(content) && /\n[^\S\n]*$/.test(content) ? '<code>' : content.replace(/\n/g, ' ')
+    } else if (delimiter) {
+      // Markdown code is literal. HTML code may contain formatting tags.
+      const content = literal ?? code.replace(htmlTag, (tag, open, close) => formatting.test(open || close) ? '' : tag)
+      const example = content.includes('\n') && /^\s*REVIEW\s+OUTCOME\s*:/i.test(content)
+      text += example ? '<code>' : content.replace(/\n/g, ' ')
     } else if (token.startsWith('\\')) text += token
-    else if (name && !/^(?:a|b|strong|i|em|u|span|code|mark|small|sub|sup|ins)$/.test(name)) text += '<' + name + '>'
+    else if (name && !formatting.test(name)) text += '<' + name + '>'
   }
 }
 
@@ -137,14 +157,10 @@ function* openingHeader(verdict) {
   let count = 0
   for (let start = 0; start < source.length;) {
     const end = source.indexOf('\n', start)
-    const raw = source.slice(start, end)
-    const text = raw.trim()
-    let kind = headerKind(raw, text, lines.length > 0)
-    if (kind === 'prose' && text.startsWith('<')) {
-      openingTag.lastIndex = start + raw.indexOf('<')
-      const tag = openingTag.exec(source)
-      if (tag && (blockTag.test(tag[1] || tag[2]) ||
-          (!lines.length && /^[^\S\n]*\n/.test(source.slice(openingTag.lastIndex))))) kind = 'body'
+    let kind = headerKind(source, start, lines.length > 0)
+    if (kind === 'indented') {
+      const pending = /(?:^|\n)\s*REVIEW(?:\s+OUTCOME\s*(?::\s*(?:no|unable(?:\s+to)?)?)?)?\s*$/i
+      kind = pending.test(lines.map(line => line.text).join('\n')) ? 'prose' : 'body'
     }
     if (kind === 'prose') {
       start = inlineLine(source, start, count + 1, lines)
@@ -157,8 +173,8 @@ function* openingHeader(verdict) {
       if (lines.length) yield {kind:'prose', lines, count}
       if (kind === 'body') return
       lines = []
-      if (text) count++
-      if (kind === 'heading') inlineLine(raw + '\n', 0, count, lines)
+      if (kind !== 'blank') count++
+      if (kind === 'heading') inlineLine(source.slice(start, end + 1), 0, count, lines)
       yield {kind, lines, count}
     }
     start = end + 1
@@ -192,6 +208,7 @@ function reviewOutcome(verdict) {
     const {outcomes, firstLine} = declarations(lines, kind === 'heading')
     const used = kind === 'heading' ? count : firstLine ?? count
     if (!declared && used > 6) return null
+    if (!declared && firstLine && lines.some(line => line.ambiguous && line.count <= used)) return null
     if (declared && kind === 'heading' && !outcomes.length) break
     if (kind === 'prose') hadProse = true
     for (const outcome of outcomes) {

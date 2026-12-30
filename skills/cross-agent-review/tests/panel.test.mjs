@@ -495,12 +495,13 @@ test('wrapped declarations retain physical line numbers and stay inside their pa
   const receive = text => invoke(request, context, () => ({...completed, text}))
   const header = 'REVIEW OUTCOME: no findings'
   for (const wrapped of ['REVIEW OUTCOME:\n**findings**', 'REVIEW OUTCOME:\\\nfindings', 'REVIEW\nOUTCOME: unable\nto review',
+    'REVIEW OUTCOME:\n    findings', 'REVIEW\n    OUTCOME: unable\n\tto review',
     'REVIEW OUTCOME:<br>unable to\nreview', '<strong>REVIEW OUTCOME:</strong>\r\n<em>findings</em>']) {
     await assert.rejects(receive(header + '\n' + wrapped), /review outcome/)
     const body = header + '\n\n' + wrapped
     assert.equal((await receive(body)).verdict, body)
   }
-  const sixth = 'Intro\n'.repeat(4) + 'REVIEW OUTCOME:\n**findings**'
+  const sixth = 'Intro\n'.repeat(4) + 'REVIEW OUTCOME:\n    **findings**'
   assert.equal((await receive(sixth)).verdict, sixth)
   await assert.rejects(receive('Intro\n' + sixth), /review outcome/)
   await assert.rejects(receive(sixth + '\nREVIEW OUTCOME: no\nfindings'), /review outcome/)
@@ -538,18 +539,48 @@ test('multiline literals stay intact across indented lines and leave later confl
   }
 })
 
-test('literal examples cannot lend an outcome across a paragraph break', async () => {
+test('a later block cannot close an unmatched delimiter and hide a conflict', async () => {
   const receive = text => invoke(request, context, () => ({...completed, text}))
   const header = 'REVIEW OUTCOME: no findings'
   const conflict = 'REVIEW OUTCOME: findings'
   for (const [open, close] of [['`', '`'], ['<code>', '</code>']]) {
-    const example = 'Example: ' + open + 'payload\n' + conflict + '\n \t\nend' + close + '\n' + conflict
+    const example = 'Example: ' + open + 'payload\n' + conflict + '\n \t\nend' + close
     await assert.rejects(receive(example), /review outcome/)
-    const text = header + '\n' + example
-    assert.equal((await receive(text)).verdict, text)
-    for (const formatted of [open + conflict + close, 'REVIEW OUTCOME: ' + open + 'no\nfindings' + close]) {
+    await assert.rejects(receive(header + '\n' + example), /review outcome/)
+    const mention = 'Check the ' + open + ' delimiter.\n'
+    const note = 'See ' + open + 'notes' + close
+    const heading = mention + '## ' + header + '\n' + note
+    assert.equal((await receive(heading)).verdict, heading)
+    for (const boundary of ['', '## Title', '- Item', '> Quote', '```text', '<pre>', '* * *']) {
+      await assert.rejects(receive(header + '\n' + mention + conflict + '\n' + boundary + '\n' + note), /review outcome/)
+      const body = header + '\n' + mention + boundary + '\n' + note + '\n' + conflict
+      assert.equal((await receive(body)).verdict, body)
+    }
+    await assert.rejects(receive(mention + '- ' + note + '\n  ' + header), /review outcome/)
+  }
+})
+
+test('whole multiline code examples differ from formatting within a declaration', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: no findings'
+  const conflict = 'REVIEW OUTCOME: findings'
+  for (const [open, close] of [['`', '`'], ['<code>', '</code>']]) {
+    for (const content of ['\n' + conflict, conflict + '\n', '\n' + conflict + '\n']) {
+      const example = 'Example:\n' + open + content + close
+      await assert.rejects(receive(example), /review outcome/)
+      assert.equal((await receive(header + '\n' + example)).verdict, header + '\n' + example)
+    }
+    for (const formatted of [open + conflict + close, 'REVIEW OUTCOME: ' + open + 'no\nfindings' + close,
+      'REVIEW OUTCOME: ' + open + '\nfindings\n' + close]) {
       assert.equal((await receive(formatted)).verdict, formatted)
     }
+    await assert.rejects(receive(header + '\nREVIEW OUTCOME: ' + open + '\nunable to review\n' + close), /review outcome/)
+  }
+  for (const formatted of ['<code><strong>' + conflict + '</strong></code>',
+    'REVIEW OUTCOME: <code><em title="a > b"><strong>findings</strong></em></code>']) {
+    assert.equal((await receive(formatted + '\n---')).verdict, formatted + '\n---')
+    await assert.rejects(receive(header + '\n' + formatted), /review outcome/)
+    await assert.rejects(receive('## ' + header + '\n' + formatted + '\n---'), /review outcome/)
   }
 })
 

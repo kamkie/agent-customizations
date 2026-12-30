@@ -472,6 +472,72 @@ test('only the complete text of a Setext title can declare an outcome', async ()
   }
 })
 
+test('a Setext underline counts toward the header and leaves adjacent declarations visible', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = '<strong>REVIEW OUTCOME: no findings</strong>'
+  const conflict = 'REVIEW OUTCOME: unable to review'
+  for (const underline of ['===', '--', '---']) {
+    const title = header + '\n' + underline + '\n'
+    await assert.rejects(receive(title + conflict), /review outcome/)
+    await assert.rejects(receive(title + '## ' + conflict), /review outcome/)
+    const sixth = '# Review\n'.repeat(4) + title
+    assert.equal((await receive(sixth)).verdict, sixth)
+    await assert.rejects(receive('# Title\n' + sixth), /review outcome/)
+    for (const gap of ['\n', '## Examples\n', 'Examples\n---\n']) {
+      const body = title + gap + conflict
+      assert.equal((await receive(body)).verdict, body)
+    }
+  }
+  await assert.rejects(receive('REVIEW OUTCOME: findings\nTwo defects remain.\n---'), /review outcome/)
+})
+
+test('wrapped declarations retain physical line numbers and stay inside their paragraph', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: no findings'
+  for (const wrapped of ['REVIEW OUTCOME:\n**findings**', 'REVIEW OUTCOME:\\\nfindings', 'REVIEW\nOUTCOME: unable\nto review',
+    'REVIEW OUTCOME:<br>unable to\nreview', '<strong>REVIEW OUTCOME:</strong>\r\n<em>findings</em>']) {
+    await assert.rejects(receive(header + '\n' + wrapped), /review outcome/)
+    const body = header + '\n\n' + wrapped
+    assert.equal((await receive(body)).verdict, body)
+  }
+  const sixth = 'Intro\n'.repeat(4) + 'REVIEW OUTCOME:\n**findings**'
+  assert.equal((await receive(sixth)).verdict, sixth)
+  await assert.rejects(receive('Intro\n' + sixth), /review outcome/)
+  await assert.rejects(receive(sixth + '\nREVIEW OUTCOME: no\nfindings'), /review outcome/)
+  await assert.rejects(receive('REVIEW OUTCOME:\n\nfindings'), /review outcome/)
+})
+
+test('literal markup in code spans cannot create a declaration or a conflict', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: no findings'
+  for (const example of ['Example: `<br>' + header + '`', 'Example: ``a ` <BR />' + header + '``',
+    '`<strong>' + header + '</strong>`', 'Example: `<br>\n' + header + '\nend`', 'Example: \\<br>' + header]) {
+    await assert.rejects(receive(example + '\n\nREVIEW OUTCOME: unable to review'), /review outcome/)
+    const text = 'REVIEW OUTCOME: findings\n' + example
+    assert.equal((await receive(text)).verdict, text)
+  }
+  await assert.rejects(receive(header + '\nExample: `<br>`<br>REVIEW OUTCOME: findings'), /review outcome/)
+})
+
+test('a multiline HTML opener separates body examples from the header', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: no findings'
+  for (const tag of ['<pre\nclass="fixture">', '<DIV class="a > b"\r\n data-id="fixture">', '<details\n open\n>',
+    '<svg\nviewBox="0 0 10 10">', '<code title="a\nb">']) {
+    const example = tag + '\n' + header + '\n</' + tag.match(/^<(\w+)/)[1] + '>'
+    await assert.rejects(receive(example + '\n\nREVIEW OUTCOME: unable to review'), /review outcome/)
+    const text = '## REVIEW OUTCOME: findings\n' + example
+    assert.equal((await receive(text)).verdict, text)
+  }
+  for (const open of ['<strong\n class="test">', '<strong\n    class="test">', '<strong class="test"\n>']) {
+    const formatted = open + 'REVIEW OUTCOME: findings</strong>'
+    await assert.rejects(receive(header + '\n' + formatted), /review outcome/)
+    const sixth = 'Intro\n'.repeat(4) + formatted
+    assert.equal((await receive(sixth)).verdict, sixth)
+    await assert.rejects(receive('Intro\n' + sixth), /review outcome/)
+  }
+})
+
 test('inline formatting and line breaks preserve visible conflicts in the opening block', async () => {
   const receive = text => invoke(request, context, () => ({...completed, text}))
   const header = 'REVIEW OUTCOME: no findings'
@@ -517,8 +583,10 @@ test('only the opening prose block can declare a review outcome or contradict it
   for (const boundary of [...preambles, '', ' \t', '```text', '  ~~~markdown', '- Example', '-', '*', '  1) Example', '> Quote',
     '    example', ' \texample', '    ---', '<!--', '  <pre>', '<details open>', '</div>', '<hr/>', '<![CDATA[', '| Example |', '[example]: /reference']) {
     const body = [boundary, conflict, 'REVIEW OUTCOME: unable to review'].join('\r\n')
-    const text = header + (boundary.includes('\n') ? '\r\n\r\n' : '\r\n') + body
+    // Directly below a paragraph, --- is a Setext underline. Below an ATX heading it is a rule.
+    const text = (boundary === '---' ? '## ' : '') + header + (boundary.includes('\n') ? '\r\n\r\n' : '\r\n') + body
     assert.equal((await receive(text)).verdict, text)
+    if (boundary === '---') await assert.rejects(receive(header + '\r\n' + body), /review outcome/)
     const opening = ['Example', boundary, conflict].join('\r\n')
     if (preambles.includes(boundary)) assert.equal((await receive(opening)).verdict, opening)
     else await assert.rejects(receive(opening), /review outcome/)

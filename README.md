@@ -117,6 +117,8 @@ deployment targets.
 - `docs/maintaining-customizations.md` — maintenance rules for agent
   instructions, skill entrypoints, references, and progressive-disclosure
   validation.
+- [Multi-model iteration](docs/multi-model-iteration-workflow.md) — a kickoff
+  prompt, example model assignments and a worked evaluation plan.
 - `scripts/verify.ps1` — validates structure and scans managed sources for
   common publication hazards.
 - `scripts/evaluate-instructions.ps1` — runs input-only scenarios in fresh,

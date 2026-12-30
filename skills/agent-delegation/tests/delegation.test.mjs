@@ -301,6 +301,8 @@ describe('agent delegation', {concurrency: 4}, () => {
       ['t3_ssh_auth_secret', token], ['T3CODE_BITBUCKET_API_TOKEN', token], ['T3CODE_PASSWORD', token], ['T3CODE_LINEAR_API_KEY', token]]) {
       const redact = createRedactor({[name]: value})
       for (const form of [text => text, text => 'Authorization: Bearer ' + text, text => `x${text}y ${text}`, text => `https://host.invalid/?token=${encodeURIComponent(text)}&x=1`,
+        text => 'C:\\' + text, text => JSON.stringify({result: 'C:\\' + text}),
+        text => 'size 5" ' + JSON.stringify({authorization: text}),
         text => JSON.stringify({headers: {Authorization: 'Bearer ' + text}, id: 1}), text => JSON.stringify({headers: {Authorization: text}}).slice(0, -3)])
         assert.equal(redact(form(token)), form(token).includes('%') ? form('@').replace('%40', '[REDACTED]') : form('[REDACTED]'), name)
     }
@@ -316,7 +318,7 @@ describe('agent delegation', {concurrency: 4}, () => {
     const escaped = token.replace('A', '\\u0041').replace('-', '\\u002D')
     const event = value => '{"id":"\\u0041","t":1.00, "text":"x' + value + 'y ' + value + '"}'
     assert.equal(redact(event(escaped)), event('[REDACTED]'))
-    const log = value => JSON.stringify({result: 'ECONNRESET ' + event(value)})
+    const log = value => JSON.stringify({result: 'size 5" ECONNRESET ' + event(value)})
     assert.equal(redact(log(escaped)), log('[REDACTED]'))
     const other = event(escaped.replace('abcd', 'abce'))
     assert.equal(redact(other), other)
@@ -326,14 +328,17 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(redact(log('\\u004' + token)), log('\\u004' + token))
   })
 
-  test('JSON slash escapes in a T3 token do not change the cause of a Claude failure', async () => {
+  test('Escaped T3 tokens with or without a stray quote preserve the cause of a Claude failure', async () => {
     const token = 'Abcdefg/unauthorizedZyxwv9876'
-    const error = 'ECONNRESET {"authorization":"Bearer ' + token.replace('/', '\\/') + '"}'
-    const {receipt} = await run('claude', {}, {error}, {T3_ACP_MCP_AUTHORIZATION: 'Bearer ' + token})
-    assert.equal(receipt.failureKind, 'transient')
-    assert.equal(receipt.error, 'ECONNRESET {"authorization":"Bearer [REDACTED]"}')
-    const events = readFileSync(receipt.diagnosticLog, 'utf8').trim().split('\n').map(JSON.parse)
-    assert.equal(events.at(-1).result, receipt.error)
+    for (const [prefix, env] of [['', {T3_ACP_MCP_AUTHORIZATION: 'Bearer ' + token}], ['size 5" ', {T3_MCP_BEARER_TOKEN: token}]]) {
+      const escaped = (prefix ? token.replace('A', '\\u0041') : token).replace('/', '\\/')
+      const error = prefix + 'ECONNRESET {"authorization":"Bearer ' + escaped + '"}'
+      const {receipt} = await run('claude', {}, {error}, env)
+      assert.equal(receipt.failureKind, 'transient')
+      assert.equal(receipt.error, prefix + 'ECONNRESET {"authorization":"Bearer [REDACTED]"}')
+      const events = readFileSync(receipt.diagnosticLog, 'utf8').trim().split('\n').map(JSON.parse)
+      assert.equal(events.at(-1).result, receipt.error)
+    }
   })
 
   test('T3 metadata, short values and other variables stay readable', () => {

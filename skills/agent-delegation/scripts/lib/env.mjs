@@ -35,19 +35,19 @@ function maskTokens(source, secrets) {
     }
     if (depth === 2 || !text.includes('\\')) break
     const starts = new Uint32Array(text.length + 1)
-    let cursor = 0, count = 0, quoted = false
+    let cursor = 0, count = 0, sawQuote = false
     const copyUntil = end => {
       for (; cursor <= end; cursor++) starts[count++] = offsets?.[cursor] ?? cursor
     }
-    const decoded = text.replace(/["\r\n]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4})/g, (part, i) => {
+    const decoded = text.replace(/["\r\n\0]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4})/g, (part, i) => {
       if (part.length === 1) {
-        quoted = part === '"' && !quoted
-        // Only escaped quotes can delimit a string at the next layer.
+        // A stray quote in prose must not disable later escapes.
+        sawQuote = part === '"'
         return '\0'
       }
-      if (!quoted) return part
       copyUntil(i)
-      for (; cursor < i + part.length; cursor++) insideEscape.add(offsets?.[cursor] ?? cursor)
+      // Outside JSON a literal backslash can precede a raw token.
+      for (; cursor < i + part.length; cursor++) if (sawQuote) insideEscape.add(offsets?.[cursor] ?? cursor)
       return JSON.parse('"' + part + '"')
     })
     if (decoded.length === text.length) break

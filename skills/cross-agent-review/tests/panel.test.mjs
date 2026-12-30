@@ -37,6 +37,20 @@ test('every delegation model gets an independent reviewer or is refused before w
   assert.deepEqual(refused, ['haiku'])
 })
 
+test('moving from T3 Code to the controller keeps the extra reviewer on schedule', () => {
+  // Mirrors the --count and --max-rounds rule in SKILL.md for each point of the move.
+  for (const requested of [1,2,3]) for (const earlier of [1,2,3,4]) {
+    for (let local = 1; local <= 5 - earlier; local++) {
+      const completed = earlier + local - 1
+      const count = completed >= 3 && local !== 4 ? Math.min(3, requested + 1) : requested
+      const seats = plan(configure('astra', count), local, 5 - earlier)
+      assert.equal(seats.length, plan(configure('astra', requested), completed + 1).length,
+        `requested ${requested}, ${earlier} T3 rounds, controller round ${local}`)
+    }
+    assert.throws(() => plan(configure('astra', requested), 6 - earlier, 5 - earlier))
+  }
+})
+
 test('App tokens carry the installation permissions needed for each PR operation', async () => {
   for (const [operation,grant,expected] of [
     ['draft','write','read'],['draft','read','read'],['draft',undefined,undefined],

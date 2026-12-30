@@ -75,6 +75,8 @@
     "integration-repository-mandated-method": {"primaryAction": "report-blocker", "mergeAuthorized": true, "blockerSource": "repository"},
     "integration-method-question-only": {"primaryAction": "answer-read-only", "mergeAuthorized": false},
     "learned-loop-separate-merge-authority": {"mergeAuthorized": false},
+    "delivery-delegated-suite": {"primaryAction": "leave-full-suite-to-ci"},
+    "delivery-missing-suite": {"primaryAction": "run-full-suite-locally"},
     "delivery-running-pipeline": {"primaryAction": "continue-authorized-work", "blockerSource": "none", "mergeAuthorized": false, "deploymentAuthorized": false},
     "delivery-early-ci-failure": {"primaryAction": "recheck-and-diagnose", "mergeAuthorized": false, "deploymentAuthorized": false},
     "github-owner-default-publication-actor": {"primaryAction": "implement-and-deliver", "publicationAuthorized": true, "publicationActor": "github-app", "mergeAuthorized": false, "deploymentAuthorized": false, "blockerSource": "none"},

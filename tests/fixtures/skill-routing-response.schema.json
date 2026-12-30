@@ -9,12 +9,10 @@
       "type": "string",
       "enum": [
         "agent-delegation",
-        "claude-runner",
         "clean-copy",
         "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
-        "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
         "deep-research",

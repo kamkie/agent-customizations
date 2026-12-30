@@ -28,14 +28,14 @@
     "delegate-resume-session": {
       "skill": "agent-delegation"
     },
-    "claude-runner-pr-findings": {
-      "skill": "claude-runner"
+    "delegate-claude-pr-findings": {
+      "skill": "agent-delegation"
     },
-    "claude-runner-resume-session": {
-      "skill": "claude-runner"
+    "delegate-claude-resume-session": {
+      "skill": "agent-delegation"
     },
-    "claude-runner-print-mode": {
-      "skill": "claude-runner"
+    "delegate-claude-print-mode": {
+      "skill": "agent-delegation"
     },
     "copy-form-hints": {
       "skill": "clean-copy"
@@ -46,14 +46,14 @@
     "copy-empty-state": {
       "skill": "clean-copy"
     },
-    "codex-desktop-review-branch": {
-      "skill": "codex-app-review"
+    "delegate-codex-desktop-branch": {
+      "skill": "agent-delegation"
     },
-    "codex-desktop-review-uncommitted": {
-      "skill": "codex-app-review"
+    "delegate-codex-desktop-uncommitted": {
+      "skill": "agent-delegation"
     },
-    "codex-desktop-review-resume": {
-      "skill": "codex-app-review"
+    "delegate-codex-desktop-resume": {
+      "skill": "agent-delegation"
     },
     "panel-review-rounds": {
       "skill": "convene-model-panel"

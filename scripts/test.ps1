@@ -36,10 +36,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Skill routing evaluation contract test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\tests\InstructionActions.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Instruction action dispatcher and observation test failed.' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\claude-runner\tests\Invoke-ClaudeRunner.Tests.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'Claude runner tests failed.' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\codex-app-review\tests\Invoke-CodexAppReview.Tests.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'Codex app review tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\lavish\tests\Invoke-Lavish.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Lavish tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\managed-jobs\tests\ManagedJobs.Profile.Tests.ps1')
@@ -236,8 +232,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Agent delegation tests failed.' }
     foreach ($skillHome in @($codexSandbox, $claudeSandbox, $copilotSandbox, $antigravityBundleSandbox)) {
         $installedDelegate = Join-Path $skillHome 'skills/agent-delegation/scripts/delegate.mjs'
-        $null = & node $installedDelegate plan --model opus --access read-only --allow-missing-binary
-        if ($LASTEXITCODE -ne 0) { throw "Installed agent delegation does not start: $installedDelegate" }
+        if (-not (Test-Path -LiteralPath $installedDelegate -PathType Leaf)) { throw "Missing $installedDelegate" }
+        $plan = & node $installedDelegate plan --model opus --cwd $skillHome --access read-only --allow-missing-binary | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or $plan.transport -ne 'claude' -or $plan.effectiveAccess -ne 'read-only' -or
+            '--restricted' -notin $plan.argv) { throw "Invalid installed delegation plan: $installedDelegate" }
     }
 
     $panelTests = Join-Path $PSScriptRoot '../skills/cross-agent-review/tests'

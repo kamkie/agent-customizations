@@ -22,9 +22,8 @@ deployment targets.
     Code, a native subagent, or the local Claude Code, Codex, Antigravity or
     Copilot CLI, with access profiles and one JSON receipt, shared by
     Codex, Claude Code, GitHub Copilot, and Antigravity. The CLI scripts need
-    Node 20+.
-  - `skills/claude-runner` — resume-safe wrapper for Claude Code CLI, shared by
-    Codex, GitHub Copilot, and Antigravity.
+    Node 20+. The review controller and model panel share this runtime
+    for local clients, including persisted Codex Desktop threads.
   - `skills/clean-copy` — remove redundant interface copy while preserving
     information users need to act, shared by Codex, Claude Code, GitHub
     Copilot, and Antigravity.
@@ -33,10 +32,6 @@ deployment targets.
     and remote branches and worktrees with lease checks, and close verified
     superseded replacement PRs, shared by Codex, Claude Code, GitHub Copilot,
     and Antigravity.
-  - `skills/codex-app-review` — read-only Codex code reviews through
-    `codex app-server` with persisted threads visible in Codex Desktop, shared
-    by Claude Code, GitHub Copilot, and Antigravity. Also starts the Codex
-    reviewers and members of `cross-agent-review` and `convene-model-panel`.
   - [compare-code](skills/compare-code/SKILL.md) — a searchable split or
     unified HTML diff for a PR, a repair range or selected files.
   - [compare-screenshots](skills/compare-screenshots/SKILL.md) — matched

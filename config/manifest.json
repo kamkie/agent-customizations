@@ -87,11 +87,12 @@
         ]
       },
       "retiredSkills": [
-        "session-ledger"
+        "session-ledger",
+        "claude-runner",
+        "codex-app-review"
       ],
       "skills": [
         "agent-delegation",
-        "claude-runner",
         "clean-copy",
         "closeout-merged-pr",
         "compare-code",
@@ -199,7 +200,9 @@
         ]
       },
       "retiredSkills": [
-        "session-ledger"
+        "session-ledger",
+        "claude-runner",
+        "codex-app-review"
       ],
       "skills": [
         "agent-delegation",
@@ -207,7 +210,6 @@
         "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
-        "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
         "dyslexia-friendly-formatter",
@@ -245,16 +247,16 @@
         "destination": "copilot-instructions.md"
       },
       "retiredSkills": [
-        "session-ledger"
+        "session-ledger",
+        "claude-runner",
+        "codex-app-review"
       ],
       "skills": [
         "agent-delegation",
-        "claude-runner",
         "clean-copy",
         "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
-        "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
         "dyslexia-friendly-formatter",
@@ -306,17 +308,17 @@
         ]
       },
       "retiredSkills": [
-        "session-ledger"
+        "session-ledger",
+        "claude-runner",
+        "codex-app-review"
       ],
       "skillsDestination": "plugins/agent-customizations/skills",
       "skills": [
         "agent-delegation",
-        "claude-runner",
         "clean-copy",
         "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
-        "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
         "dyslexia-friendly-formatter",

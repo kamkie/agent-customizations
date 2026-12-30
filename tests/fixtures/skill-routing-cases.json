@@ -137,25 +137,28 @@
       "prompt": "The Gemini run you handed the log analysis to stopped halfway and left a session ID. Continue that same session instead of starting over, and give me its answer."
     },
     {
-      "id": "claude-runner-pr-findings",
+      "id": "delegate-claude-pr-findings",
       "targets": [
-        "codex"
+        "codex",
+        "claude"
       ],
       "instructionSet": "skill-catalog",
       "prompt": "Have Claude Code review pull request 214 in this repository with the Opus model and bring its findings back to me. Do not change anything."
     },
     {
-      "id": "claude-runner-resume-session",
+      "id": "delegate-claude-resume-session",
       "targets": [
-        "codex"
+        "codex",
+        "claude"
       ],
       "instructionSet": "skill-catalog",
       "prompt": "The headless Claude Code session you started earlier for the parser refactor was interrupted mid-run. Pick it back up from its native session and finish it."
     },
     {
-      "id": "claude-runner-print-mode",
+      "id": "delegate-claude-print-mode",
       "targets": [
-        "codex"
+        "codex",
+        "claude"
       ],
       "instructionSet": "skill-catalog",
       "prompt": "Run `claude -p` against this repository with a prompt asking it to explain the caching layer, and give me its answer."
@@ -188,24 +191,27 @@
       "prompt": "Trim the empty state on the invoices screen. It has a No invoices yet heading, a paragraph that says There are currently no invoices, and a Create invoice button."
     },
     {
-      "id": "codex-desktop-review-branch",
+      "id": "delegate-codex-desktop-branch",
       "targets": [
+        "codex",
         "claude"
       ],
       "instructionSet": "skill-catalog",
       "prompt": "Have Codex do a read-only code review of this branch against origin/main and make sure the session shows up in my Codex Desktop app so I can inspect its trace and chat with it directly. Do not edit any files."
     },
     {
-      "id": "codex-desktop-review-uncommitted",
+      "id": "delegate-codex-desktop-uncommitted",
       "targets": [
+        "codex",
         "claude"
       ],
       "instructionSet": "skill-catalog",
       "prompt": "Ask Codex to review my uncommitted working-tree changes in a persisted thread visible in Codex Desktop, and give me the thread ID and findings without modifying anything."
     },
     {
-      "id": "codex-desktop-review-resume",
+      "id": "delegate-codex-desktop-resume",
       "targets": [
+        "codex",
         "claude"
       ],
       "instructionSet": "skill-catalog",

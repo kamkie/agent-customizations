@@ -614,7 +614,7 @@ try {
     }
     Assert-True ($caseVariantErr -match 'synthetic-hook\.PreInvocation' -and $caseVariantErr -match 'invalid entry') "Update-CustomizationHookFile must reject case-variant Command key: $caseVariantErr"
 
-    # Retired session-ledger cleanup: existing Codex, Claude, Copilot, and Antigravity homes upgrade cleanly,
+    # Retired skill and hook cleanup: existing Codex, Claude, Copilot, and Antigravity homes upgrade cleanly,
     # while an Antigravity hooks.json containing an unrelated user hook group is safely rejected.
     $retireCodex = Join-Path $root 'retire-codex'
     $retireClaude = Join-Path $root 'retire-claude'
@@ -622,11 +622,23 @@ try {
     $retireAgy = Join-Path $root 'retire-antigravity'
     & $installer -Target All -CodexHome $retireCodex -ClaudeHome $retireClaude -CopilotHome $retireCopilot -AntigravityHome $retireAgy -AllowDirty -AllowNonMain | Out-Null
 
-    # Seed retired session-ledger skill + hooks in Codex, Claude, Copilot, and Antigravity.
-    foreach ($homeDir in @($retireCodex, $retireClaude, $retireCopilot)) {
-        $retiredSkillDir = Join-Path $homeDir 'skills/session-ledger'
-        $null = New-Item -ItemType Directory -Path $retiredSkillDir -Force
-        [IO.File]::WriteAllText((Join-Path $retiredSkillDir 'SKILL.md'), '# retired skill', [Text.UTF8Encoding]::new($false))
+    $retireAgyBundle = Join-Path $retireAgy 'plugins/agent-customizations'
+    $retiredSkills = @('session-ledger', 'claude-runner', 'codex-app-review')
+    $skillHomes = @($retireCodex, $retireClaude, $retireCopilot, $retireAgyBundle)
+    foreach ($homeDir in $skillHomes) {
+        foreach ($name in $retiredSkills) {
+            $retiredSkillDir = Join-Path $homeDir "skills/$name"
+            $null = New-Item -ItemType Directory -Path $retiredSkillDir -Force
+            [IO.File]::WriteAllText((Join-Path $retiredSkillDir 'SKILL.md'), '# retired skill')
+        }
+    }
+    # Antigravity owns the entire plugin bundle. Personal skills live outside it.
+    $personalSkills = foreach ($homeDir in @($retireCodex, $retireClaude, $retireCopilot, $retireAgy)) {
+        $personal = Join-Path $homeDir 'skills/user-skill'
+        $null = New-Item -ItemType Directory -Path $personal -Force
+        $file = Join-Path $personal 'SKILL.md'
+        [IO.File]::WriteAllText($file, '# personal skill')
+        $file
     }
     foreach ($pair in @(
         @{ Home = $retireCodex; Dest = 'hooks.json'; Format = 'codex' },
@@ -648,9 +660,7 @@ try {
         )
         [IO.File]::WriteAllText($hooksFile, ($doc | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
     }
-    $retireAgyBundle = Join-Path $retireAgy 'plugins/agent-customizations'
-    $null = New-Item -ItemType Directory -Path (Join-Path $retireAgyBundle 'skills/session-ledger'), (Join-Path $retireAgyBundle 'hooks/session-ledger') -Force
-    [IO.File]::WriteAllText((Join-Path $retireAgyBundle 'skills/session-ledger/SKILL.md'), '# retired agy skill', [Text.UTF8Encoding]::new($false))
+    $null = New-Item -ItemType Directory -Path (Join-Path $retireAgyBundle 'hooks/session-ledger') -Force
     [IO.File]::WriteAllText((Join-Path $retireAgyBundle 'hooks/session-ledger/SessionLedger.Hook.ps1'), '# retired agy hook', [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $retireAgyBundle 'hooks.json'), ([ordered]@{
         'session-ledger' = [ordered]@{
@@ -660,7 +670,7 @@ try {
     } | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
 
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target All -CodexHome $retireCodex -ClaudeHome $retireClaude -CopilotHome $retireCopilot -AntigravityHome $retireAgy -SummaryOnly | Out-Null
-    Assert-True ($LASTEXITCODE -eq 1) 'status.ps1 must detect retired session-ledger artifacts as Extra drift across all targets.'
+    Assert-True ($LASTEXITCODE -eq 1) 'status.ps1 must detect retired artifacts as Extra drift across all targets.'
 
     $retireWarnings = @()
     & $installer -Target All -CodexHome $retireCodex -ClaudeHome $retireClaude -CopilotHome $retireCopilot -AntigravityHome $retireAgy -AllowDirty -AllowNonMain -WarningVariable retireWarnings | Out-Null
@@ -670,9 +680,17 @@ try {
         $retireWarnText -match 'restart any already-running Claude Code sessions' -and
         $retireWarnText -match 'restart any already-running Antigravity sessions') 'Removing retired hooks must warn to restart already-running sessions for each affected target.'
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/status.ps1') -Target All -CodexHome $retireCodex -ClaudeHome $retireClaude -CopilotHome $retireCopilot -AntigravityHome $retireAgy -SummaryOnly | Out-Null
-    Assert-True ($LASTEXITCODE -eq 0) 'status.ps1 must report InSync after retired session-ledger cleanup.'
-    foreach ($homeDir in @($retireCodex, $retireClaude, $retireCopilot)) {
-        Assert-True (-not (Test-Path -LiteralPath (Join-Path $homeDir 'skills/session-ledger'))) "install.ps1 did not remove retired skill directory in $homeDir."
+    Assert-True ($LASTEXITCODE -eq 0) 'status.ps1 must report InSync after retired skill and hook cleanup.'
+    foreach ($homeDir in $skillHomes) {
+        foreach ($name in $retiredSkills) {
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $homeDir "skills/$name"))) "Retired skill $name remains in $homeDir."
+        }
+        $delegate = Join-Path $homeDir 'skills/agent-delegation/scripts/delegate.mjs'
+        $plan = & node $delegate plan --model opus --cwd $homeDir --allow-missing-binary | ConvertFrom-Json
+        Assert-True ($LASTEXITCODE -eq 0 -and $plan.transport -eq 'claude' -and $plan.access -eq 'auto') "Missing delegation runtime in $homeDir."
+    }
+    foreach ($file in $personalSkills) {
+        Assert-True ([IO.File]::ReadAllText($file) -ceq '# personal skill') "Retired skill cleanup changed $file."
     }
     foreach ($homeDir in @($retireCodex, $retireClaude)) {
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $homeDir 'hooks/session-ledger'))) "install.ps1 did not remove retired hook directory in $homeDir."

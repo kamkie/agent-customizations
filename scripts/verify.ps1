@@ -57,6 +57,25 @@ if (Test-Path -LiteralPath $codeownersPath -PathType Leaf) {
 
 $targetNames = @($manifest.targets.PSObject.Properties.Name)
 if ($targetNames.Count -eq 0) { $errors.Add('Manifest declares no targets') }
+$actualSkills = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'skills') -Directory -Force |
+    Select-Object -ExpandProperty Name)
+$knownSkills = $actualSkills + @(foreach ($name in $targetNames) {
+    Get-CustomizationRetiredSkillNames -Target $manifest.targets.$name
+})
+
+function Test-DeployedSkillReferences {
+    param([string]$Text, [string]$Source, [string]$TargetName)
+
+    # Match explicit skill names and paths, leaving ordinary words and external skills alone.
+    $pattern = '(?i)`\$?(?<skill>[a-z0-9-]+)`|(?<![\w-])skills[\\/](?<skill>[a-z0-9-]+)(?=[\\/`])'
+    foreach ($reference in [regex]::Matches($Text, $pattern)) {
+        $skill = $reference.Groups['skill'].Value
+        if ($skill -in $knownSkills -and $skill -notin $manifest.targets.$TargetName.skills) {
+            $errors.Add("Target '$TargetName' references unavailable skill '$skill' in $Source")
+        }
+    }
+}
+
 $declaredSkills = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $declaredPlugins = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $supportedHookEvents = @(
@@ -157,6 +176,7 @@ foreach ($targetName in $targetNames) {
         if ($allSourcesExist) {
             try {
                 $compiled = Get-CustomizationInstructionContent -Target $target
+                Test-DeployedSkillReferences -Text $compiled -Source 'global instructions' -TargetName $targetName
                 $expectedParts = [Collections.Generic.List[string]]::new()
                 foreach ($source in $instructionSources) {
                     $sourceText = [IO.File]::ReadAllText((Join-Path $repositoryRoot ([string]$source))).Replace("`r`n", "`n").TrimEnd([char[]]"`r`n")
@@ -423,8 +443,6 @@ if ($manifest.targets.PSObject.Properties['codex']) {
     }
 }
 
-$actualSkills = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'skills') -Directory -Force |
-    Select-Object -ExpandProperty Name)
 foreach ($skillName in $declaredSkills) {
     $skillRoot = Join-Path $repositoryRoot "skills\$skillName"
     $skillFile = Join-Path $skillRoot 'SKILL.md'
@@ -525,6 +543,7 @@ foreach ($targetName in $targetNames) {
             } else {
                 [IO.File]::ReadAllText($skillEntry.SourcePath)
             }
+            Test-DeployedSkillReferences -Text $composedText -Source "skills/$skillName/SKILL.md" -TargetName $targetName
             $composedFrontmatter = Get-SkillFrontmatterFromText -Text $composedText -SourceLabel "skills/$skillName/SKILL.md ($targetName)"
             $composedName = if ($composedFrontmatter -and $composedFrontmatter.PSObject.Properties['name']) { [string]$composedFrontmatter.name } else { '' }
             $composedDescription = if ($composedFrontmatter -and $composedFrontmatter.PSObject.Properties['description']) { [string]$composedFrontmatter.description } else { '' }
@@ -631,6 +650,11 @@ $managedFiles = @(foreach ($scanTarget in $managedScanTargets) {
         Get-ChildItem -LiteralPath $fullPath -Recurse -File -Force
     }
 })
+# Recognize shell commands and argument lists such as spawn('codex', ['app-server']).
+# The prefix distinguishes a quoted launch from a diagnostic label returned as text.
+$launch = '(?:^|[;&|=({\[,]|(?:exec|call|env|Start-Process)\s+)\s*[''"`]?(?:[^\s''"`]*[\\/])?'
+$argument = '(?:\.(?:exe|cmd|bat))?[''"`]?\s*(?:,\s*\[?\s*|\s+)[''"`]?'
+$transport = "(?im)$launch(?:codex$($argument)app-server|claude$($argument)(?:-p|--print))\b|\b(?:Invoke-ClaudeRunner|codex-app-review\.mjs)\b"
 foreach ($file in $managedFiles) {
     if ($file.Extension -in $forbiddenExtensions) {
         $errors.Add("Forbidden managed-source file type: $($file.FullName)")
@@ -638,6 +662,13 @@ foreach ($file in $managedFiles) {
     }
 
     $content = Get-Content -LiteralPath $file.FullName -Raw
+    $relative = [IO.Path]::GetRelativePath($repositoryRoot, $file.FullName).Replace('\', '/')
+    if ($relative -match '^skills/(?!agent-delegation/)' -and $relative -notmatch '/(?:tests?|__tests__)/' -and
+        $file.Name -notmatch '(?:^test_|[.-](?:tests?|spec)\.)' -and
+        ($file.Extension -match '^\.(?:[cm]?[jt]sx?|ps1|psm1|py|sh|bash|zsh|cmd|bat|rb|pl|go|rs)$' -or $content -match '^#!') -and
+        ($content -replace '(?m)^\s*(?:#|//).*$', '') -match $transport) {
+        $errors.Add("Duplicate CLI transport in $relative. Use agent-delegation.")
+    }
     if ($content -match $hazardPattern) {
         $errors.Add("Possible credential or personal absolute path in: $($file.FullName)")
     }

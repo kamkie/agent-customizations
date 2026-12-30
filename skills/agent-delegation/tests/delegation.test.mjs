@@ -373,6 +373,16 @@ describe('agent delegation', {concurrency: 4}, () => {
     }
   })
 
+  test('T3 metadata containers do not inherit sensitivity but keep named credentials', () => {
+    const redact = createRedactor({T3CODE_CREDENTIALS: JSON.stringify({
+      scope: {roles: ['billing-admin'], token: 'scoped-token-1'}, type: ['oauth-device'], password: 'actual-secret', extra: ['extra-secret'],
+    })})
+    const denied = 'billing-admin not permitted for oauth-device'
+    assert.equal(redact(denied), denied)
+    assert.equal(errors.classifyFailure(redact.forClassify('billing-admin not permitted')).kind, 'access')
+    for (const secret of ['scoped-token-1', 'actual-secret', 'extra-secret']) assert.equal(redact(secret), '[REDACTED]')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

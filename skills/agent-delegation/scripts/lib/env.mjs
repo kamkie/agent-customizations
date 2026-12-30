@@ -60,14 +60,13 @@ function nameWords(name) {
     .flatMap(splitFused)
 }
 
-function isSecretKey(name, insideSecret = false, container = false) {
+// Metadata ends inherited sensitivity. Its descendants need their own credential names.
+function isSecretKey(name, insideSecret = false) {
   const words = nameWords(name)
   const last = words.at(-1)
-  if (!container) {
-    if (configSuffixWords.has(last)) return false
-    if ((last === 'id' || last === 'ids') && (words.length === 1 || ['key', 'token'].includes(words.at(-2)))) return false
-    if ((last === 'token' || last === 'tokens') && tokenCountPrefixes.has(words.at(-2))) return false
-  }
+  if (configSuffixWords.has(last)) return false
+  if ((last === 'id' || last === 'ids') && (words.length === 1 || ['key', 'token'].includes(words.at(-2)))) return false
+  if ((last === 'token' || last === 'tokens') && tokenCountPrefixes.has(words.at(-2))) return false
   return insideSecret || words.some(w => secretWord.test(w)) ||
     name.toLowerCase().split(/[^a-z0-9]+/).some(w => splitFused(w.replace(/\d+$/, '')).some(part => secretWord.test(part)))
 }
@@ -85,8 +84,7 @@ function jsonFields(node, insideSecret) {
   const label = labels.find(([, v]) => isSecretKey(v)) ?? labels[0]
   return entries.map(([k, v]) => {
     const name = label && /^value$/i.test(k) ? label[1] : k
-    const container = v !== null && typeof v === 'object'
-    return [k, v, k !== label?.[0] && isSecretKey(name, insideSecret, container)]
+    return [k, v, k !== label?.[0] && isSecretKey(name, insideSecret)]
   })
 }
 

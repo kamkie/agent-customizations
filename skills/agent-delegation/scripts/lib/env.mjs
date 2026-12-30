@@ -53,7 +53,7 @@ function isAmbiguous(text) {
 // distinctive enough to mask anywhere, but not inside a longer number or word.
 const isBounded = text => /^(?:0\d{5,}|-?\d{6,}(?:\.\d+)?|-?\d+\.\d{4,})$/.test(text) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(text)
 
-const givenWords = 'provided|supplied|given|received|entered|submitted|specified|configured|passed|sent|used|value|is|was'
+const givenWords = 'provided|supplied|given|received|entered|submitted|specified|configured|passed|sent|used|value|set|changed|now|to|as|is|was|equals'
 
 const fusedCache = new Map()
 
@@ -381,12 +381,12 @@ export function createRedactor(env = process.env) {
     .map(s => /^-?[\d.]+$/.test(s) ? `(?<!\\d\\.?)${escapeRegExp(s)}(?!\\d)` : `(?<!\\w)${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
   const alternatives = [...contextualSecrets].sort((a, b) => b.length - a.length)
     .map(escapeRegExp).join('|')
-  // Recognize assignments, phrases such as "API key provided: abc" or "token 'abc'",
-  // CLI flags and authorization schemes. A sentence
-  // terminator after the value is distinct from a longer token like abc.def.
+  // Recognize assignments, phrases such as "API key provided: abc", "token 'abc'" or
+  // "password is abc", CLI flags and authorization schemes. A sentence terminator
+  // after the value is distinct from a longer token like abc.def.
   const space = String.raw`[^\S\r\n]`
   const assignment = contextualSecrets.size && new RegExp(
-    String.raw`((?<![\w.-])(?:["']?([\w.-]+)["']?(?:${space}+(?:${givenWords})){0,2}(?:${space}*[:=]${space}*|${space}+(?=["'\x60]))|(--?\w[\w.-]*)(?:["']?\s*,\s*|${space}+)|(?:Bearer|Basic)${space}+)["'\x60]?)(${alternatives})(?=$|[\s"'\x60,;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
+    String.raw`((?<![\w.-])(?:["']?([\w.-]+)["']?(?:${space}+(?:${givenWords})){0,3}(?:${space}*(?:=>|[:=]{1,3})${space}*|${space}+(?=["'\x60])|(?<=${space}(?:is|was|now|to|as|equals))${space}+)|(--?\w[\w.-]*)(?:["']?\s*,\s*|${space}+)|(?:Bearer|Basic)${space}+)["'\x60]?)(${alternatives})(?=$|[\s"'\x60,;})\]&#]|[.!?:]+(?=[\s"'\x60)]|$))`, 'gi')
   // Every rule reads the original text, so masking one value cannot hide the
   // label that identifies another.
   const plainEdits = source => decodedViews(source).flatMap(view => viewEdits(view))

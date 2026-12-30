@@ -677,6 +677,19 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(redact('100% \\d %zz \\u12 %ff port=4400'), '100% \\d %zz \\u12 %ff port=4400')
   })
 
+  test('T3 credential phrases need no quotes after an assignment verb', () => {
+    for (const secret of ['abc', 'billing', '4400', '401.']) {
+      const redact = createRedactor({T3CODE_PASSWORD: secret})
+      for (const [before, after] of [['Your password is ', ''], ['Password was ', ' yesterday'], ['password is now ', ', ok'], ['API key set to ', '\nECONNRESET'],
+        ["{'password' => '", "'}"], ['The PIN provided is ', '\nECONNRESET'], ['"password is ', '"']])
+        assert.equal(redact(before + secret + after), before + '[REDACTED]' + after)
+      assert.equal(errors.classifyFailure(redact.forClassify(`Password is ${secret}\nECONNRESET`)).kind, 'transient')
+      for (const text of [`auth status is ${secret}`, `token usage was ${secret}`, `tokens used ${secret}`, `monkey is ${secret}`, `password is ${secret}def`, `key was reset, port ${secret}`])
+        assert.equal(redact(text), text)
+    }
+    assert.equal(createRedactor({T3CODE_PASSWORD: 'abc'})('Your password is abc.'), 'Your password is [REDACTED].')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

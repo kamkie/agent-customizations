@@ -67,6 +67,10 @@ function isAmbiguous(text) {
 const isLongNumber = text => /^(?:-?\d{6,}(?:\.\d+)?|-?\d+\.\d{4,})$/.test(text)
 const isBounded = text => isLongNumber(text) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(text)
 
+// The same rule for a command line, also when printed as a list.
+const isAfterTerminator = (text, index) =>
+  /(?:^|[\s"',])--["']?[\s,]+(?=["']?-)[^\r\n]*$/.test(text.slice(Math.max(0, index - 1000), index) + '-')
+
 const givenWords = 'provided|supplied|given|received|entered|submitted|specified|configured|passed|sent|used|value|set|changed|now|to|as|is|was|equals'
 
 const fusedCache = new Map()
@@ -245,14 +249,18 @@ function parseNodes(text, from = 0) {
   return {root, scalars, end: Math.max(i, from + 1), complete: false}
 }
 
-// Read a list as command arguments: "--api-key", "abc" or "--api-key=abc", up to
-// "--". Lists of "API_KEY=abc" or "X-API-Key: abc" name their values the same way.
+// Read a list as command arguments: "--api-key", "abc" or "--api-key=abc". Lists of
+// "API_KEY=abc" or "X-API-Key: abc" name their values the same way. Options directly
+// after "--" are positional text, but "-- tool --api-key abc" runs another command.
 function argumentSecrets(items) {
   const secrets = items.map(() => false)
   for (let i = 0; i < items.length; i++) {
     const {value} = items[i]
     if (typeof value !== 'string') continue
-    if (value === '--') break
+    if (value === '--' && /^-/.test(items[i + 1]?.value)) {
+      for (const item of items.slice(i + 1)) item.positional = true
+      break
+    }
     const inline = /^(--?\w[\w.-]*=|\w[\w.-]*(?:=|:\s*)(?=(?:(?:Bearer|Basic)\s+)?\S+$))/i.exec(value)?.[0]
     if (inline) {
       if (inline.length < value.length && isSecretKey(inline.replace(/[=:]\s*$/, ''))) secrets[i] = {inline: inline.length}
@@ -458,8 +466,8 @@ export function createRedactor(env = process.env) {
     String.raw`((?<![\w.-])(?:["']?([\w.-]+)["']?(?:${space}+(?:${givenWords})){0,3}(?:${space}*(?:=>|[:=]{1,3})${space}*|${space}+(?=["'\x60])|(?<=${space}(?:is|was|now|to|as|equals))${space}+)|(--?\w[\w.-]*)(?:["']?\s*,\s*|${space}+)|(?:Bearer|Basic)${space}+)["'\x60]?)(${alternatives}|${numberText})(?=$|[\s"'\x60,;})\]&#]|[.!?:]+(?=[\s"'\x60)]|$))`, 'gi')
   // Every rule reads the original text, so masking one value cannot hide the
   // label that identifies another.
-  const plainEdits = source => decodedViews(source).flatMap(view => viewEdits(view))
-  const viewEdits = ({text, sourceAt, undecided}) => {
+  const plainEdits = (source, positional) => decodedViews(source).flatMap(view => viewEdits(view, positional))
+  const viewEdits = ({text, sourceAt, undecided}, positional) => {
     const edits = []
     const mask = (start, value) => { edits.push({start: sourceAt(start), end: sourceAt(start + value.length), clean: '[REDACTED]'}) }
     for (const secret of uniqueLong)
@@ -477,8 +485,11 @@ export function createRedactor(env = process.env) {
       const candidate = matches(value) ? value : value.replace(/[.!?:]+$/, '')
       if (matches(candidate)) mask(index + prefix.length, candidate)
     }
-    if (assignment) for (const {index, 1: prefix, 2: name, 3: flag, 4: value} of text.matchAll(assignment))
+    if (assignment) for (const {index, 1: prefix, 2: name, 3: flag, 4: value} of text.matchAll(assignment)) {
+      const isOption = flag || name?.startsWith('-')
+      if (isOption && (positional && index === 0 || isAfterTerminator(text, index))) continue
       if ((!name && !flag || isSecretKey(name || flag)) && (contextualSecrets.has(value) || numbers.has(exactNumber(value)))) mask(index + prefix.length, value)
+    }
     return edits
   }
   // Replace only the values and names that hold credentials. Keep the other source text.
@@ -502,7 +513,7 @@ export function createRedactor(env = process.env) {
         const secret = node.partial ? beforeCut(value.slice(start)) : value.slice(start), trimmed = secret.trim()
         // A truncated value can end within the credential.
         const isSecret = sensitive && trimmed && (isKnown(trimmed) || node.partial && [...known].some(text => text.startsWith(trimmed)))
-        replaceInString(node, isSecret ? [{start, end: start + secret.length, clean: '[REDACTED]'}] : textEdits(value))
+        replaceInString(node, isSecret ? [{start, end: start + secret.length, clean: '[REDACTED]'}] : textEdits(value, node.positional))
       } else if (node.exact) {
         // Compare exact numbers so a zero-padded PIN never matches numeric 0.
         const isPrefix = sensitive && node.partial && [...known].some(text => text.startsWith(node.raw))
@@ -513,7 +524,7 @@ export function createRedactor(env = process.env) {
   }
 
   // JSON in a receipt can have a prefix, a suffix or several objects, and can be cut off.
-  const textEdits = text => {
+  const textEdits = (text, positional) => {
     const edits = [], checked = []
     // Logging prefixes such as "[warn: ..." need not be JSON themselves.
     const jsonStart = /\{\s*["}]|\[\s*(?:["{\[\]\d-]|true|false|null)/g
@@ -528,7 +539,7 @@ export function createRedactor(env = process.env) {
     // JSON values were checked in full, so a match inside one is only part of a number or
     // name. A match may still cover a whole fragment or more, like "p[123]ss".
     let next = 0
-    for (const edit of plainEdits(text).sort((a, b) => a.start - b.start)) {
+    for (const edit of plainEdits(text, positional).sort((a, b) => a.start - b.start)) {
       while (checked[next]?.end <= edit.start) next++
       const {start, end, whole} = checked[next] ?? {}
       const inside = start <= edit.start && edit.end <= end && !(whole && edit.end - edit.start === end - start)

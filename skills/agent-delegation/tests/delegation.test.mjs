@@ -813,6 +813,23 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(redact(escaped), escaped.replace('abc', '[REDACTED]'))
   })
 
+  test('T3 option terminators apply to every form of an argument list', () => {
+    const redact = createRedactor({T3_ACP_MCP_CALL: '{"args":["--pin=4400","--password","abc"]}'})
+    const forms = [argv => JSON.stringify({argv}), argv => 'failed: ' + JSON.stringify({argv}), argv => JSON.stringify({argv}).slice(0, -1), argv => JSON.stringify({log: JSON.stringify({argv})}),
+      argv => argv.join(' '), argv => `[ ${argv.map(arg => `'${arg}'`).join(', ')} ]`]
+    const masked = argv => argv.map(arg => arg.replace(/4400|abc/, '[REDACTED]'))
+    for (const options of [['--pin=4400'], ['--password', 'abc'], ['--password=abc', '--pin', '4400']]) for (const form of forms) {
+      for (const lead of [['tool'], ['tool', '--verbose'], ['kubectl', 'exec', '--', 'tool']]) {
+        assert.equal(redact(form([...lead, ...options])), form([...lead, ...masked(options)]))
+        assert.equal(redact(form([...lead, ...options, '--', ...options])), form([...lead, ...masked(options), '--', ...options]))
+      }
+    }
+    assert.equal(redact('{"argv":["sh","--","-c","tool --password=abc"]}'), '{"argv":["sh","--","-c","tool --password=[REDACTED]"]}')
+    assert.equal(redact('failed -- tool --password abc'), 'failed -- tool --password [REDACTED]')
+    const wrapped = createRedactor({T3_ACP_MCP_CALL: '{"args":["exec","--","tool","--api-key","wrapped-secret-1"]}'})
+    assert.equal(wrapped('x wrapped-secret-1'), 'x [REDACTED]')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

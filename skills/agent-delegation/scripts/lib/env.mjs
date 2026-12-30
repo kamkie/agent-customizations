@@ -1,4 +1,5 @@
 import {dirname, resolve} from 'node:path'
+import {classifyFailure} from './errors.mjs'
 
 // Windows treats variable names as case-insensitive, but a copied environment does not.
 export function envValue(env, name) {
@@ -37,17 +38,28 @@ const nameParts = [...new Set([...keyKinds, ...credentialWords, ...configSuffixW
 const genericUsers = new Set(['user', 'root', 'admin', 'git'])
 const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
 const trivialLiteral = /^(true|false|null|\d+)$/i
-// Whole phrases that classifyFailure reads, so masking them could change a retry decision.
-const diagnosticPhrase = new RegExp('^(?:unauthenticated|authentication|unauthori[sz]ed|forbidden|billing|status|retry-after|reached|credits|timed? ?out|' +
-  'ECONNRESET|temporar(?:y|ily)?|unavailable|quota|(?:rate|usage).limit|limit reached|out of credits|not logged in|invalid api key|missing scope|' +
-  '(?:HTTP(?:/[\\d.]+)?|status(?: code)?)[ :]+\\d{3})$', 'i')
+// The words of classifyFailure's own patterns, and the words around them in ordinary messages.
+const failureWords = new Set(('unauthenticated authentication unauthorized unauthorised forbidden billing not logged in invalid api key missing scope http status code ' +
+  'retry after quota usage rate limit limited reached out of credits timed time timeout econnreset temporary temporarily unavailable').split(' '))
+const messageWords = new Set([...failureWords, ...('a an the is was are has have been be to for on at by with your you this that it please try again later now error errors ' +
+  'fail failed failure denied access required request requests too many exceeded account suspended disabled expired insufficient service server bad gateway internal ' +
+  'overloaded connection reset closed network upstream user login permission permissions credential credentials token session model due seconds second s ms plan limits').split(' ')])
+
+// Masking an ordinary failure message could change a retry decision. A credential
+// such as "demo-unauthorized-123" contains other words, so it is not one.
+function isDiagnostic(text) {
+  const words = text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  const mayCount = words.some(word => /^(?:http|status|code|after)$/.test(word))
+  const consistsOf = set => words.length > 0 && words.every(word => set.has(word) || mayCount && /^\d{1,3}$/.test(word))
+  return consistsOf(failureWords) || consistsOf(messageWords) && classifyFailure(text).kind !== 'failed'
+}
 
 // PINs, short words and diagnostic phrases may also occur in ordinary prose,
 // versions or status codes, with punctuation around them.
 function isAmbiguous(text) {
   if (isBounded(text)) return false
   const core = text.replace(/^[-"'(\[]+|[.,;:!?)\]"']+$/g, '')
-  return text.length < 4 || text.length <= 7 && core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticPhrase.test(core)
+  return text.length < 4 || text.length <= 7 && core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || isDiagnostic(core)
 }
 
 // Long zero-padded numbers and short values mixing letters and digits are

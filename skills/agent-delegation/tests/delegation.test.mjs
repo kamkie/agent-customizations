@@ -736,6 +736,22 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(numbered('X-API-Key-2: synthetic-f499'), 'X-API-Key-2: [REDACTED]')
   })
 
+  test('T3 credentials equal to any failure message keep its classification', () => {
+    const messages = ['Retry-After: 30', 'HTTP 429 Too Many Requests', 'authentication failed', 'HTTP/1.1 401 Unauthorized', 'status code: 503', 'invalid API key',
+      'api key', 'logged in', 'usage limit reached', 'You are out of credits.', 'rate_limit', 'request timed out', 'Service temporarily unavailable', 'read ECONNRESET?']
+    for (const secret of messages) for (const env of [{T3CODE_PASSWORD: secret}, {T3_ACP_MCP_CALL: JSON.stringify({args: ['--password=' + secret]})}]) {
+      const redact = createRedactor(env)
+      for (const message of [...messages, ...messages.map(text => `${text}\nRetry-After: 7`)].filter(text => !/read/.test(secret) || !text.includes(secret))) {
+        assert.equal(redact(message), message)
+        assert.deepEqual(errors.classifyFailure(redact.forClassify(message)), errors.classifyFailure(message))
+      }
+      assert.equal(redact(`ECONNRESET password="${secret}"`), 'ECONNRESET password="[REDACTED]"')
+      assert.equal(errors.classifyFailure(redact.forClassify(`worker crashed ${JSON.stringify({password: secret})}`)).kind, 'failed')
+    }
+    for (const secret of ['demo-unauthorized-123', 'unauthorized-123', 'billing-prod-key', 'correct billing horse'])
+      assert.equal(createRedactor({T3CODE_PASSWORD: secret})(`x ${secret} y`), 'x [REDACTED] y')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

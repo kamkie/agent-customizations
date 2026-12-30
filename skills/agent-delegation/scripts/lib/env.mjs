@@ -31,7 +31,7 @@ const configSuffixWords = new Set(['enabled', 'disabled', 'mode', 'count', 'limi
   'issuer', 'audience', 'ttl', 'expiry', 'expires', 'expiresin', 'prefix', 'suffix', 'meta', 'metadata'])
 const tokenCountPrefixes = new Set(['max', 'min', 'total', 'input', 'output', 'prompt', 'completion', 'context', 'cache', 'cached', 'reasoning'])
 // Everything a fused name may be made of, longest first.
-const nameParts = [...new Set([...keyKinds, ...credentialWords, ...configSuffixWords, ...tokenCountPrefixes, 'refresh', 'id', 'ids'])]
+const nameParts = [...new Set([...keyKinds, ...credentialWords, ...configSuffixWords, ...tokenCountPrefixes, 'refresh', 'id', 'ids', 'by'])]
   .sort((a, b) => b.length - a.length)
 const genericUsers = new Set(['user', 'root', 'admin', 'git'])
 const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
@@ -80,16 +80,27 @@ function nameWords(name) {
     .flatMap(splitFused)
 }
 
+// "apiKeysByName" holds API keys, so only the words before "by" describe its values.
+function credentialMapWords(words) {
+  const by = words.lastIndexOf('by')
+  return by > 0 && words.slice(0, by).some(isSecretWord) ? words.slice(0, by) : null
+}
+
 // Metadata ends inherited sensitivity. Its descendants need their own credential names.
 function isSecretKey(name, insideSecret = false) {
-  const words = nameWords(name)
+  const allWords = nameWords(name)
+  const words = credentialMapWords(allWords) ?? allWords
   const last = words.at(-1)
   if (configSuffixWords.has(last)) return false
   if ((last === 'id' || last === 'ids') && (words.length === 1 || ['key', 'token'].includes(words.at(-2)))) return false
   if ((last === 'token' || last === 'tokens') && tokenCountPrefixes.has(words.at(-2))) return false
-  return insideSecret || words.some(isSecretWord) ||
+  return Boolean(insideSecret) || words.some(isSecretWord) ||
     name.toLowerCase().split(/[^a-z0-9]+/).some(w => splitFused(w.replace(/\d+$/, '')).some(isSecretWord))
 }
+
+// The field names in a credential map are arbitrary, so they cannot mark metadata.
+const fieldSensitivity = (name, insideSecret) =>
+  isSecretKey(name, insideSecret) && (credentialMapWords(nameWords(name)) ? 'map' : true)
 
 // The value of T3CODE_TOKEN_METADATA is not a credential, but may contain named ones.
 const mayNestT3Secrets = name => /^(T3_|T3CODE_)/i.test(name) && nameWords(name).some(isSecretWord)
@@ -144,13 +155,14 @@ function walkNodes(root, insideSecret, visit) {
 
 // Collection and redaction must agree on header pairs and inherited credential fields.
 function jsonFields(fields, insideSecret) {
+  if (insideSecret === 'map') return fields.map(({node}) => [node, true])
   // Prefer the label that names a credential, then "name" over "key", whatever their order.
   const labels = fields.some(({key}) => /^value$/i.test(key.value)) ? [/^name$/i, /^key$/i].flatMap(pattern =>
     fields.filter(({key, node}) => pattern.test(key.value) && typeof node.value === 'string')) : []
   const label = labels.find(({node}) => isSecretKey(node.value)) ?? labels[0]
   return fields.map(field => {
     const name = label && /^value$/i.test(field.key.value) ? label.node.value : field.key.value
-    return [field.node, field !== label && isSecretKey(name, insideSecret)]
+    return [field.node, field !== label && fieldSensitivity(name, insideSecret)]
   })
 }
 
@@ -267,7 +279,7 @@ export function createRedactor(env = process.env) {
       const root = parseNodes(trimmed)
       if (root) {
         if (explicit || contextual) exactJson.add(canonicalJson(root).get(root))
-        walkNodes(root, explicit, ({value}, sensitive) => {
+        walkNodes(root, explicit && fieldSensitivity(key), ({value}, sensitive) => {
           if (sensitive && (typeof value === 'string' || Number.isFinite(value))) addTextSecret(String(value), {explicit: true})
         })
       }

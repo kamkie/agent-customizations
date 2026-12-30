@@ -445,6 +445,20 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.ok(redact(`{"apiKey":${wide}}`) === `{"apiKey":${wide.replace('abc', '[REDACTED]')}}`)
   })
 
+  test('T3 credential maps keep every value sensitive whatever their field names', () => {
+    for (const name of ['apiKeysByName', 'secretsByPath', 'tokens_by_scope', 'passwordsByType', 'apikeysbyname']) {
+      const map = {prod: 'Zk81-prod-secret', path: 'path-secret-1', nested: {token: 'nested-secret-1', type: 'oauth-device'}}
+      for (const env of [{T3CODE_CREDENTIALS: JSON.stringify({[name]: map})}, {[`T3CODE_${name}`]: JSON.stringify(map)}]) {
+        const redact = createRedactor(env)
+        assert.equal(redact('Zk81-prod-secret path-secret-1 nested-secret-1 oauth-device'), '[REDACTED] [REDACTED] [REDACTED] oauth-device', name)
+      }
+      const short = createRedactor({T3CODE_API_KEY: 'abc'})
+      assert.equal(short(JSON.stringify({[name]: {type: 'abc'}, other: 'abc'})), JSON.stringify({[name]: {type: '[REDACTED]'}, other: 'abc'}))
+    }
+    for (const name of ['maxTokensByModel', 'sortedByName'])
+      assert.equal(createRedactor({T3_ACP_MCP_CALL: JSON.stringify({[name]: {model: 'ordinary-value'}})})('ordinary-value'), 'ordinary-value', name)
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

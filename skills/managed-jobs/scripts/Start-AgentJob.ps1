@@ -9,7 +9,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('Session','Persistent')][string]$Lifetime,
     [string]$Resume,
     [string]$Entrypoint,
-    [string[]]$AllowedTools = @('Read','Glob','Grep'),
+    [string[]]$AllowedTools,
     [switch]$Plan
 )
 
@@ -35,8 +35,10 @@ if ($Role -eq 'CodexPanel') {
     if ($Role -eq 'ClaudeAuthor') {
         $argv += '-PermissionMode','acceptEdits'
     } else {
-        $argv += '-PermissionMode','dontAsk','-AllowedTools',($AllowedTools -join ',')
+        $argv += '-PermissionMode','dontAsk'
+        if (!$PSBoundParameters.ContainsKey('AllowedTools')) { $AllowedTools = 'Read','Glob','Grep' }
     }
+    if ($AllowedTools) { $argv += '-AllowedTools',($AllowedTools -join ',') }
     if ($Resume) { $argv += '-Resume',$Resume }
 }
 $job = @{Name=$Name; WorkingDirectory=$cwd; Lifetime=$Lifetime; Executable=$exe; Arguments=$argv}

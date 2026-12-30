@@ -27,6 +27,9 @@ $request = @{ Name='demo'; Model='opus'; WorkingDirectory=$scriptsRoot; PromptFi
 $author = & $delegate @request -Role ClaudeAuthor -Entrypoint sztafeta -Resume previous
 Assert-True ($author.Arguments -contains 'acceptEdits' -and $author.Arguments -contains 'previous' -and
     $author.Arguments -contains 'sztafeta' -and $author.Arguments -contains $request.OutputFile) 'Author handoff'
+Assert-True ($author.Arguments -notcontains '-AllowedTools') 'Author inherited panel tool defaults'
+$custom = & $delegate @request -Role ClaudeAuthor -AllowedTools 'Bash(git diff *)','Bash(npm test)'
+Assert-True ($custom.Arguments -contains 'Bash(git diff *),Bash(npm test)') 'Author lost explicit tools'
 $request.Lifetime = 'Persistent'
 $request.Model = 'claude-opus-5-6'
 $member = & $delegate @request -Role ClaudePanel

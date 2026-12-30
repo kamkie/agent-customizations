@@ -296,7 +296,8 @@ describe('agent delegation', {concurrency: 4}, () => {
   })
 
   test('T3 secrets include compact, numbered and acronym names across env, JSON, headers and URLs', () => {
-    for (const name of ['APIKey', 'APIKEY', 'AUTHTOKEN', 'ACCESS_TOKEN2', 'API_KEY2', 'secretkey', 'DEBUG_TOKEN', 'fileEncryptionKey']) {
+    for (const name of ['APIKey', 'APIKEY', 'AUTHTOKEN', 'ACCESS_TOKEN2', 'API_KEY2', 'secretkey', 'DEBUG_TOKEN', 'fileEncryptionKey',
+      'ACCESSKEY', 'SESSIONTOKEN', 'APITOKEN', 'ENCRYPTIONKEY', 'signingkey', 'dbpassword', 'ServiceCredentials', 'authHeader', 'SECRET_ID']) {
       const redact = createRedactor({
         [`T3CODE_${name}`]: 'env-secret', T3_ACP_MCP_CALL: JSON.stringify({[name]: 'json-secret'}),
         T3CODE_URL: `/rpc?${name}=query-secret`, T3CODE_HEADERS: `X-${name}: header-secret`,
@@ -304,6 +305,45 @@ describe('agent delegation', {concurrency: 4}, () => {
       for (const secret of ['env-secret', 'json-secret', 'query-secret', 'header-secret'])
         assert.equal(redact(`error: ${secret}`), 'error: [REDACTED]', name)
     }
+    for (const name of ['monkey', 'keyboard', 'author', 'maxTokens', 'MAXTOKENS', 'TOKEN_LIMIT', 'AUTH_MODE', 'keyId']) {
+      const redact = createRedactor({[`T3CODE_${name}`]: 'ordinary-value', T3_ACP_MCP_CALL: JSON.stringify({[name]: 'ordinary-value'})})
+      assert.equal(redact('ordinary-value'), 'ordinary-value', name)
+    }
+  })
+
+  test('T3 short credentials in URLs, CLI flags and headers preserve adjacent punctuation and non-secret numbers', () => {
+    for (const secret of ['abc', '4400', '401', '0000', 'auth', 'a:b']) {
+      const encoded = '%' + secret.charCodeAt(0).toString(16) + secret.slice(1)
+      const redact = createRedactor({T3CODE_WS_URL: `ws://user:${encodeURIComponent(secret)}@server.invalid/old`})
+      assert.equal(redact(`ws://user:${encoded}@mirror.invalid/other?%74oken=${encoded}, HTTP 401`),
+        'ws://user:[REDACTED]@mirror.invalid/other?%74oken=[REDACTED], HTTP 401')
+      assert.equal(redact(`tool --api-key ${secret} --TOKEN="${secret}" invalid key=${secret}. X-Api-Key: ${secret}!`),
+        'tool --api-key [REDACTED] --TOKEN="[REDACTED]" invalid key=[REDACTED]. X-Api-Key: [REDACTED]!')
+      const ordinary = `port=10000 port=4400 authentication failed HTTP 401 key=${secret}.extra --name ${secret} /?other=${encoded}`
+      assert.equal(redact(ordinary), ordinary)
+    }
+    const user = createRedactor({T3CODE_URL: 'https://abc@host.invalid/'})
+    assert.equal(user('https://abc@mirror.invalid/ X-API-KEY: ABC'), 'https://[REDACTED]@mirror.invalid/ X-API-KEY: ABC')
+    const padded = createRedactor({T3CODE_PIN: '000000', T3CODE_PASSWORD: 'p[123]ss'})
+    assert.equal(padded('port=1000000 pin=000000 p[123]ss'), 'port=1000000 pin=[REDACTED] [REDACTED]')
+  })
+
+  test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
+    const redact = createRedactor({
+      T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [
+        {key: 'scope', value: 'read'}, {key: 'type', value: 'Bearer'}, {name: 'X-Pin', value: 4400},
+      ]}),
+      T3CODE_ZERO_PIN: '0000',
+    })
+    assert.equal(redact('custom-secret already Bearer port=4400'), '[REDACTED] already Bearer port=4400')
+    const data = {headers: [{value: 4400, name: 'X-Pin'}], credentials: [{key: 'port', value: 4400}],
+      port: 4400, pin: 0, password: '0000', detail: 'closing brace } and quote "'}
+    const json = JSON.stringify(data)
+    const masked = JSON.stringify({...data, headers: [{value: '[REDACTED]', name: 'X-Pin'}], password: '[REDACTED]'})
+    assert.equal(redactJsonLine(json, redact), masked)
+    assert.equal(redact(`connection failed: ${json} retry: ${json}`), `connection failed: ${masked} retry: ${masked}`)
+    assert.equal(redact('[warn: {"Value":4400,"Name":"X-Pin"}]'), '[warn: {"Value":"[REDACTED]","Name":"X-Pin"}]')
+    assert.equal(redactJsonLine(JSON.stringify({message: json}), redact), JSON.stringify({message: masked}))
   })
 
   test('T3 redaction distinguishes credentials from metadata and ordinary text', () => {
@@ -356,6 +396,12 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.match(authRetry.receipt.error, /HTTP 401/)
     const keywordSecret = await run('claude', {}, {error: 'authentication failed\nRetry-After: 7'}, {T3CODE_API_KEY: 'auth'})
     assert.equal(keywordSecret.receipt.failureKind, 'access')
+    assert.match(keywordSecret.receipt.error, /authentication failed/)
+    const billingKey = await run('claude', {}, {error: 'ECONNRESET\nX-API-Key: billing'}, {T3CODE_API_KEY: 'billing'})
+    assert.equal(billingKey.receipt.failureKind, 'transient')
+    assert.doesNotMatch(billingKey.receipt.error + readFileSync(billingKey.receipt.diagnosticLog, 'utf8'), /billing/)
+    const realBilling = createRedactor({T3CODE_API_KEY: 'billing'})
+    assert.equal(errors.classifyFailure(realBilling.forClassify('billing error\nkey=billing')).kind, 'access')
     const wordSecret = await run('claude', {}, {error: 'ECONNRESET: demo-unauthorized-123'}, {T3CODE_PASSWORD: 'demo-unauthorized-123'})
     assert.equal(wordSecret.receipt.failureKind, 'transient')
     assert.doesNotMatch(wordSecret.receipt.error, /demo-unauthorized-123/)

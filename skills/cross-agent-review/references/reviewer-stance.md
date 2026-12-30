@@ -2,7 +2,7 @@
 
 Use this for a T3 Code round, and when you write a range-scoped review by hand because no controller path is available or a substitute reviewer runs the round. The controller builds its own prompt.
 
-For T3 Code, send the filled-in template as the `delegate_task` task. The reviewer's worktree starts from your current commit, so commit first.
+For T3 Code, send the filled-in template as the `delegate_task` task. Commit first. The SHAs in the template decide what is reviewed, so the reviewer's worktree may be at another commit.
 
 For a local client, write the review brief to a file outside the repository (for example in `$env:TEMP`) and pass it to `agent-delegation` with `--prompt-file`; do not pass a multi-line prompt inline as a quoted argument. Match the transport to the inspection mode:
 
@@ -33,7 +33,7 @@ Stance:
 - When you cannot support a concern from the actual code, say the change looks safe and report nothing. An empty result is a valid outcome.
 
 Scope:
-- For checkout reviews (T3 Code, Codex or Claude), confirm that `git rev-parse HEAD` is <head sha>. If it is not and you are in your own worktree, run `git switch --detach <head sha>`. Then start with `git diff --find-renames --unified=80 <base sha>..<head sha>`.
+- For checkout reviews (T3 Code, Codex or Claude), start with `git diff --find-renames --unified=80 <base sha>..<head sha>`. The checkout may be at another commit. Leave it as it is and read unchanged context with `git show <head sha>:<path>`, one command per call.
 - For diff-only patch reviews (Antigravity or Copilot), inspect the supplied patch directly instead of running `git diff`.
 - Read unchanged code only as context for that range.
 - Report a new finding only when the range introduced it.

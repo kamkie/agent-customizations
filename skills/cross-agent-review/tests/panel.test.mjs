@@ -3,7 +3,7 @@ import {appClient, configuredFor, publishReview, readAppConfig} from '../scripts
 import {authorPull,validateArgs} from '../scripts/github-pr.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {after} from 'node:test'
@@ -50,6 +50,15 @@ test('moving from T3 Code to the controller keeps the extra reviewer on schedule
     }
     assert.throws(() => plan(configure('astra', requested), 6 - earlier, 5 - earlier))
   }
+})
+
+test('the reviewer template uses only Git commands a read-only reviewer may run', () => {
+  const stance = readFileSync(new URL('../references/reviewer-stance.md', import.meta.url), 'utf8')
+  const template = /```text\r?\n([\s\S]*?)```/.exec(stance)[1]
+  const allowed = new Set([...stance.matchAll(/'Bash\(git ([\w-]+) \*\)'/g)].map(m => m[1]))
+  const used = [...template.matchAll(/\bgit ([a-z][\w-]*)/g)].map(m => m[1])
+  assert.ok(used.includes('diff') && used.includes('show'))
+  assert.deepEqual(used.filter(command => !allowed.has(command)), [])
 })
 
 test('App tokens carry the installation permissions needed for each PR operation', async () => {

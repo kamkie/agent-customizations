@@ -56,17 +56,23 @@ function atLeast(observed, minimum) {
   return true
 }
 
-const normalized = id => id.trim().toLowerCase()
-  .replace(/\[[^\]]+\]$/, '')
-  .replace(/-(low|medium|high|xhigh|max)$/, '')
-  .replace(/-\d{8}$/, '')
-  .replace(/\./g, '-')
+const normalize = (id, {stripDate = true} = {}) => {
+  let clean = id.trim().toLowerCase()
+    .replace(/\[[^\]]+\]$/, '')
+    .replace(/-(low|medium|high|xhigh|max)$/, '')
+  if (stripDate) clean = clean.replace(/-\d{8}$/, '')
+  return clean.replace(/\./g, '-')
+}
 
 // A client that reports no model cannot contradict the request.
 export function matchesModel(name, observed) {
   if (!observed) return true
-  const clean = normalized(observed)
-  if (!Object.hasOwn(lines, name)) return clean === normalized(name)
+  if (!Object.hasOwn(lines, name)) {
+    const requested = normalize(name, {stripDate: false})
+    const stripDate = !/-\d{8}$/.test(requested)
+    return normalize(observed, {stripDate}) === requested
+  }
+  const clean = normalize(observed)
   const {pattern, min, exact} = lines[name]
   const version = pattern.exec(clean)?.[1].split('-').map(Number)
   if (!version) return false

@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 import {MAX_PATCH_BYTES, diffOnlyInput, requireWorktree, resolveAccess, support, withoutMarker} from './lib/access.mjs'
 import {canonical, checkoutRoot, checkoutRoots, resolveCli} from './lib/discovery.mjs'
-import {childEnv} from './lib/env.mjs'
+import {childEnv, createRedactor} from './lib/env.mjs'
 import {classifyFailure} from './lib/errors.mjs'
 import {family, formatRouteEffort, formatRouteModel, matchesModel, providers} from './lib/models.mjs'
 import {interrupt, runProcess, writeOutputFile} from './lib/process.mjs'
@@ -86,6 +86,8 @@ export function planAssignment(options, {env = process.env} = {}) {
 
 // Always resolves to a receipt. `rejected` means that no client was started.
 export async function runAssignment(options, {env = process.env, log = stderrLog} = {}) {
+  const redact = createRedactor(env)
+  const safeLog = message => log(redact(String(message)))
   const receipt = {version: 1, status: 'rejected', transport: options.transport ?? null, requestedModel: options.model ?? null,
     observedModel: null, effort: options.effort ?? null, requestedAccess: options.access ?? 'auto', effectiveAccess: null,
     sessionId: options.resume ?? null, title: options.title ?? null, cwd: options.cwd ?? process.cwd(), outputFile: null,
@@ -107,9 +109,9 @@ export async function runAssignment(options, {env = process.env, log = stderrLog
       receipt.cwd = isolated
     }
     receipt.status = 'failed'
-    log(`Starting ${transport}: model ${model}, access ${effectiveAccess}`)
+    safeLog(`Starting ${transport}: model ${model}, access ${effectiveAccess}`)
     const answer = await transports[transport].run(request, receipt, {
-      cli, log, checkout, env: childEnv(transport, {env, access, cwd: request.cwd, clientName: request.clientName}),
+      cli, log: safeLog, redact, checkout, env: childEnv(transport, {env, access, cwd: request.cwd, clientName: request.clientName}),
     })
     if (!matchesModel(model, receipt.observedModel)) throw Error('Unexpected model: ' + receipt.observedModel)
     const text = marker ? withoutMarker(answer ?? '', marker) : answer
@@ -121,17 +123,17 @@ export async function runAssignment(options, {env = process.env, log = stderrLog
     }
     receipt.status = 'completed'
   } catch (error) {
-    receipt.error = String(error?.message || error)
+    receipt.error = redact(String(error?.message || error))
     const failure = receipt.status === 'rejected' ? {kind: 'failed'} : classifyFailure(receipt.error)
     receipt.failureKind = failure.kind
     receipt.retryAfterSeconds = failure.retryAfterSeconds ?? null
-    log('Failed: ' + receipt.error)
+    safeLog('Failed: ' + receipt.error)
   } finally {
     if (isolated) {
       try {
         rmSync(join(isolated, '.git'), {recursive: true, force: true, maxRetries: 3})
         rmdirSync(isolated)
-      } catch { log('Inspect the leftover folder ' + isolated) }
+      } catch { safeLog('Inspect the leftover folder ' + isolated) }
     }
   }
   return receipt

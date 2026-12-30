@@ -34,8 +34,10 @@ const readCommand = /^(Bash|PowerShell)\((git (diff|log|show|status|rev-parse|bl
 
 // Bare shells, edits, subagents and MCP tools can all change something.
 export function readOnlyTools(extra = []) {
-  const refused = extra.find(tool => !readTool.test(tool) && !readCommand.test(tool))
-  if (refused) throw Error('Not a read-only tool: ' + refused)
+  for (const tool of extra) {
+    if (typeof tool !== 'string' || !tool.trim() || (!readTool.test(tool) && !readCommand.test(tool)))
+      throw Error('Not a read-only tool: ' + JSON.stringify(tool))
+  }
   return [...new Set(['Read', 'Glob', 'Grep', ...extra])]
 }
 

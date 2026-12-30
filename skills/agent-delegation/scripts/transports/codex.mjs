@@ -146,11 +146,18 @@ export async function run(request, receipt, {cli, env, log}) {
     const threadId = opened.thread.id
     receipt.sessionId = threadId
     receipt.observedModel = opened.model ?? null
-    // Resuming a thread that is already running ignores the requested sandbox.
+    // Resuming an active thread can ignore the requested sandbox, so restricted
+    // profiles require affirmative sandbox confirmation before starting a turn.
     const expected = sandboxes[request.effectiveAccess]?.[1]
-    if (expected && opened.sandbox && opened.sandbox.type !== expected)
-      throw Error(`Codex opened the thread with ${opened.sandbox.type} access instead of ${request.access}`)
-    if (!expected) log('Sandbox from the Codex config: ' + (opened.sandbox?.type ?? 'not reported'))
+    const observedSandbox = opened.sandbox?.type ?? null
+    if (expected) {
+      if (observedSandbox !== expected)
+        throw Error(`Codex opened the thread with ${observedSandbox ?? 'unreported'} access instead of ${request.access}`)
+    } else {
+      if (request.access === 'auto' && observedSandbox === 'readOnly')
+        throw Error('Codex configured sandbox is readOnly, which cannot satisfy auto access; configure a writable sandbox or pass --access read-only')
+      log('Sandbox from the Codex config: ' + (observedSandbox ?? 'not reported'))
+    }
     if (request.title) {
       await server.request('thread/name/set', {threadId, name: request.title})
         .catch(error => log('Could not set the thread title: ' + error.message))

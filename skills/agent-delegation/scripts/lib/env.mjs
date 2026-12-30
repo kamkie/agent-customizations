@@ -11,9 +11,30 @@ const without = (env, pattern) => Object.fromEntries(Object.entries(env).filter(
 
 export const withoutGit = env => without(env, /^GIT_/i)
 
+// Repository-selection overrides from a parent checkout can silently redirect
+// Git operations inside a delegated worktree or target repository.
+const gitRepoOverrides = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|SUPER_PREFIX)$/i
+
+export function createRedactor(env = process.env) {
+  const secrets = []
+  for (const [key, raw] of Object.entries(env ?? {})) {
+    if (typeof raw !== 'string' || !raw) continue
+    if (/^T3_ACP_MCP_AUTHORIZATION$/i.test(key) || (/^(T3_ACP_|T3CODE_)/i.test(key) && raw.length >= 4))
+      secrets.push(raw)
+  }
+  const unique = [...new Set(secrets)].sort((a, b) => b.length - a.length)
+  if (!unique.length) return text => text
+  return text => {
+    let clean = String(text)
+    for (const secret of unique) clean = clean.replaceAll(secret, '[REDACTED]')
+    return clean
+  }
+}
+
 export function childEnv(transport, {env = process.env, access, cwd = process.cwd(), clientName = 'agent-delegation'} = {}) {
-  // A delegate may work with T3 Code itself, so it inherits that environment.
-  let result = {...env}
+  // A delegate may work with T3 Code itself, so it inherits that environment,
+  // but must never inherit Git repo-selection overrides pointing at another checkout.
+  let result = without(env, gitRepoOverrides)
   if (access === 'diff-only') {
     // Untrusted input gets no token that acts as the calling thread, and no
     // inherited GIT_DIR or parent directory that leads to a checkout.

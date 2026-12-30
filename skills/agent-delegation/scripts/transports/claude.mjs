@@ -26,7 +26,7 @@ export function buildArgs(request, sessionId = '<generated-uuid>') {
     '--allowedTools', ...tools]
 }
 
-export async function run(request, receipt, {cli, env, log}) {
+export async function run(request, receipt, {cli, env, log, redact = value => value}) {
   const sessionId = request.fromPr ? null : request.resume || randomUUID()
   const configDir = resolve(request.cwd, envValue(env, 'CLAUDE_CONFIG_DIR') || join(homedir(), '.claude'))
   const logDir = join(configDir, 'logs', 'agent-delegation')
@@ -39,7 +39,7 @@ export async function run(request, receipt, {cli, env, log}) {
   const {code, stdout, stderr} = await runProcess(cli, buildArgs(request, sessionId), {
     cwd: request.cwd, env, input: request.prompt,
     onLine(line, stream) {
-      appendFileSync(receipt.diagnosticLog, line + '\n')
+      appendFileSync(receipt.diagnosticLog, redact(line) + '\n')
       if (stream === 'stderr') return log(line)
       const event = jsonLines(line)[0]
       if (!receipt.sessionId && event?.session_id) {

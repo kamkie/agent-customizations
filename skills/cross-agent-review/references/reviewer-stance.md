@@ -2,7 +2,11 @@
 
 Use this when manually constructing a range-scoped review because no controller path is available or a substitute reviewer runs the round. The controller builds the range and focus prompt for every route.
 
-Write the review brief to a file outside the repository (for example in `$env:TEMP`) and pass it to `agent-delegation` with `--prompt-file` and `--access read-only`; do not pass a multi-line prompt inline as a quoted argument.
+Write the review brief to a file outside the repository (for example in `$env:TEMP`) and pass it to `agent-delegation` with `--prompt-file`; do not pass a multi-line prompt inline as a quoted argument. Match the transport to the inspection mode:
+
+- **Codex (checkout inspection):** `node $delegate run --transport codex --model astra --access read-only --cwd $repo --prompt-file $brief`
+- **Claude (checkout inspection):** pass the same read-only Git rules the controller supplies (`--access read-only` alone enables only `Read`, `Glob`, and `Grep`): `--allowed-tool 'Bash(git diff *)' --allowed-tool 'Bash(git show *)' --allowed-tool 'Bash(git log *)' --allowed-tool 'Bash(git status *)' --allowed-tool 'Bash(git rev-parse *)'` (plus matching `PowerShell(...)` rules on Windows, and `gh pr view *` / `gh pr diff *` for a GitHub PR).
+- **Antigravity or Copilot (patch inspection):** Antigravity's `read-only` profile denies terminal commands, so export the committed diff (`git diff --no-ext-diff --no-textconv --no-color <base> <head> -- > $patch`) and run with `--access diff-only --patch-file $patch`.
 
 ## Prompt template
 

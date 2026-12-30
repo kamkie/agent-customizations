@@ -7,7 +7,9 @@ import {createInterface} from 'node:readline'
 const args = process.argv.slice(2)
 const fake = JSON.parse(process.env.FAKE || '{}')
 const send = value => process.stdout.write(JSON.stringify(value) + '\n')
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(GIT_|T3_|T3CODE_|COPILOT_A|CLAUDE_CODE_ENTRYPOINT$)/i.test(key)))
+const env = Object.fromEntries(Object.entries(process.env)
+  .filter(([key]) => /^(GIT_|T3_|T3CODE_|COPILOT_A|CLAUDE_CODE_ENTRYPOINT$)/i.test(key))
+  .map(([key, value]) => [key, /^(T3_|T3CODE_)/i.test(key) && process.env.FAKE_RECORD_T3 !== '1' ? '<present>' : value]))
 const record = extra => process.env.FAKE_LOG && appendFileSync(process.env.FAKE_LOG, JSON.stringify({
   args, cwd: process.cwd(), git: existsSync('.git'), env, ...extra}) + '\n')
 
@@ -45,7 +47,8 @@ if (args.includes('--version')) {
     else if (method === 'thread/start' || method === 'thread/resume') {
       if (fake.rpcError) return send({id, error: fake.rpcError})
       const type = {'read-only': 'readOnly', 'workspace-write': 'workspaceWrite'}[params.sandbox] ?? 'dangerFullAccess'
-      answer(id, {thread: {id: params.threadId ?? 'thread-1'}, model: fake.model, sandbox: {type: fake.sandbox ?? type}})
+      const sandbox = fake.sandbox === 'missing' ? undefined : fake.sandbox === 'null' ? null : {type: fake.sandbox ?? type}
+      answer(id, {thread: {id: params.threadId ?? 'thread-1'}, model: fake.model, ...(sandbox !== undefined ? {sandbox} : {})})
     } else if (method === 'thread/name/set') answer(id, {})
     else if (method === 'turn/start') {
       const {threadId} = params

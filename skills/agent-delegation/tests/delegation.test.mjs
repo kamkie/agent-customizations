@@ -6,7 +6,8 @@ import {delimiter, dirname, join} from 'node:path'
 import {after, describe, test} from 'node:test'
 import {fileURLToPath} from 'node:url'
 import {discovery, errors, models, planAssignment, probeTransports, runAssignment} from '../scripts/delegate.mjs'
-import {childEnv} from '../scripts/lib/env.mjs'
+import {childEnv, createRedactor} from '../scripts/lib/env.mjs'
+import {runProcess} from '../scripts/lib/process.mjs'
 import {githubUrl} from '../scripts/transports/copilot.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -34,11 +35,14 @@ const all = Object.keys(names)
 const overrides = Object.fromEntries(all.map(name => [`AGENT_DELEGATION_${name.toUpperCase()}_BIN`, fakeCli]))
 let count = 0
 
+// Strip inherited host T3/Git/Copilot variables so ordinary tests never leak real tokens to disk.
+const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(T3_ACP_|T3CODE_|GIT_|COPILOT_)/i.test(key)))
+
 // One run against the fake client. Returns the receipt, the launches it saw and the log.
 async function run(transport, options = {}, fake = {}, extraEnv = {}) {
   const log = join(box, `launch-${++count}.jsonl`)
   const messages = []
-  const env = {...process.env, ...overrides, CLAUDE_CONFIG_DIR: join(box, 'claude-config'), FAKE_LOG: log,
+  const env = {...baseEnv, ...overrides, CLAUDE_CONFIG_DIR: join(box, 'claude-config'), FAKE_LOG: log,
     FAKE: JSON.stringify({model: observed[transport], text: polish, ...fake}), ...extraEnv}
   const receipt = await runAssignment({transport, model: names[transport], cwd: repo, prompt: polish, ...options},
     {env, log: message => messages.push(message)})
@@ -47,7 +51,7 @@ async function run(transport, options = {}, fake = {}, extraEnv = {}) {
 }
 
 const has = (args, ...sequence) => args.some((_, i) => sequence.every((value, j) => args[i + j] === value))
-const plan = (options, env = {}) => planAssignment({cwd: repo, ...options}, {env: {...process.env, ...overrides, ...env}})
+const plan = (options, env = {}) => planAssignment({cwd: repo, ...options}, {env: {...baseEnv, ...overrides, ...env}})
 
 describe('agent delegation', {concurrency: 4}, () => {
   for (const transport of all) {
@@ -79,12 +83,12 @@ describe('agent delegation', {concurrency: 4}, () => {
     })
 
     test(`${transport} inherits the T3 environment without reporting its values`, async () => {
-      const t3 = {T3_ACP_MCP_AUTHORIZATION: 'secret-token', T3_ACP_MCP_CALL: 'secret-call', T3CODE_TEST: 'secret-home'}
+      const t3 = {T3_ACP_MCP_AUTHORIZATION: 'secret-token', T3_ACP_MCP_CALL: 'secret-call', T3CODE_TEST: 'secret-home', FAKE_RECORD_T3: '1'}
       const profiles = [{}, {access: 'read-only'}, ...(['claude', 'codex'].includes(transport) ? [{access: 'write', cwd: worktree}] : [])]
       for (const options of profiles) {
         const {receipt, launch, messages} = await run(transport, options, {}, t3)
         assert.equal(receipt.status, 'completed')
-        for (const [name, value] of Object.entries(t3)) assert.equal(launch.env[name], value)
+        for (const [name, value] of Object.entries(t3)) if (name !== 'FAKE_RECORD_T3') assert.equal(launch.env[name], value)
         assert.doesNotMatch(JSON.stringify(receipt) + messages.join('\n'), /secret-/)
       }
     })
@@ -193,6 +197,16 @@ describe('agent delegation', {concurrency: 4}, () => {
     const widened = await run('codex', {access: 'read-only'}, {sandbox: 'dangerFullAccess'})
     assert.match(widened.receipt.error, /dangerFullAccess access instead of read-only/)
     assert.equal(widened.launch.calls.some(c => c.method === 'turn/start'), false)
+    for (const missing of ['missing', 'null']) {
+      const unconfirmed = await run('codex', {access: 'read-only'}, {sandbox: missing})
+      assert.equal(unconfirmed.receipt.status, 'failed')
+      assert.match(unconfirmed.receipt.error, /unreported access instead of read-only/)
+      assert.equal(unconfirmed.launch.calls.some(c => c.method === 'turn/start'), false)
+    }
+    const readOnlyAuto = await run('codex', {}, {sandbox: 'readOnly'})
+    assert.equal(readOnlyAuto.receipt.status, 'failed')
+    assert.match(readOnlyAuto.receipt.error, /configured sandbox is readOnly/)
+    assert.equal(readOnlyAuto.launch.calls.some(c => c.method === 'turn/start'), false)
     assert.match((await run('codex', {}, {rerouted: 'gpt-6.2-luna'})).receipt.error, /Unexpected model: gpt-6.2-luna/)
   })
 
@@ -218,8 +232,10 @@ describe('agent delegation', {concurrency: 4}, () => {
       ['codex', {model: 'opus'}, /codex does not serve opus/],
       ['agy', {effort: 'max'}, /Invalid effort/],
       ['claude', {prompt: ' '}, /Provide a prompt/],
-      ...['Edit', 'Bash', 'Bash(*)', 'Bash(rm *)', 'Bash(git push *)', 'Bash(git diff; rm x)', 'Agent', 'mcp__jira__edit']
+      ...['', '   ', 'Edit', 'Bash', 'Bash(*)', 'Bash(rm *)', 'Bash(git push *)', 'Bash(git diff; rm x)', 'Agent', 'mcp__jira__edit']
         .map(tool => ['claude', {access: 'read-only', allowedTools: [tool]}, /Not a read-only tool/]),
+      ['claude', {access: 'read-only', allowedTools: ['', 'Bash']}, /Not a read-only tool/],
+      ['claude', {access: 'read-only', allowedTools: ['Read', '', 'Bash']}, /Not a read-only tool/],
     ]) {
       const {receipt, launches} = await run(transport, options)
       assert.equal(receipt.status, 'rejected', JSON.stringify(options).slice(0, 200))
@@ -252,11 +268,46 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(githubUrl('https://gitlab.com/example/project'), undefined)
   })
 
-  test('the child environment names the caller and drops blanket approvals', () => {
-    const env = {PATH: 'p', GIT_DIR: 'g', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', COPILOT_ALLOW_ALL: 'true', COPILOT_ASSISTED_APPROVAL: '1'}
+  test('the child environment names the caller, drops Git repo overrides and blanket approvals, and redacts T3 secrets', async () => {
+    const env = {PATH: 'p', GIT_DIR: 'g', GIT_WORK_TREE: 'w', GIT_INDEX_FILE: 'i', GIT_COMMON_DIR: 'c', GIT_PAGER: 'cat',
+      CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', COPILOT_ALLOW_ALL: 'true', COPILOT_ASSISTED_APPROVAL: '1', T3_ACP_MCP_AUTHORIZATION: 'tok-xyz-999'}
     assert.deepEqual(childEnv('claude', {env: {PATH: 'p', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli'}}), {PATH: 'p', CLAUDE_CODE_ENTRYPOINT: 'agent-delegation'})
     assert.equal(childEnv('claude', {env, clientName: 'cross-agent-review'}).CLAUDE_CODE_ENTRYPOINT, 'cross-agent-review')
-    assert.deepEqual(childEnv('copilot', {env, access: 'auto'}), {PATH: 'p', GIT_DIR: 'g', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli'})
+    assert.deepEqual(childEnv('copilot', {env, access: 'auto'}), {PATH: 'p', GIT_PAGER: 'cat', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', T3_ACP_MCP_AUTHORIZATION: 'tok-xyz-999'})
+    for (const access of ['auto', 'read-only', 'write']) {
+      const built = childEnv('codex', {env, access})
+      for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) assert.equal(built[key], undefined)
+      assert.equal(built.T3_ACP_MCP_AUTHORIZATION, 'tok-xyz-999')
+    }
+    const redact = createRedactor(env)
+    assert.equal(redact('auth failed: tok-xyz-999'), 'auth failed: [REDACTED]')
+
+    // Diagnostic logs, progress messages and failure receipts never leak inherited T3 secrets.
+    const secret = 't3-super-secret-token-777'
+    const failed = await run('claude', {}, {error: `MCP error with ${secret}`, stderr: `stderr ${secret}`},
+      {T3_ACP_MCP_AUTHORIZATION: secret})
+    assert.equal(failed.receipt.status, 'failed')
+    const diag = readFileSync(failed.receipt.diagnosticLog, 'utf8')
+    assert.doesNotMatch(JSON.stringify(failed.receipt) + failed.messages.join('\n') + diag, new RegExp(secret))
+    assert.match(failed.receipt.error, /\[REDACTED\]/)
+    assert.match(diag, /\[REDACTED\]/)
+
+    // A stream-callback write failure (e.g. ENOSPC) stops the child and rejects cleanly instead of escaping uncaught.
+    await assert.rejects(
+      runProcess({command: process.execPath, prefix: [fakeCli], batch: false}, ['-p'], {
+        cwd: repo, env: {...baseEnv, FAKE: JSON.stringify({text: polish})},
+        onLine() { throw Object.assign(Error('no space left on device'), {code: 'ENOSPC'}) },
+      }),
+      /no space left on device/,
+    )
+    const blockedLogDir = join(box, 'blocked-claude-config', 'logs', 'agent-delegation')
+    mkdirSync(blockedLogDir, {recursive: true})
+    // Pre-create a directory at the diagnostic log path so appendFileSync throws EISDIR inside onLine.
+    const sessionId = 'eisdir-test-session'
+    mkdirSync(join(blockedLogDir, `${sessionId}.jsonl`), {recursive: true})
+    const diagFail = await run('claude', {resume: sessionId}, {}, {CLAUDE_CONFIG_DIR: join(box, 'blocked-claude-config')})
+    assert.equal(diagFail.receipt.status, 'failed')
+    assert.match(diagFail.receipt.error, /EISDIR|directory/i)
   })
 
   test('claude keeps a diagnostic log and announces its session first', async () => {
@@ -394,6 +445,9 @@ describe('agent delegation', {concurrency: 4}, () => {
       ['astra', 'gpt-6.3-astra', true], ['astra', 'gpt-6.2-astra', false], ['astra62', 'gpt-6.2-astra', true], ['astra62', 'gpt-6.3-astra', false],
       ['neon', 'gemini-4-neon-high', true], ['neon', 'gemini-4-carbon', false], ['haiku', 'claude-haiku-5.5', true],
       ['claude-opus-5-6', 'claude-opus-5.6-20261101', true], ['claude-opus-5-6', 'claude-opus-5-5', false],
+      ['claude-opus-5-6-20261101', 'claude-opus-5-6-20261101', true],
+      ['claude-opus-5-6-20261101', 'claude-opus-5-6-20261202', false],
+      ['claude-opus-5-6-20261101', 'claude-opus-5-6', false],
     ]) assert.equal(matchesModel(name, value), expected, `${name} ${value}`)
     assert.equal(formatRouteModel('claude', 'opus'), 'opus')
     assert.equal(formatRouteModel('claude', 'claude-opus-5-6'), 'claude-opus-5-6')
@@ -434,7 +488,7 @@ describe('agent delegation', {concurrency: 4}, () => {
   })
 
   test('probe reports each client on its own', async () => {
-    const found = await probeTransports({cwd: repo, env: {...process.env, ...overrides, AGENT_DELEGATION_AGY_BIN: join(box, 'gone')}})
+    const found = await probeTransports({cwd: repo, env: {...baseEnv, ...overrides, AGENT_DELEGATION_AGY_BIN: join(box, 'gone')}})
     assert.deepEqual(found.map(t => t.transport), all)
     for (const {transport, available, version, error} of found) {
       assert.equal(available, transport !== 'agy')
@@ -449,7 +503,7 @@ describe('agent delegation', {concurrency: 4}, () => {
     const log = join(box, 'cli.jsonl')
     const cli = (fake, ...args) => {
       const {status, stdout, stderr} = spawnSync(process.execPath, [delegate, ...args], {encoding: 'utf8', windowsHide: true, cwd: repo,
-        env: {...process.env, ...overrides, CLAUDE_CONFIG_DIR: join(box, 'claude-config'), FAKE_LOG: log, FAKE: JSON.stringify({text: polish, ...fake})}})
+        env: {...baseEnv, ...overrides, CLAUDE_CONFIG_DIR: join(box, 'claude-config'), FAKE_LOG: log, FAKE: JSON.stringify({text: polish, ...fake})}})
       return {status, stderr, value: args.includes('--help') ? stdout : JSON.parse(stdout)}
     }
     const done = cli({}, 'run', '--model', 'opus', '--prompt-file', prompt)

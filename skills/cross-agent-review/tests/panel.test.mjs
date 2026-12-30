@@ -394,7 +394,7 @@ test('only the opening prose block can declare a review outcome or contradict it
   const conflict = '**REVIEW OUTCOME: no findings**'
   const preambles = ['# Code review', '   ###### Details', 'Examples\n===', 'Examples\n--', '---', '- - -', '***', '* * *', '_ _ _']
   for (const boundary of [...preambles, '', ' \t', '```text', '  ~~~markdown', '- Example', '-', '*', '  1) Example', '> Quote',
-    '    example', ' \texample', '    ---', '<!--', '  <pre>', '<details open>', '<![CDATA[', '| Example |', '[example]: /reference']) {
+    '    example', ' \texample', '    ---', '<!--', '  <pre>', '<details open>', '</div>', '<hr/>', '<![CDATA[', '| Example |', '[example]: /reference']) {
     const body = [boundary, conflict, 'REVIEW OUTCOME: unable to review'].join('\r\n')
     const text = header + '\r\n' + body
     assert.equal((await receive(text)).verdict, text)
@@ -413,7 +413,7 @@ test('only the opening prose block can declare a review outcome or contradict it
   await assert.rejects(receive(header + '\n## ' + conflict), /review outcome/)
   const heading = '## ' + header + ' ##\n## Examples\n' + conflict
   assert.equal((await receive(heading)).verdict, heading)
-  for (const prose of ['Checked.', 'Example with ```inline code```.', 'Details\n'.repeat(7) + 'Conclusion']) {
+  for (const prose of ['Checked.', 'Example with ```inline code```.', '<strong>Findings follow</strong>', '<br>', '<a href="x">Link</a>', 'Details\n'.repeat(7) + 'Conclusion']) {
     await assert.rejects(receive([header, prose, conflict].join('\n')), /review outcome/)
   }
   const sixth = '\n' + 'Intro\n'.repeat(5) + header

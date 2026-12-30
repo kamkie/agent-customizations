@@ -70,10 +70,17 @@ function leadingColumns(raw) {
   return cols
 }
 
+// Only these tags and declarations open an HTML block. Inline tags such as
+// <strong> continue the paragraph around them.
+const htmlBlock = new RegExp('^<(?:[!?]|/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|' +
+  'details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|' +
+  'li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|' +
+  'textarea|tfoot|th|thead|title|tr|track|ul)(?:\\s|/?>|$))', 'i')
+
 // These line prefixes end the opening prose block. The body may quote other outcomes.
 function startsBody(line) {
   return /^(?:[>|]|`{3,}|~{3,}|(?:[-*+]|\d+[.)])(?:\s|$))/.test(line) ||
-    /^<(?:[!?]|\/?[a-z][\w-]*(?:\s|\/?>|$))/i.test(line) ||
+    htmlBlock.test(line) ||
     /^\[[^\]]+\]:/.test(line)
 }
 

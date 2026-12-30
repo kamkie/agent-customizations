@@ -637,6 +637,19 @@ describe('agent delegation', {concurrency: 4}, () => {
     }
   })
 
+  test('T3 credential maps accept any dimension but not metadata suffixes or attribution', () => {
+    const call = fields => createRedactor({T3_ACP_MCP_CALL: JSON.stringify(fields)})
+    for (const name of ['apikeysbyprovider', 'APIKEYSBYENV', 'apiKeysByProvider', 'api_keys_by_tenant', 'tokensByUserName', 'secretsByFilePath', 'apikeysbyprovidername'])
+      assert.equal(call({[name]: {prod: 'test-secret-1', name: 'test-secret-2'}})('test-secret-1 test-secret-2'), '[REDACTED] [REDACTED]', name)
+    for (const name of ['apiKeysByNamePath', 'apikeysbynamepath', 'apikeysbyproviderpath', 'api_keys_by_provider_file']) {
+      assert.equal(call({[name]: '/srv/keyring.json'})('loaded /srv/keyring.json'), 'loaded /srv/keyring.json', name)
+      assert.equal(createRedactor({[`T3CODE_${name}`]: '/srv/keyring.json'})('loaded /srv/keyring.json'), 'loaded /srv/keyring.json', name)
+    }
+    for (const fields of [{passwordChangedBy: {name: 'alice-operator', email: 'alice-mail'}}, {tokenIssuedBy: 'alice-operator alice-mail'},
+      {apiKeysByNameMetadata: {prod: 'alice-operator alice-mail'}}, {maxTokensByModel: {opus: 'alice-operator'}}, {monkeysbyname: {a: 'alice-operator'}}])
+      assert.equal(call(fields)('alice-operator alice-mail'), 'alice-operator alice-mail', JSON.stringify(fields))
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

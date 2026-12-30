@@ -222,9 +222,8 @@ $baseWasSupplied = -not [string]::IsNullOrWhiteSpace($Base)
 
 # --- preflight, in the same order as the shell implementation ----------------
 Assert-Dependency -Name 'git' -Purpose 'range resolution'
-if ($Direction -eq 'to-codex') {
-    Assert-Dependency -Name 'node' -Purpose 'the Codex review script'
-} elseif (-not $NoPr) {
+Assert-Dependency -Name 'node' -Purpose 'review runner discovery'
+if ($Direction -eq 'to-claude' -and -not $NoPr) {
     Assert-Dependency -Name 'gh' -Purpose 'pull-request head verification'
 }
 
@@ -242,32 +241,8 @@ $prBaseRef = ''
 $runner = ''
 
 if ($Direction -eq 'to-claude') {
-    $installedSkillsRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    $installedHome = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath((Split-Path -Parent $installedSkillsRoot)))
-    $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-    $copilotHome = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { Join-Path $HOME '.copilot' }
-    $antigravityConfigDir = if ($env:ANTIGRAVITY_CONFIG_DIR) { $env:ANTIGRAVITY_CONFIG_DIR } else { Join-Path $HOME '.gemini/config' }
-    $antigravityPluginHome = Join-Path $antigravityConfigDir 'plugins/agent-customizations'
-    $normalizedAgentHomes = @($codexHome, $copilotHome, $antigravityPluginHome, $antigravityConfigDir) | ForEach-Object {
-        [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($_))
-    }
-    $runnerCandidates = @(
-        if ((Split-Path -Leaf $installedSkillsRoot) -eq 'skills' -and
-            @($normalizedAgentHomes | Where-Object { $installedHome.Equals($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) {
-            Join-Path $installedSkillsRoot 'claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-        }
-        if ($env:CODEX_HOME) { Join-Path $env:CODEX_HOME 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1' }
-        if ($env:COPILOT_HOME) { Join-Path $env:COPILOT_HOME 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1' }
-        if ($env:ANTIGRAVITY_CONFIG_DIR) {
-            Join-Path $env:ANTIGRAVITY_CONFIG_DIR 'plugins/agent-customizations/skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-            Join-Path $env:ANTIGRAVITY_CONFIG_DIR 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-        }
-        Join-Path $codexHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-        Join-Path $copilotHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-        Join-Path $antigravityPluginHome 'skills/claude-runner/scripts/Invoke-ClaudeRunner.ps1'
-    )
-    $runner = $runnerCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
-    if (-not $runner) {
+    $runner = & node (Join-Path $PSScriptRoot 'claude-runner-script.mjs')
+    if ($LASTEXITCODE -ne 0 -or -not $runner) {
         Exit-Failed 'Install the claude-runner skill before a cross-agent review.'
     }
 
@@ -379,21 +354,12 @@ if ($Direction -eq 'to-codex') {
     } else {
         'review-range'
     }
-    # Claude Desktop hides transcripts marked with the `claude -p` default,
-    # sdk-cli. Name the real origin so the review appears in its session list.
-    $previousEntrypoint = $env:CLAUDE_CODE_ENTRYPOINT
     try {
-        $env:CLAUDE_CODE_ENTRYPOINT = 'cross-agent-review'
-        & $runner -WorkingDirectory $repo -PromptFile $reviewPrompt @modelOptions -Effort $Effort `
+        & $runner -Entrypoint cross-agent-review -WorkingDirectory $repo -PromptFile $reviewPrompt @modelOptions -Effort $Effort `
             -PermissionMode dontAsk -AllowedTools $reviewAllowedTools -Name $sessionName *>&1 |
             ForEach-Object { [Console]::Error.WriteLine([string]$_) }
         $reviewerExit = $LASTEXITCODE
     } finally {
-        if ($null -eq $previousEntrypoint) {
-            Remove-Item Env:CLAUDE_CODE_ENTRYPOINT -ErrorAction SilentlyContinue
-        } else {
-            $env:CLAUDE_CODE_ENTRYPOINT = $previousEntrypoint
-        }
         Remove-Item -LiteralPath $reviewPrompt -Force -ErrorAction SilentlyContinue
     }
 }

@@ -90,6 +90,7 @@ param(
     [string]$ModelAlias,
     [string]$Effort,
     [string]$PermissionMode,
+    [string]$Entrypoint,
     [string[]]$AllowedTools = @(),
     [string]$Name
 )
@@ -105,7 +106,7 @@ $promptText = if ($PromptFile) { Get-Content -LiteralPath $PromptFile -Raw } els
     PermissionMode = $PermissionMode
     AllowedTools = @($AllowedTools)
     Name = $Name
-    Entrypoint = $env:CLAUDE_CODE_ENTRYPOINT
+    Entrypoint = $Entrypoint
 } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $env:FAKE_RUNNER_RECORD -Encoding utf8NoBOM
 Write-Output 'mock review complete'
 exit 0
@@ -257,6 +258,7 @@ exit 0
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $copilotRunnerPath), $copilotCrossReviewDir | Out-Null
     Copy-Item -LiteralPath $runnerPath -Destination $copilotRunnerPath -Force
     Copy-Item -LiteralPath $controller -Destination $copilotController -Force
+    Copy-Item -LiteralPath (Join-Path (Split-Path $controller) 'claude-runner-script.mjs') -Destination $copilotCrossReviewDir
     $env:CODEX_HOME = Join-Path $testRoot 'empty-codex-home'
     $env:COPILOT_HOME = $fakeCopilotHome
     $copilotFallback = Invoke-Controller @('-Direction', 'to-claude', '-FocusFile', $focusFile, '-ModelAlias', 'opus', '-Effort', 'medium')
@@ -277,6 +279,7 @@ exit 0
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $antigravityRunnerPath), $antigravityCrossReviewDir | Out-Null
     Copy-Item -LiteralPath $copilotRunnerPath -Destination $antigravityRunnerPath -Force
     Copy-Item -LiteralPath $controller -Destination $antigravityController -Force
+    Copy-Item -LiteralPath (Join-Path (Split-Path $controller) 'claude-runner-script.mjs') -Destination $antigravityCrossReviewDir
 
     Remove-Item -LiteralPath $runnerRecord -Force
     $env:CODEX_HOME = Join-Path $testRoot 'empty-codex-home'

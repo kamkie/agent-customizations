@@ -1,9 +1,10 @@
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {existsSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync, rmSync} from 'node:fs'
+import {mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync, rmSync} from 'node:fs'
 import {homedir, tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {claudeRunnerScript} from './claude-runner-script.mjs'
 import {codexReviewScript} from './codex-review-script.mjs'
 import {family, ids, matchesModel} from './panel-policy.mjs'
 
@@ -19,25 +20,7 @@ function hasPwsh() {
   return pwshAvailable
 }
 
-export function hasClaudeRunner(env = process.env, home = homedir(), skillDir = dirname(dirname(primitive))) {
-  const skillsRoot = dirname(skillDir)
-  const installedHome = dirname(skillsRoot).toLowerCase()
-  const codexHome = env.CODEX_HOME || join(home, '.codex')
-  const copilotHome = env.COPILOT_HOME || join(home, '.copilot')
-  const agyDir = env.ANTIGRAVITY_CONFIG_DIR || join(home, '.gemini', 'config')
-  const agyPluginHome = join(agyDir, 'plugins', 'agent-customizations')
-  const agentHomes = [codexHome, copilotHome, agyPluginHome, agyDir].map(p => p.replace(/[\\/]+$/, '').toLowerCase())
-  const candidates = [
-    ...(skillsRoot.toLowerCase().endsWith('skills') && agentHomes.includes(installedHome)
-      ? [join(skillsRoot, 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1')] : []),
-    join(codexHome, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
-    join(copilotHome, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
-    join(agyPluginHome, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1'),
-    ...(env.ANTIGRAVITY_CONFIG_DIR
-      ? [join(agyDir, 'skills', 'claude-runner', 'scripts', 'Invoke-ClaudeRunner.ps1')] : []),
-  ]
-  return candidates.some(candidate => existsSync(candidate))
-}
+export const hasClaudeRunner = (...args) => Boolean(claudeRunnerScript(...args))
 
 function claudeLog(stderr) {
   const log = /^\[claude-runner\] diagnostic log: (.+)$/m.exec(stderr)?.[1]?.trim()

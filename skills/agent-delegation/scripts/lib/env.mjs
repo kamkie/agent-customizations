@@ -36,9 +36,24 @@ const nameParts = [...new Set([...keyKinds, ...credentialWords, ...configSuffixW
 const genericUsers = new Set(['user', 'root', 'admin', 'git'])
 const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
 const trivialLiteral = /^(true|false|null|\d+)$/i
-const diagnosticWord = /^(?:unauthenticated|authentication|unauthori[sz]ed|forbidden|billing|status|retry-after|reached|credits|timed? ?out|ECONNRESET|temporar(?:y|ily)?|unavailable)$/i
+// Whole phrases that classifyFailure reads, so masking them could change a retry decision.
+const diagnosticPhrase = new RegExp('^(?:unauthenticated|authentication|unauthori[sz]ed|forbidden|billing|status|retry-after|reached|credits|timed? ?out|' +
+  'ECONNRESET|temporar(?:y|ily)?|unavailable|quota|(?:rate|usage).limit|limit reached|out of credits|not logged in|invalid api key|missing scope|' +
+  '(?:HTTP(?:/[\\d.]+)?|status(?: code)?)[ :]+\\d{3})$', 'i')
 
-const givenWords = 'provided|supplied|given|received|entered|submitted|specified|configured|passed|sent|used|value|is|was'
+// PINs, short words and diagnostic phrases may also occur in ordinary prose,
+// versions or status codes, with punctuation around them.
+function isAmbiguous(text) {
+  if (isBounded(text)) return false
+  const core = text.replace(/^[-"'(\[]+|[.,;:!?)\]"']+$/g, '')
+  return text.length < 4 || text.length <= 7 && core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticPhrase.test(core)
+}
+
+// Long zero-padded numbers and short values mixing letters and digits are
+// distinctive enough to mask anywhere, but not inside a longer number or word.
+const isBounded = text => /^(?:0\d{5,}|-?\d{6,}(?:\.\d+)?|-?\d+\.\d{4,})$/.test(text) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(text)
+
+const givenWords = 'provided|supplied|given|received|entered|submitted|specified|configured|passed|sent|used|value|set|changed|now|to|as|is|was|equals'
 
 const fusedCache = new Map()
 
@@ -56,6 +71,20 @@ function splitFused(word) {
 }
 
 function findParts(word) {
+  // Only the end of a very long name matters.
+  if (word.length > 128) return [word.slice(0, -128), ...findParts(word.slice(-128))]
+  // The dimension after "by" can be any word, as in "apikeysbyprovider".
+  for (let by = word.indexOf('by', 1); by > 0 && by + 2 < word.length; by = word.indexOf('by', by + 1)) {
+    const head = findKnownParts(word.slice(0, by)), dimension = word.slice(by + 2)
+    if (!credentialWords.has(head.at(-1))) continue
+    const suffix = [...configSuffixWords].find(suffix => suffix.length >= 4 && dimension.length > suffix.length && dimension.endsWith(suffix))
+    const parts = findKnownParts(dimension)
+    return [...head, 'by', ...(parts.length === 1 && suffix ? [dimension.slice(0, -suffix.length), suffix] : parts)]
+  }
+  return findKnownParts(word)
+}
+
+function findKnownParts(word) {
   // Only the end of a very long name matters.
   const first = Math.max(0, word.length - 64)
   const tails = {[word.length]: []}
@@ -76,39 +105,58 @@ function nameWords(name) {
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .map(w => w.replace(/\d+$/, ''))
+    // A number separates words like punctuation does, as in "apikey2value".
+    .split(/[^a-z]+/)
     .filter(Boolean)
     .flatMap(splitFused)
 }
 
+// These describe a whole map, as in "apiKeysByNameLimit". Others may name its dimension.
+const dimensionWords = new Set(['name', 'names', 'path', 'dir', 'file', 'type', 'kind', 'scope', 'scopes', 'branch', 'author', 'issuer', 'audience', 'port'])
+
 // "apiKeysByName" holds API keys, so only the words before "by" describe its values.
-function credentialMapWords(words) {
-  const by = words.lastIndexOf('by')
-  return by > 0 && words.slice(0, by).some(isSecretWord) ? words.slice(0, by) : null
+// "passwordChangedBy" is no map, and a plain "apiKeysByNamePath" value is a path.
+function credentialMapWords(words, container) {
+  const by = words.lastIndexOf('by'), last = words.at(-1), dimensions = words.length - by - 1
+  if (by < 1 || !dimensions || !isSecretWord(words[by - 1])) return null
+  if (dimensions > 1 && configSuffixWords.has(last) && !(container && dimensionWords.has(last))) return null
+  return words.slice(0, by)
 }
 
 // Metadata ends inherited sensitivity. Its descendants need their own credential names.
-function isSecretKey(name, insideSecret = false) {
+function isSecretKey(name, insideSecret = false, container = false) {
   const allWords = nameWords(name)
-  const words = credentialMapWords(allWords) ?? allWords
+  const words = credentialMapWords(allWords, container) ?? allWords
   const last = words.at(-1)
-  if (configSuffixWords.has(last)) return false
+  if (configSuffixWords.has(last) || last === 'by') return false
   if ((last === 'id' || last === 'ids') && (words.length === 1 || ['key', 'token'].includes(words.at(-2)))) return false
   if ((last === 'token' || last === 'tokens') && tokenCountPrefixes.has(words.at(-2))) return false
   return Boolean(insideSecret) || words.some(isSecretWord) ||
-    name.toLowerCase().split(/[^a-z0-9]+/).some(w => splitFused(w.replace(/\d+$/, '')).some(isSecretWord))
+    nameWords(name.toLowerCase()).some(isSecretWord)
 }
 
 // The field names in a credential map are arbitrary, so they cannot mark metadata.
-const fieldSensitivity = (name, insideSecret) =>
-  isSecretKey(name, insideSecret) && (credentialMapWords(nameWords(name)) ? 'map' : true)
+const fieldSensitivity = (name, insideSecret, container) =>
+  isSecretKey(name, insideSecret, container) && (container && credentialMapWords(nameWords(name), container) ? 'map' : true)
 
 // The value of T3CODE_TOKEN_METADATA is not a credential, but may contain named ones.
 const mayNestT3Secrets = name => /^(T3_|T3CODE_)/i.test(name) && nameWords(name).some(isSecretWord)
 
-function isExplicitT3Secret(name) {
-  return /^T3_ACP_MCP_AUTHORIZATION$/i.test(name) || (/^(T3_|T3CODE_)/i.test(name) && isSecretKey(name))
+function isExplicitT3Secret(name, container) {
+  return /^T3_ACP_MCP_AUTHORIZATION$/i.test(name) || (/^(T3_|T3CODE_)/i.test(name) && isSecretKey(name, false, container))
+}
+
+// Return equal text for equal numbers, however they are written and however many
+// digits they have, or undefined for text that is not a JSON number.
+function exactNumber(text) {
+  const match = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text)
+  if (!match) return
+  const [, sign, whole, fraction = '', exponent = '0'] = match
+  const digits = whole + fraction
+  let start = 0, end = digits.length
+  while (digits[start] === '0') start++
+  while (end > start && digits[end - 1] === '0') end--
+  return start === end ? '0' : `${sign}${digits.slice(start, end)}e${BigInt(exponent) - BigInt(fraction.length) + BigInt(digits.length - end)}`
 }
 
 // Parse JSON into nodes with source positions, or return undefined when it is
@@ -141,15 +189,29 @@ function parseNodes(text) {
       const raw = text.slice(start, i + 1)
       const value = JSON.parse(raw)
       // Large or zero-padded decimals keep their digits only in the source.
-      add({start, end: i + 1, value, ...(typeof value === 'number' && {forms: [...new Set([raw, String(value)])]})})
+      add({start, end: i + 1, value, ...(typeof value === 'number' && {raw, exact: exactNumber(raw)})})
     }
   }
   return root
 }
 
-// In ["--api-key","abc"] the flag names the argument after it.
-const isFlaggedArgument = (flag, argument) => typeof flag === 'string' && /^--?\w[\w.-]*$/.test(flag) &&
-  !/^--[a-z]/i.test(argument) && isSecretKey(flag)
+// Read a list as command arguments: "--api-key", "abc" or "--api-key=abc", up to
+// "--". Lists of "API_KEY=abc" or "X-API-Key: abc" name their values the same way.
+function argumentSecrets(items) {
+  const secrets = items.map(() => false)
+  for (let i = 0; i < items.length; i++) {
+    const {value} = items[i]
+    if (typeof value !== 'string') continue
+    if (value === '--') break
+    const inline = /^(--?\w[\w.-]*=|\w[\w.-]*(?:=|:\s*)(?=(?:(?:Bearer|Basic)\s+)?\S+$))/i.exec(value)?.[0]
+    if (inline) {
+      if (inline.length < value.length && isSecretKey(inline.replace(/[=:]\s*$/, ''))) secrets[i] = {inline: inline.length}
+    } else if (/^--?\w[\w.-]*$/.test(value) && isSecretKey(value) && i + 1 < items.length && !/^--(?:$|[a-z])/i.test(items[i + 1].value)) {
+      secrets[++i] = true
+    }
+  }
+  return secrets
+}
 
 // Visit containers before their children. Return false from visit to skip them.
 function walkNodes(root, insideSecret, visit) {
@@ -157,23 +219,37 @@ function walkNodes(root, insideSecret, visit) {
   while (pending.length) {
     const [node, sensitive] = pending.pop()
     if (visit(node, sensitive) === false) continue
-    for (const [i, item] of (node.items ?? []).entries())
-      pending.push([item, sensitive || isFlaggedArgument(node.items[i - 1]?.value, item.value)])
-    if (node.fields) for (const field of jsonFields(node.fields, sensitive)) pending.push(field)
+    const secrets = node.items && !sensitive ? argumentSecrets(node.items) : []
+    for (const [i, item] of (node.items ?? []).entries()) {
+      if (node.records) item.records = true
+      pending.push([item, sensitive || secrets[i]])
+    }
+    if (node.fields) for (const field of jsonFields(node.fields, sensitive, node.records)) pending.push(field)
   }
 }
 
+// "X-B3-TraceId" can describe a value. "sk-live-abcdef123456" and "f7X-3Qm8v" cannot.
+const isDescriptor = text => text.length <= 64 && /^[a-z]+\d{0,2}(?:[-_. ][a-z]+\d{0,2})*$/i.test(text)
+const recordList = /^(?:headers?|env|environment|variables|params|parameters|query|options|settings|properties|attributes|labels|tags)$/i
+
 // Collection and redaction must agree on header pairs and inherited credential fields.
-function jsonFields(fields, insideSecret) {
+function jsonFields(fields, insideSecret, inRecordList) {
   if (insideSecret === 'map') return fields.map(({node}) => [node, true])
-  // Resolve a header record as a unit: "name" and "key" describe its "value" in any
-  // order, and are not credentials themselves.
-  const labels = fields.some(({key}) => /^value$/i.test(key.value)) ? [/^name$/i, /^key$/i].flatMap(pattern =>
-    fields.filter(({key, node}) => pattern.test(key.value) && typeof node.value === 'string')) : []
+  // In a header record "name" or "key" describes "value", in any order. Beside a
+  // name, "key" may be a credential instead, unless the record shows otherwise.
+  const strings = pattern => fields.filter(({key, node}) => pattern.test(key.value) && typeof node.value === 'string')
+  const isRecord = fields.some(({key}) => /^value$/i.test(key.value))
+  const names = isRecord ? strings(/^name$/i) : []
+  const nameParts = new Set(names.flatMap(({node}) => nameWords(node.value)))
+  const keys = isRecord ? strings(/^key$/i).filter(({node: {value}}) => isDescriptor(value) &&
+    (!names.length || inRecordList || isSecretKey(value) || names.some(({node}) => isSecretKey(node.value)) ||
+      nameWords(value).every(word => nameParts.has(word)))) : []
+  const labels = [...names, ...keys]
   const label = labels.find(({node}) => isSecretKey(node.value)) ?? labels[0]
   return fields.map(field => {
     const name = label && /^value$/i.test(field.key.value) ? label.node.value : field.key.value
-    return [field.node, !labels.includes(field) && fieldSensitivity(name, insideSecret)]
+    if (recordList.test(field.key.value)) field.node.records = true
+    return [field.node, !labels.includes(field) && fieldSensitivity(name, insideSecret, !('value' in field.node))]
   })
 }
 
@@ -199,7 +275,7 @@ function canonicalJson(root, limit = Infinity) {
     const text = node.items ? '[' + children.map(child => canonical.get(child)).join(',') + ']'
       : fields ? '{' + fields.sort(([a], [b]) => a < b ? -1 : 1)
         .map(([key, child]) => JSON.stringify(key) + ':' + canonical.get(child)).join(',') + '}'
-        : JSON.stringify(node.value)
+        : node.exact ?? JSON.stringify(node.value)
     if (text.length <= limit) canonical.set(node, text)
   }
   return canonical
@@ -210,36 +286,43 @@ export function createRedactor(env = process.env) {
   const contextualSecrets = new Set()
   const boundedSecrets = new Set()
   const known = new Set()
+  // Exact numeric credentials, and whether they are masked without a credential label.
+  const numbers = new Map()
   const exactJson = new Set()
 
-  const addTextSecret = (value, {explicit = false} = {}) => {
+  const addTextSecret = (value, {explicit = false, labelled = false} = {}) => {
     if (typeof value !== 'string') return
     const trimmed = value.trim()
     if (!trimmed) return
     if (explicit) known.add(trimmed)
-    // Truncated logs can hold JSON, or JSON inside a JSON string, that no longer parses.
-    const escape = text => JSON.stringify(text).slice(1, -1)
-    const forms = [trimmed, escape(trimmed), escape(escape(trimmed))]
-    // Long zero-padded numbers and short values mixing letters and digits are
-    // distinctive enough to mask anywhere, but not inside a longer number or word.
-    if (/^0\d{5,}$/.test(trimmed) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(trimmed)) {
-      if (explicit) for (const form of forms) boundedSecrets.add(form)
+    const needsLabel = labelled || isAmbiguous(trimmed)
+    const exact = exactNumber(trimmed)
+    if (explicit && exact) numbers.set(exact, numbers.get(exact) || !needsLabel)
+    if (needsLabel) {
+      if (explicit) contextualSecrets.add(trimmed)
       return
     }
-    // PINs, short words and diagnostic keywords may also occur in ordinary
-    // prose, versions or status codes, with punctuation around them. Only
-    // redact these at credential boundaries.
-    const core = trimmed.replace(/^[-"'(\[]+|[.,;:!?)\]"']+$/g, '')
-    if (trimmed.length < 4 || trimmed.length <= 7 && core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticWord.test(trimmed)) {
-      if (explicit) for (const form of forms) contextualSecrets.add(form)
+    if (isBounded(trimmed)) {
+      if (explicit) boundedSecrets.add(trimmed)
       return
     }
-    longSecrets.push(...forms)
+    longSecrets.push(trimmed)
+  }
+
+  // Padding does not make a number more distinctive, so every spelling needs a label
+  // when the shortest one does. JavaScript prints large numbers rounded: only a label
+  // ties that text to the credential, because other numbers round to it too.
+  const addNumberSecret = ({value, raw, exact}) => {
+    const short = String(value), lossy = exactNumber(short) !== exact
+    const labelled = !lossy && isAmbiguous(short)
+    addTextSecret(raw, {explicit: true, labelled})
+    if (short !== raw) addTextSecret(short, {explicit: true, labelled: lossy || labelled})
   }
 
   for (const [key, raw] of Object.entries(env ?? {})) {
     if (typeof raw !== 'string' || !raw) continue
-    const explicit = isExplicitT3Secret(key)
+    const container = /^\s*[{[]/.test(raw)
+    const explicit = isExplicitT3Secret(key, container)
     const contextual = !explicit && t3ContextualSecret.test(key) && raw.length >= 6 && !trivialLiteral.test(raw.trim())
     if (!explicit && !contextual && !mayNestT3Secrets(key)) continue
     if (explicit || contextual) addTextSecret(raw, {explicit})
@@ -281,10 +364,14 @@ export function createRedactor(env = process.env) {
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       const root = parseNodes(trimmed)
       if (root) {
+        root.records = /headers?$/i.test(key)
         // A short value like "[401]" needs a credential label here too.
         if ((explicit || contextual) && !contextualSecrets.has(trimmed)) exactJson.add(canonicalJson(root).get(root))
-        walkNodes(root, explicit && fieldSensitivity(key), ({value, forms = [value]}, sensitive) => {
-          if (sensitive) for (const form of forms) addTextSecret(form, {explicit: true})
+        walkNodes(root, explicit && fieldSensitivity(key, false, true), (node, sensitive) => {
+          const {value} = node
+          if (sensitive?.inline) addTextSecret(value.slice(sensitive.inline), {explicit: true})
+          else if (sensitive && node.exact) addNumberSecret(node)
+          else if (sensitive) addTextSecret(value, {explicit: true})
         })
       }
     }
@@ -292,28 +379,28 @@ export function createRedactor(env = process.env) {
 
   const exactLimit = Math.max(0, ...[...exactJson].map(text => text.length))
   const uniqueLong = [...new Set(longSecrets)]
-  // An escaped delimiter such as "\n" or "%3D" ends in a letter or digit.
-  const escapedDelimiter = String.raw`(?<=\\[bfnrt]|\\u[\da-fA-F]{4}|%[\da-fA-F]{2})`
   const bounded = boundedSecrets.size && new RegExp([...boundedSecrets].sort((a, b) => b.length - a.length)
-    .map(s => /^\d+$/.test(s) ? `(?:(?<!\\d\\.?)|${escapedDelimiter})${s}(?!\\d)`
-      : `(?:(?<!\\w)|${escapedDelimiter})${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
+    .map(s => /^-?[\d.]+$/.test(s) ? `(?<!\\d\\.?)${escapeRegExp(s)}(?!\\d)` : `(?<!\\w)${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
   const alternatives = [...contextualSecrets].sort((a, b) => b.length - a.length)
     .map(escapeRegExp).join('|')
-  // Recognize assignments, phrases such as "API key provided: abc" or "token 'abc'",
-  // CLI flags and authorization schemes. A sentence
-  // terminator after the value is distinct from a longer token like abc.def.
+  // Recognize assignments, phrases such as "API key provided: abc", "token 'abc'" or
+  // "password is abc", CLI flags and authorization schemes. A sentence terminator
+  // after the value is distinct from a longer token like abc.def.
+  const space = String.raw`[^\S\r\n]`
   const assignment = contextualSecrets.size && new RegExp(
-    String.raw`((?:\\[nrt]|(?<![\w.-]))(?:\\?["']?([\w.-]+)\\?["']?(?:[ \t]+(?:${givenWords})){0,2}(?:[ \t]*[:=][ \t]*|[ \t]+(?=["'\x60]))|(--?\w[\w.-]*)(?:\\?["']?\s*,\s*|[ \t]+)|(?:Bearer|Basic)[ \t]+)\\?["'\x60]?)(${alternatives})(?=$|\\[nrt"]|[\s"'\x60,;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
+    String.raw`((?<![\w.-])(?:["']?([\w.-]+)["']?(?:${space}+(?:${givenWords})){0,3}(?:${space}*(?:=>|[:=]{1,3})${space}*|${space}+(?=["'\x60])|(?<=${space}(?:is|was|now|to|as|equals))${space}+)|(--?\w[\w.-]*)(?:["']?\s*,\s*|${space}+)|(?:Bearer|Basic)${space}+)["'\x60]?)(${alternatives})(?=$|[\s"'\x60,;})\]&#]|[.!?:]+(?=[\s"'\x60)]|$))`, 'gi')
   // Every rule reads the original text, so masking one value cannot hide the
   // label that identifies another.
-  const plainEdits = text => {
+  const plainEdits = source => decodedViews(source).flatMap(view => viewEdits(view))
+  const viewEdits = ({text, sourceAt, undecided}) => {
     const edits = []
-    const mask = (start, value) => { edits.push({start, end: start + value.length, clean: '[REDACTED]'}) }
+    const mask = (start, value) => { edits.push({start: sourceAt(start), end: sourceAt(start + value.length), clean: '[REDACTED]'}) }
     for (const secret of uniqueLong)
       for (let i = text.indexOf(secret); i >= 0; i = text.indexOf(secret, i + secret.length)) mask(i, secret)
-    if (bounded) for (const match of text.matchAll(bounded)) mask(match.index, match[0])
+    if (bounded) for (const {index, 0: value} of text.matchAll(bounded))
+      if (!undecided(index, index + value.length)) mask(index, value)
     // The host, path, query order and percent escapes can change in diagnostics.
-    for (const {index, 1: prefix, 2: value} of text.matchAll(/(\b[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#:\s"'<>]*:)?)([^@/?#\s"'<>]+)@/gi))
+    for (const {index, 1: prefix, 2: value} of text.matchAll(/((?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/(?:[^@/?#:\s"'<>]*:)?)([^@/?#\s"'<>]+)@/gi))
       if (known.has(decodePercent(value))) mask(index + prefix.length, value)
     for (const {index, 1: prefix, 2: name, 3: value} of text.matchAll(/([?&#]([^=&?#\s"',;]+)=)([^&#\s"',;)\]}]+)/g)) {
       if (!isSecretKey(decodeQueryValue(name))) continue
@@ -343,13 +430,13 @@ export function createRedactor(env = process.env) {
           if (clean !== key.value) replace(key, clean)
         }
       } else if (typeof value === 'string') {
-        const clean = sensitive && known.has(value.trim()) ? '[REDACTED]' : redact(value)
+        const start = sensitive?.inline ?? 0
+        const clean = sensitive && known.has(value.slice(start).trim()) ? value.slice(0, start) + '[REDACTED]' : redact(value)
         if (clean !== value) replace(node, clean)
-      } else {
-        // Compare canonical strings so a zero-padded PIN never matches numeric 0.
-        const name = (node.forms ?? [String(value)]).find(name => known.has(name))
-        if (name && (sensitive || typeof value === 'number' && !contextualSecrets.has(name))) replace(node, '[REDACTED]')
-      }
+      } else if (node.exact) {
+        // Compare exact numbers so a zero-padded PIN never matches numeric 0.
+        if (sensitive ? known.has(node.raw) || numbers.has(node.exact) : numbers.get(node.exact)) replace(node, '[REDACTED]')
+      } else if (sensitive && known.has(String(value))) replace(node, '[REDACTED]')
     })
     return edits
   }
@@ -375,6 +462,77 @@ export function createRedactor(env = process.env) {
   // credential values that would otherwise change the retry decision.
   redact.forClassify = redact
   return redact
+}
+
+const jsonEscape = String.raw`\\(?:["\\/bfnrt]|u[\da-f]{4})`
+const percentEscape = '(?:%[\\da-f]{2})+'
+
+// Decode every escape and remember where each decoded character started.
+function decodeView({text, sourceAt}, escape, decode) {
+  const starts = []
+  let decoded = '', consumed = 0
+  const copy = end => { for (; consumed < end; consumed++) { decoded += text[consumed]; starts.push(sourceAt(consumed)) } }
+  for (const {index, 0: match} of text.matchAll(new RegExp(escape, 'gi'))) {
+    copy(index)
+    for (const [offset, char] of decode(match)) {
+      for (let i = 0; i < char.length; i++) starts.push(sourceAt(index + offset))
+      decoded += char
+    }
+    consumed = index + match.length
+  }
+  copy(text.length)
+  starts.push(sourceAt(text.length))
+  return {text: decoded, sourceAt: i => starts[i]}
+}
+
+function decodeJsonEscape(match) {
+  try { return [[0, JSON.parse(`"${match}"`)]] } catch { return [[0, match]] }
+}
+
+// Decode one UTF-8 character at a time. Keep bytes that are not valid UTF-8.
+function decodePercentRun(run) {
+  const chars = []
+  for (let i = 0; i < run.length;) {
+    const byte = parseInt(run.slice(i + 1, i + 3), 16)
+    const size = 3 * (byte < 0xc0 ? 1 : byte < 0xe0 ? 2 : byte < 0xf0 ? 3 : 4)
+    let char
+    try { char = decodeURIComponent(run.slice(i, i + size)) } catch { /* not UTF-8 */ }
+    chars.push([i, char ?? run.slice(i, i + 3)])
+    i += char === undefined ? 3 : size
+  }
+  return chars
+}
+
+// An escape beside a match leaves its boundary undecided until the view that decodes
+// that escape.
+function boundaryCheck(text, escapes) {
+  if (!escapes.length) return () => false
+  const after = new RegExp(escapes.join('|'), 'iy'), before = new RegExp(`(?:${escapes.join('|')})$`, 'i')
+  return (start, end) => {
+    after.lastIndex = end
+    return after.test(text) || before.test(text.slice(Math.max(0, start - 6), start))
+  }
+}
+
+// Truncated logs can hold JSON, or JSON inside a JSON string, that no longer parses.
+// Read such text as written and with its JSON escapes decoded up to three times. Read
+// each of those with percent escapes decoded up to three times.
+function decodedViews(source) {
+  const views = [], maxDepth = 3
+  const has = (escape, view) => new RegExp(escape, 'i').test(view.text)
+  let view = {text: source, sourceAt: i => i}
+  for (let depth = 0; ; depth++) {
+    const hasJson = depth < maxDepth && has(jsonEscape, view)
+    let hasPercent = has(percentEscape, view)
+    views.push({...view, undecided: boundaryCheck(view.text, [hasJson && jsonEscape, hasPercent && percentEscape].filter(Boolean))})
+    for (let i = 1, decoded = view; hasPercent; i++) {
+      decoded = decodeView(decoded, percentEscape, decodePercentRun)
+      hasPercent = i < maxDepth && has(percentEscape, decoded)
+      views.push({...decoded, undecided: boundaryCheck(decoded.text, hasPercent ? [percentEscape] : [])})
+    }
+    if (!hasJson) return views
+    view = decodeView(view, jsonEscape, decodeJsonEscape)
+  }
 }
 
 // Apply edits by source position. Overlapping edits become one redaction.

@@ -718,6 +718,24 @@ describe('agent delegation', {concurrency: 4}, () => {
     for (const attribution of ['Changed', 'Updated', 'Created', 'Rotated']) assert.equal(collects(`secret${attribution}ByName`, {name: 'opaque-value-1'}), false)
   })
 
+  test('T3 mixed records tell descriptors from credentials by their words and context', () => {
+    const configured = (name, key, list) => {
+      const record = {name, key, value: 'pair-secret-777'}
+      return [record, {value: record.value, key, name}].map(fields => createRedactor({T3CODE_CREDENTIALS: JSON.stringify(list ? {[list]: [fields]} : fields)}))
+    }
+    const visible = (redact, text) => redact(`sent ${text}`) === `sent ${text}` && redact(JSON.stringify({note: text, id: 1})).includes(text)
+    for (const name of ['X-API-Key', 'request', 'production']) {
+      for (const key of ['opal-cascade-copper', 'f7X-3Qm8v', 'opal-secret-copper', 'sk-secret-ab12cd34'])
+        for (const redact of configured(name, key)) assert.deepEqual([visible(redact, key), visible(redact, 'pair-secret-777')], [false, false], key)
+      for (const key of ['X-API-Key-2', 'API_KEY_2_VALUE', 'rate-limit', 'X-Acme-Token', 'content-type', 'x-request-id', 'header-record-id'])
+        for (const redact of configured(name, key)) assert.deepEqual([visible(redact, key), visible(redact, 'pair-secret-777')], [true, false], key)
+      for (const redact of configured(name, 'opal-cascade', 'headers')) assert.equal(visible(redact, 'opal-cascade'), true)
+      for (const redact of configured(name, 'f7X-3Qm8v', 'headers')) assert.equal(visible(redact, 'f7X-3Qm8v'), false)
+    }
+    const numbered = createRedactor({T3_ACP_MCP_CALL: '{"headers":[{"name":"request","key":"X-API-Key-2","value":"synthetic-f499"}]}'})
+    assert.equal(numbered('X-API-Key-2: synthetic-f499'), 'X-API-Key-2: [REDACTED]')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

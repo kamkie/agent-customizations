@@ -229,22 +229,31 @@ function walkNodes(root, insideSecret, visit) {
   }
 }
 
-// "X-B3-TraceId" can describe a value. "sk-live-abcdef123456" and "f7X-3Qm8v" cannot.
-const isDescriptor = text => text.length <= 64 && /^[a-z]+\d{0,2}(?:[-_. ][a-z]+\d{0,2})*$/i.test(text)
 const recordList = /^(?:headers?|env|environment|variables|params|parameters|query|options|settings|properties|attributes|labels|tags)$/i
+const descriptorWords = new Set([...nameParts, ...('x http header request response record field custom default rate retry after quota billing status code version value ' +
+  'env environment region zone tenant org organization workspace team role group owner email url uri endpoint origin referer method agent content accept ' +
+  'encoding language charset cache control date time ms seconds trace span correlation parent state flags label title description category priority model provider').split(' ')])
+
+// "X-API-Key-2" and "x-b3-traceid" have the form of a name. "f7X-3Qm8v" does not.
+const isNameShaped = text => text.length <= 64 && /^[a-z]+\d{0,2}[a-z]*(?:[-_. ](?:[a-z]+\d{0,2}[a-z]*|\d{1,2}))*$/i.test(text)
+
+// A name can only be told from a credential such as "opal-cascade-copper" by its words.
+function isDescriptor(text) {
+  const words = nameWords(text)
+  return words.every(word => descriptorWords.has(word)) || isSecretKey(text) && isSecretWord(words.at(-1))
+}
 
 // Collection and redaction must agree on header pairs and inherited credential fields.
 function jsonFields(fields, insideSecret, inRecordList) {
   if (insideSecret === 'map') return fields.map(({node}) => [node, true])
   // In a header record "name" or "key" describes "value", in any order. Beside a
-  // name, "key" may be a credential instead, unless the record shows otherwise.
+  // name, "key" is a credential unless its words or the enclosing list show otherwise.
   const strings = pattern => fields.filter(({key, node}) => pattern.test(key.value) && typeof node.value === 'string')
   const isRecord = fields.some(({key}) => /^value$/i.test(key.value))
   const names = isRecord ? strings(/^name$/i) : []
-  const nameParts = new Set(names.flatMap(({node}) => nameWords(node.value)))
-  const keys = isRecord ? strings(/^key$/i).filter(({node: {value}}) => isDescriptor(value) &&
-    (!names.length || inRecordList || isSecretKey(value) || names.some(({node}) => isSecretKey(node.value)) ||
-      nameWords(value).every(word => nameParts.has(word)))) : []
+  const nameValueWords = new Set(names.flatMap(({node}) => nameWords(node.value)))
+  const keys = isRecord ? strings(/^key$/i).filter(({node: {value}}) => isNameShaped(value) &&
+    (!names.length || inRecordList || isDescriptor(value) || nameWords(value).every(word => nameValueWords.has(word)))) : []
   const labels = [...names, ...keys]
   const label = labels.find(({node}) => isSecretKey(node.value)) ?? labels[0]
   return fields.map(field => {

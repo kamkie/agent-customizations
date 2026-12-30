@@ -55,6 +55,7 @@ $job = (& $jobs start -Name api -Executable dotnet -Arguments @('run') `
 - Keep that tool call pending until it returns. If its transport yields a session ID, wait on that session and, where supported, combine transport waits inside one tool invocation so the model stays idle. Do not make repeated agent-side `status` calls. A background job does not wake an idle agent by itself.
 - `-TimeoutSeconds` bounds a wait. When the bound expires, `wait` returns the current record with `timedOut` set to `true` and leaves the job running. Wait again, or stop the job if it is no longer needed. An unknown id is still an error.
 - `logs -Id <job-id> -LogPattern <regex> -Tail <n>` prints the last matching lines of a log.
+- Managed jobs decode captured stdout and stderr from native programs as UTF-8 regardless of the console code page.
 - `wait` follows the job record, so it also finishes when a completed `-KeepTerminalOpen` job leaves its visible terminal open.
 - Treat arguments, environment values, records, and logs as non-secret.
 - Add `-Visible` only when the user asks to watch output. `-KeepTerminalOpen` leaves a completed terminal for the user to close manually.

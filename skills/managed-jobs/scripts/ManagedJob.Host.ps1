@@ -21,8 +21,9 @@ function Invoke-ManagedJobChildProcess {
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
-    $startInfo.StandardOutputEncoding = [Console]::OutputEncoding
-    $startInfo.StandardErrorEncoding = [Console]::OutputEncoding
+    # Redirected native tools such as Node write UTF-8 bytes even on a legacy Windows console.
+    $startInfo.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $startInfo.StandardErrorEncoding = [Text.Encoding]::UTF8
     foreach ($argument in $Arguments) { $startInfo.ArgumentList.Add([string]$argument) }
 
     $process = [Diagnostics.Process]::new()

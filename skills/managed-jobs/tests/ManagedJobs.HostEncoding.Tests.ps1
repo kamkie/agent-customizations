@@ -6,46 +6,23 @@ $temporaryRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $testRoot = Join-Path $temporaryRoot ('managed-jobs-host-encoding-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $testRoot
 
-try {
-    Set-ManagedJobStateRoot -Path $testRoot
-    $jobId = 'host-encoding'
-    $jobFile = Get-ManagedJobFile -Id $jobId
-    $launchFile = Join-Path $testRoot "launch/$jobId.json"
-    $logFile = Join-Path $testRoot "logs/$jobId.log"
+function Test-HostOutput {
+    param([string]$Name, [string]$Executable, [string[]]$Arguments, [string[]]$ExpectedLines)
+
+    $jobFile = Get-ManagedJobFile -Id $Name
+    $launchFile = Join-Path $testRoot "launch/$Name.json"
+    $logFile = Join-Path $testRoot "logs/$Name.log"
     Write-ManagedJob -Path $jobFile -Job ([ordered]@{
-        id = $jobId; status = 'starting'; lifetime = 'persistent'; keepTerminalOpen = $false
-        executable = $pwsh; workingDirectory = $testRoot; logPath = $logFile
+        id = $Name; status = 'starting'; lifetime = 'persistent'; keepTerminalOpen = $true
+        executable = $Executable; workingDirectory = $testRoot; logPath = $logFile
         hostPid = $null; hostStartedAtUtc = $null; startedAtUtc = $null
         finishedAtUtc = $null; exitCode = $null; error = $null
     })
-
-    $childScript = Join-Path $testRoot 'WriteRawOutput.ps1'
-    $stdoutLine = 'stdout: Zażółć gęślą jaźń'
-    $stderrLine = 'stderr: Pchnąć w tę łódź jeża 🦔'
-    @'
-# Bypass PowerShell's own native output encoding and write BOM-free UTF-8.
-$stdoutBytes = [Text.Encoding]::UTF8.GetBytes("stdout: Zażółć gęślą jaźń`n")
-$stderrBytes = [Text.Encoding]::UTF8.GetBytes("stderr: Pchnąć w tę łódź jeża 🦔`n")
-[Console]::OpenStandardOutput().Write($stdoutBytes, 0, $stdoutBytes.Length)
-[Console]::OpenStandardError().Write($stderrBytes, 0, $stderrBytes.Length)
-'@ | Set-Content -LiteralPath $childScript -Encoding utf8
     Write-ManagedJson -Path $launchFile -Value ([ordered]@{
-        executable = $pwsh
-        arguments = @('-NoProfile', '-File', $childScript)
+        executable = $Executable
+        arguments = $Arguments
         environment = @{}
     })
-
-    # Give the real host a legacy code page in its own hidden process.
-    $hostProbe = Join-Path $testRoot 'StartHostWithCodePage.ps1'
-    @'
-param([string]$HostFile, [string]$JobFile, [string]$LaunchFile)
-$ErrorActionPreference = 'Stop'
-[Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance)
-[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(852)
-if ([Console]::OutputEncoding.CodePage -ne 852) { throw 'The host must run with code page 852.' }
-& $HostFile -JobFile $JobFile -LaunchFile $LaunchFile
-exit $LASTEXITCODE
-'@ | Set-Content -LiteralPath $hostProbe -Encoding utf8
 
     $info = [Diagnostics.ProcessStartInfo]::new($pwsh)
     $info.UseShellExecute = $false
@@ -67,15 +44,66 @@ exit $LASTEXITCODE
         }
         $job = Read-ManagedJob -Path $jobFile
         if ($process.ExitCode -ne 0 -or $job.status -ne 'completed' -or $job.exitCode -ne 0) {
-            throw "The managed host failed: $($stdout.Result) $($stderr.Result)"
+            throw "The managed host failed for ${Name}: $($stdout.Result) $($stderr.Result)"
         }
     } finally { $process.Dispose() }
 
     $log = [IO.File]::ReadAllLines($logFile, [Text.UTF8Encoding]::new($false, $true))
-    if ($log -cnotcontains $stdoutLine -or $log -cnotcontains $stderrLine) {
-        throw "The CP852 host must record both raw UTF-8 streams exactly. Log: $($log -join ' | ')"
+    foreach ($line in $ExpectedLines) {
+        if ($log -cnotcontains $line) { return "Unexpected output for ${Name}: $($log -join ' | ')" }
     }
-    Write-Host 'PASS: stdout and stderr were recorded as UTF-8 under CP852.'
+    Write-Host "PASS: $Name stdout and stderr captured under CP852."
+}
+
+try {
+    Set-ManagedJobStateRoot -Path $testRoot
+    # Give each host its own hidden console and check that its caller regains the code page.
+    $hostProbe = Join-Path $testRoot 'StartHostWithCodePage.ps1'
+    @'
+param([string]$HostFile, [string]$JobFile, [string]$LaunchFile)
+$ErrorActionPreference = 'Stop'
+[Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance)
+[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(852)
+if ([Console]::OutputEncoding.CodePage -ne 852) { throw 'The host must run with code page 852.' }
+& $HostFile -JobFile $JobFile -LaunchFile $LaunchFile
+if ([Console]::OutputEncoding.CodePage -ne 852) { throw 'The host did not restore code page 852.' }
+'@ | Set-Content -LiteralPath $hostProbe -Encoding utf8
+
+    $rawScript = Join-Path $testRoot 'WriteRawOutput.ps1'
+    @'
+# Bypass PowerShell's own native output encoding and write BOM-free UTF-8.
+$stdoutBytes = [Text.Encoding]::UTF8.GetBytes("stdout: Zażółć gęślą jaźń`n")
+$stderrBytes = [Text.Encoding]::UTF8.GetBytes("stderr: Pchnąć w tę łódź jeża 🦔`n")
+[Console]::OpenStandardOutput().Write($stdoutBytes, 0, $stdoutBytes.Length)
+[Console]::OpenStandardError().Write($stderrBytes, 0, $stderrBytes.Length)
+'@ | Set-Content -LiteralPath $rawScript -Encoding utf8
+
+    $consoleScript = Join-Path $testRoot 'WriteConsoleOutput.ps1'
+    @'
+Write-Output 'stdout: Zażółć gęślą jaźń'
+[Console]::Error.WriteLine('stderr: Pchnąć w tę łódź jeża')
+'@ | Set-Content -LiteralPath $consoleScript -Encoding utf8
+
+    $nodeScript = Join-Path $testRoot 'WriteNativeOutput.mjs'
+    @'
+process.stdout.write('stdout: Zażółć gęślą jaźń\n')
+process.stderr.write('stderr: Pchnąć w tę łódź jeża 🦔\n')
+'@ | Set-Content -LiteralPath $nodeScript -Encoding utf8
+    $inProcessScript = Join-Path $testRoot 'InvokeNativeOutput.ps1'
+    @'
+& node.exe (Join-Path $PSScriptRoot 'WriteNativeOutput.mjs')
+'@ | Set-Content -LiteralPath $inProcessScript -Encoding utf8
+
+    $utf8Lines = @('stdout: Zażółć gęślą jaźń', 'stderr: Pchnąć w tę łódź jeża 🦔')
+    $failures = @(
+        Test-HostOutput -Name 'raw-utf8' -Executable $pwsh -Arguments @('-NoProfile', '-File', $rawScript) `
+            -ExpectedLines $utf8Lines
+        Test-HostOutput -Name 'console-encoded-pwsh' -Executable $pwsh -Arguments @('-NoProfile', '-File', $consoleScript) `
+            -ExpectedLines @('stdout: Zażółć gęślą jaźń', 'stderr: Pchnąć w tę łódź jeża')
+        Test-HostOutput -Name 'in-process-native' -Executable $inProcessScript -Arguments @() `
+            -ExpectedLines $utf8Lines
+    )
+    if ($failures.Count -gt 0) { throw ($failures -join [Environment]::NewLine) }
 } finally {
     if ([IO.Path]::GetDirectoryName($testRoot) -ne [IO.Path]::TrimEndingDirectorySeparator($temporaryRoot) -or
         ([IO.File]::GetAttributes($testRoot) -band [IO.FileAttributes]::ReparsePoint)) {

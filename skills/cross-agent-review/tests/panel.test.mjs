@@ -388,6 +388,47 @@ test('a patch confirmation line neither creates nor consumes a section break', a
   }
 })
 
+test('a title or rule may precede the outcome with a blank separator within six nonblank lines', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: findings'
+  const conflict = 'REVIEW OUTCOME: no findings'
+  for (const eol of ['\n', '\r\n']) {
+    const gap = eol + eol
+    for (const title of ['# Code review', '---', '* * *', 'Summary' + eol + '===', 'Summary' + eol + '--']) {
+      const text = title + gap + header
+      assert.equal((await receive(text)).verdict, text)
+      await assert.rejects(receive(text + eol + conflict), /review outcome/)
+    }
+    const intro = ['# Review', '', '---', ' \t', 'Part', 'Two', '===', ''].join(eol) + eol
+    assert.equal((await receive(intro + header)).verdict, intro + header)
+    await assert.rejects(receive('# Title' + gap + intro + header), /review outcome/)
+    for (const prose of ['Checked.', 'Checked.' + eol + '# Title', 'Checked.' + eol + '***', '# Title' + gap + 'Checked.']) {
+      await assert.rejects(receive(prose + gap + header), /review outcome/)
+    }
+    const body = '## ' + header + gap + conflict
+    assert.equal((await receive(body)).verdict, body)
+  }
+})
+
+test('standalone HTML tags start a block only outside an open paragraph', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: no findings'
+  const conflict = 'REVIEW OUTCOME: findings'
+  for (const tag of ['<svg>', '<code>', '  <span title="a > b">', '<my-element/>', '</span>', '<br>']) {
+    await assert.rejects(receive(tag + '\n' + header), /review outcome/)
+    await assert.rejects(receive('# Title\n' + tag + '\n' + header), /review outcome/)
+    await assert.rejects(receive(header + '\n' + tag + '\n' + conflict), /review outcome/)
+    const body = '## ' + header + '\n' + tag + '\n' + conflict
+    assert.equal((await receive(body)).verdict, body)
+  }
+  await assert.rejects(receive('Summary\n===\n\n<code>\n' + header + '\n</code>\n\nREVIEW OUTCOME: unable to review'), /review outcome/)
+  for (const line of ['<strong>Summary</strong>', '<a href="x">Link</a>', '<https://example.org>']) {
+    const text = line + '\n' + header
+    assert.equal((await receive(text)).verdict, text)
+    await assert.rejects(receive('## ' + header + '\n' + line + '\n' + conflict), /review outcome/)
+  }
+})
+
 test('only the opening prose block can declare a review outcome or contradict it', async () => {
   const receive = text => invoke(request, context, () => ({...completed, text}))
   const header = 'REVIEW OUTCOME: findings'

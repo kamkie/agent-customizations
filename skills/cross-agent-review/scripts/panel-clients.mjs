@@ -70,44 +70,51 @@ function leadingColumns(raw) {
   return cols
 }
 
-// Only these tags and declarations open an HTML block. Inline tags such as
-// <strong> continue the paragraph around them.
+// Block tags and declarations can interrupt a paragraph. Other tags start a
+// block only on a line of their own at a paragraph boundary.
 const htmlBlock = new RegExp('^<(?:[!?]|/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|' +
   'details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|' +
   'li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|' +
   'textarea|tfoot|th|thead|title|tr|track|ul)(?:\\s|/?>|$))', 'i')
 
-// These line prefixes end the opening prose block. The body may quote other outcomes.
-function startsBody(line) {
-  return /^(?:[>|]|`{3,}|~{3,}|(?:[-*+]|\d+[.)])(?:\s|$))/.test(line) ||
-    htmlBlock.test(line) ||
-    /^\[[^\]]+\]:/.test(line)
-}
+const standaloneTag = /^<\/?[a-z][\w-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>$/i
 
-// Thematic breaks and the underlines of Markdown headings.
-function isRule(line) {
-  return /^(?:=+|-{2,}|(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)
+function startsBody(line, paragraphOpen) {
+  return /^(?:[>|]|`{3,}|~{3,}|(?:[-*+]|\d+[.)])(?:\s|$))/.test(line) ||
+    htmlBlock.test(line) || (!paragraphOpen && standaloneTag.test(line)) ||
+    /^\[[^\]]+\]:/.test(line)
 }
 
 // Allow a short preamble, including headings and rules, then check the whole opening prose block for conflicts.
 function reviewOutcome(verdict) {
   let headerLines = 0
   let declared = null
+  let paragraphOpen = false
+  let hadProse = false
   for (const raw of String(verdict ?? '').split(/\r?\n/)) {
     const trimmed = raw.trim()
     if (!trimmed) {
-      if (headerLines) break
+      if (declared || paragraphOpen || hadProse) break
       continue
     }
-    const rule = isRule(trimmed)
-    if (leadingColumns(raw) >= 4 || (rule ? declared : startsBody(trimmed))) break
+    if (leadingColumns(raw) >= 4) break
     headerLines++
     if (!declared && headerLines > 6) return null
+    const heading = /^#{1,6}(?:\s|$)/.test(trimmed)
+    const underline = paragraphOpen && /^(?:=+|-{2,})$/.test(trimmed)
+    const rule = /^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(trimmed)
+    if (heading || underline || rule) {
+      // A Setext underline turns the preceding paragraph into a heading.
+      if (paragraphOpen && !underline) hadProse = true
+      paragraphOpen = false
+    } else {
+      if (startsBody(trimmed, paragraphOpen)) break
+      paragraphOpen = true
+    }
     const clean = trimmed.replace(/[*_`#]/g, '').trim()
     const match = /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(clean)
     if (!match) {
-      // After the declaration, any other heading starts the body.
-      if (declared && /^#{1,6}(?:\s|$)/.test(trimmed)) break
+      if (declared && !paragraphOpen) break
       continue
     }
     const outcome = match[1].toLowerCase()

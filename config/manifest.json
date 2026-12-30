@@ -114,6 +114,7 @@
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "sztafeta",
         "take-over-work",
         "teams-graph-connector",
         "ux-review"
@@ -225,6 +226,7 @@
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "sztafeta",
         "take-over-work",
         "teams-graph-connector"
       ],
@@ -272,6 +274,7 @@
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "sztafeta",
         "take-over-work"
       ]
     },
@@ -334,6 +337,7 @@
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "sztafeta",
         "take-over-work"
       ]
     }

@@ -4,9 +4,82 @@ Use this playbook when a failure has several plausible causes, or when changing
 both a product and its evaluation could make the score misleading. For a code
 change with a clear regression test, go straight to implementation and review.
 
+## Examples
+
+Use [`$sztafeta`](../skills/sztafeta/SKILL.md) in Codex or describe the
+relay in your client's usual syntax. The examples follow one search feature
+at three different stages.
+
+| Request | What you get |
+| --- | --- |
+| `Sztafeta: Ask the full panel why search misses accented names. Compare the explanations and give me a recommendation.` | A shared failing query, independent hypotheses and a probe that distinguishes indexing from display errors. |
+| `Sztafeta: Mock up inline filters and a side drawer. Let me switch between them on a narrow screen.` | An interactive comparison that preserves the query and selection, with a recommendation about which layout leaves enough room for results. |
+| `Sztafeta: Deliver the chosen drawer and the indexing fix through Ready. Pick the best author for each and replay the saved searches.` | Linked drafts, each with an author chosen for that change and a reviewer from another model family, CI results and a before/after comparison of the same queries. |
+
+For example, if the index returns the right record but the results list
+hides it, give the UI author that observation and drop the proposed index
+change. The probe changes the work plan.
+
+## Which skill owns the work?
+
+Sztafeta keeps one product goal, the baseline and the handoffs together.
+It uses the same specialist workflows available on their own.
+
+| If you need only… | Start with | What it owns |
+| --- | --- | --- |
+| One assignment to one model | [agent-delegation](../skills/agent-delegation/SKILL.md) | T3 Code, native and script routes, access, session recovery |
+| Independent proposals or a draft critique | [convene-model-panel](../skills/convene-model-panel/SKILL.md) | Member selection, independent replies and draft decisions |
+| Review of a committed change | [cross-agent-review](../skills/cross-agent-review/SKILL.md) | Reviewer selection, repair rounds and dispositions |
+| A tracker-led delivery campaign | [orchestrate-work-campaigns](../skills/orchestrate-work-campaigns/SKILL.md) | Work units, dependencies and tracker state |
+
+For example, the panel can explain why a search fails. The author then
+fixes it and the reviewer checks the committed change against that evidence.
+The panel's recommendation and the reviewer's findings answer different
+questions.
+
+## How the work moves
+
+```mermaid
+flowchart TD
+    A["Goal, evidence and endpoint"] --> B{"What is needed?"}
+    B -->|Independent diagnoses| C["Panel and focused probe"]
+    B -->|Design choice| D["Switchable mockup"]
+    B -->|Known change| E["Pick author by task, context and quota"]
+    C --> F{"Requested endpoint"}
+    D --> F
+    F -->|Advice or design| G["Recommendation or mockup"]
+    F -->|Delivery| E
+    E --> N["Author works in own thread and worktree"]
+    N --> H["Push draft"]
+    H --> I["CI"]
+    H --> J["Review by another model family"]
+    I --> K{"Check current revision"}
+    J --> K
+    K -->|Repair| L["Same author fixes and retests"]
+    L --> H
+    K -->|Gates pass| O["Compare with baseline"]
+    O --> P{"Another change needed?"}
+    P -->|Yes| E
+    P -->|No| M["Report outcome and hand off"]
+```
+
+## Who writes the next change?
+
+The conductor chooses an author for each change by task, context and remaining
+quota. There is no turn order. The reviewer always comes from another model
+family. For example:
+
+| Change | Author | Why | Reviewer |
+| --- | --- | --- | --- |
+| Index accented names | Astra | Found the cause during the diagnosis, so its thread already holds the evidence | Opus |
+| Show the matched name in results | Astra | Same code path, and enough quota for repairs | Opus |
+| Build the filter drawer | Opus | Made the mockup, while Astra's quota is nearly used up | Astra |
+
+If the user names an author or asks for a rotation, follow that instead.
+
 ## Kickoff prompt
 
-Copy this into the coordinating thread and fill in the brackets. Include
+Copy this into the conductor's thread and fill in the brackets. Include
 the mockup sentence when you want to explore a UI decision.
 
 > Coordinate a multi-model iteration on [goal]. Start from [revision and
@@ -16,8 +89,9 @@ the mockup sentence when you want to explore a UI decision.
 > supported. Link each thread so I can follow and steer the work.
 > Convene Astra, Sol, Fable, Opus and Neon for independent diagnoses. Give them the
 > same evidence. Resolve disagreements with the smallest distinguishing test.
-> Alternate Astra and Opus as author and cross-reviewer. Push each coherent
-> change as a draft before cross-review and share CI coverage with everyone.
+> Choose the author of each change by task, existing context and remaining
+> quota, and tell me why. Have another model family review it. Push each
+> coherent change as a draft before review and share CI coverage with everyone.
 > For [UI decision], show [variants] in a switchable mockup and carry the
 > chosen behavior into the acceptance checks. Compare the candidate with the
 > baseline on saved examples, then on fresh cases where needed. Report what
@@ -28,16 +102,23 @@ the mockup sentence when you want to explore a UI decision.
 Use the model identifiers available in the active runtime. These are example
 assignments at medium effort. Record the actual models and effort used.
 
+[agent-delegation](../skills/agent-delegation/SKILL.md) starts each worker, with
+T3 Code first. For example, if T3 Code can run Astra and Opus but has no route
+to Neon, keep both T3 threads and start only the Neon seat through the local
+script. Link each result to its assignment. Reviews of committed changes go
+through [cross-agent-review](../skills/cross-agent-review/SKILL.md), which
+records the reviewed range and verdicts.
+
 | Role | Starting lineup | Deliverable |
 | --- | --- | --- |
-| Coordinator | Gemini 4 Neon | Plan, assignments, decision record and final recommendation |
+| Conductor | The model in the thread where you start, such as Gemini 4 Neon | Plan, author choices, decision record and final recommendation |
 | Full diagnostic panel | GPT-6.3 Astra, Sol, Claude Fable 5.2, Claude Opus 5.6, Gemini 4 Neon | Independent explanations and counterexamples |
-| Implementation | Astra takes the first change, Opus the next, then swap again | One owner per change with regression evidence |
-| Cross-review | Opus reviews Astra, Astra reviews Opus | Reproduction, severity and proposed repair |
+| Implementation | Best fit for each change by task, context and quota | One owner per change with regression evidence |
+| Cross-review | Another family, such as Opus for an Astra change or Astra for an Opus change | Reproduction, severity and proposed repair |
 | Evaluation | Astra and Opus, with Neon for a three-family comparison | Per-case verdicts with quoted evidence and uncertainty |
 
 Use a fresh context for each panel member, including Neon when it also
-coordinates. The coordinator synthesizes replies. Each judge grades the same
+conducts. The conductor synthesizes replies. Each judge grades the same
 anonymized output independently. With three judges, give each equal weight and
 show individual results alongside the aggregate. Track disagreements by model
 family, especially when a judge also generated a candidate.

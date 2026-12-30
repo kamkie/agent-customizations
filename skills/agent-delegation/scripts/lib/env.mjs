@@ -64,7 +64,8 @@ function isAmbiguous(text) {
 
 // Long zero-padded numbers and short values mixing letters and digits are
 // distinctive enough to mask anywhere, but not inside a longer number or word.
-const isBounded = text => /^(?:0\d{5,}|-?\d{6,}(?:\.\d+)?|-?\d+\.\d{4,})$/.test(text) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(text)
+const isLongNumber = text => /^(?:-?\d{6,}(?:\.\d+)?|-?\d+\.\d{4,})$/.test(text)
+const isBounded = text => isLongNumber(text) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(text)
 
 const givenWords = 'provided|supplied|given|received|entered|submitted|specified|configured|passed|sent|used|value|set|changed|now|to|as|is|was|equals'
 
@@ -162,7 +163,7 @@ function isExplicitT3Secret(name, container) {
 // Return equal text for equal numbers, however they are written and however many
 // digits they have, or undefined for text that is not a JSON number.
 function exactNumber(text) {
-  const match = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text)
+  const match = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:e([+-]?\d{1,18}))?$/i.exec(text)
   if (!match) return
   const [, sign, whole, fraction = '', exponent = '0'] = match
   const digits = whole + fraction
@@ -401,8 +402,14 @@ export function createRedactor(env = process.env) {
 
   const exactLimit = Math.max(0, ...[...exactJson].map(text => text.length))
   const uniqueLong = [...new Set(longSecrets)]
-  const bounded = boundedSecrets.size && new RegExp([...boundedSecrets].sort((a, b) => b.length - a.length)
-    .map(s => /^-?[\d.]+$/.test(s) ? `(?<!\\d\\.?)${escapeRegExp(s)}(?!\\d)` : `(?<!\\w)${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
+  const mixed = [...boundedSecrets].filter(secret => !isLongNumber(secret)).sort((a, b) => b.length - a.length)
+  const bounded = mixed.length && new RegExp(`(?<!\\w)(?:${mixed.map(escapeRegExp).join('|')})(?!\\w)`, 'g')
+  const hasLongNumber = mixed.length < boundedSecrets.size || [...numbers.values()].includes(true)
+  // Compare a complete number, so 1234567 is not found in 1234567.9, 1234567e4 or -1234567.
+  // A hyphen after a word, as in "id-1234567", is not a sign.
+  const numberText = String.raw`(?:(?<![\w)\]])-)?\d+(?:\.\d+)*(?:e[+-]?\d+)?`
+  const isLongNumberSecret = text => numbers.get(exactNumber(text)) || boundedSecrets.has(text.replace(/^-(?=0\d)/, ''))
+  const isKnown = text => known.has(text) || numbers.has(exactNumber(text))
   const alternatives = [...contextualSecrets].sort((a, b) => b.length - a.length)
     .map(escapeRegExp).join('|')
   // Recognize assignments, phrases such as "API key provided: abc", "token 'abc'" or
@@ -410,7 +417,7 @@ export function createRedactor(env = process.env) {
   // after the value is distinct from a longer token like abc.def.
   const space = String.raw`[^\S\r\n]`
   const assignment = contextualSecrets.size && new RegExp(
-    String.raw`((?<![\w.-])(?:["']?([\w.-]+)["']?(?:${space}+(?:${givenWords})){0,3}(?:${space}*(?:=>|[:=]{1,3})${space}*|${space}+(?=["'\x60])|(?<=${space}(?:is|was|now|to|as|equals))${space}+)|(--?\w[\w.-]*)(?:["']?\s*,\s*|${space}+)|(?:Bearer|Basic)${space}+)["'\x60]?)(${alternatives})(?=$|[\s"'\x60,;})\]&#]|[.!?:]+(?=[\s"'\x60)]|$))`, 'gi')
+    String.raw`((?<![\w.-])(?:["']?([\w.-]+)["']?(?:${space}+(?:${givenWords})){0,3}(?:${space}*(?:=>|[:=]{1,3})${space}*|${space}+(?=["'\x60])|(?<=${space}(?:is|was|now|to|as|equals))${space}+)|(--?\w[\w.-]*)(?:["']?\s*,\s*|${space}+)|(?:Bearer|Basic)${space}+)["'\x60]?)(${alternatives}|${numberText})(?=$|[\s"'\x60,;})\]&#]|[.!?:]+(?=[\s"'\x60)]|$))`, 'gi')
   // Every rule reads the original text, so masking one value cannot hide the
   // label that identifies another.
   const plainEdits = source => decodedViews(source).flatMap(view => viewEdits(view))
@@ -421,6 +428,8 @@ export function createRedactor(env = process.env) {
       for (let i = text.indexOf(secret); i >= 0; i = text.indexOf(secret, i + secret.length)) mask(i, secret)
     if (bounded) for (const {index, 0: value} of text.matchAll(bounded))
       if (!undecided(index, index + value.length)) mask(index, value)
+    if (hasLongNumber) for (const {index, 0: value} of text.matchAll(new RegExp(`(?<!\\d\\.?)${numberText}`, 'gi')))
+      if (isLongNumberSecret(value) && !undecided(index, index + value.length)) mask(index, value)
     // The host, path, query order and percent escapes can change in diagnostics.
     for (const {index, 1: prefix, 2: value} of text.matchAll(/((?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/(?:[^@/?#:\s"'<>]*:)?)([^@/?#\s"'<>]+)@/gi))
       if (known.has(decodePercent(value))) mask(index + prefix.length, value)
@@ -431,7 +440,7 @@ export function createRedactor(env = process.env) {
       if (matches(candidate)) mask(index + prefix.length, candidate)
     }
     if (assignment) for (const {index, 1: prefix, 2: name, 3: flag, 4: value} of text.matchAll(assignment))
-      if ((!name && !flag || isSecretKey(name || flag)) && contextualSecrets.has(value)) mask(index + prefix.length, value)
+      if ((!name && !flag || isSecretKey(name || flag)) && (contextualSecrets.has(value) || numbers.has(exactNumber(value)))) mask(index + prefix.length, value)
     return edits
   }
   const redactPlain = text => applyEdits(text, plainEdits(text))
@@ -453,7 +462,7 @@ export function createRedactor(env = process.env) {
         }
       } else if (typeof value === 'string') {
         const start = sensitive?.inline ?? 0
-        const clean = sensitive && known.has(value.slice(start).trim()) ? value.slice(0, start) + '[REDACTED]' : redact(value)
+        const clean = sensitive && isKnown(value.slice(start).trim()) ? value.slice(0, start) + '[REDACTED]' : redact(value)
         if (clean !== value) replace(node, clean)
       } else if (node.exact) {
         // Compare exact numbers so a zero-padded PIN never matches numeric 0.

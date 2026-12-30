@@ -752,6 +752,23 @@ describe('agent delegation', {concurrency: 4}, () => {
       assert.equal(createRedactor({T3CODE_PASSWORD: secret})(`x ${secret} y`), 'x [REDACTED] y')
   })
 
+  test('T3 numbers in text match JSON numbers by exact value', () => {
+    const same = {1234567: ['1234567', '1234567.0', '1.234567e6', '12345670E-1'], 429: ['429', '429.0', '4.29e2'], '-1234567': ['-1234567', '-1234567.00'], '12.5': ['12.5', '12.50', '125e-1']}
+    const other = ['1234567.9', '1234567e4', '1234567e2', '1234567.89', '11234567', '12345678', '0.1234567', '1.1234567.2', '-1234567.5', '429.01', '4290', '12.55']
+    for (const [secret, spellings] of Object.entries(same)) for (const env of [{T3CODE_PIN: secret}, {T3_ACP_MCP_CALL: `{"pin":${secret}}`}]) {
+      const redact = createRedactor(env), long = secret.length > 5
+      for (const number of [...spellings, ...other, ...Object.values(same).flat().filter(n => !spellings.includes(n))]) {
+        const equal = spellings.includes(number), shown = masked => masked ? '[REDACTED]' : number
+        assert.equal(redact(`took ${number}, then ${number}.`), `took ${shown(equal && long)}, then ${shown(equal && long)}.`, `${secret} ${number}`)
+        assert.equal(redact(`pin=${number} ECONNRESET`), `pin=${shown(equal)} ECONNRESET`, `${secret} ${number}`)
+        assert.equal(redact(`x {"pin":${number.replace(/^1\.1234567\.2$/, '1')},"id":1}`).includes('REDACTED'), equal)
+      }
+    }
+    const contextual = createRedactor({T3CODE_PIN: '429'})
+    assert.equal(errors.classifyFailure(contextual.forClassify('ECONNRESET pin=429.0')).kind, 'transient')
+    assert.equal(createRedactor({T3CODE_PIN: '1234567'})('id-1234567 5-1234567 (1234567)'), 'id-[REDACTED] 5-[REDACTED] ([REDACTED])')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

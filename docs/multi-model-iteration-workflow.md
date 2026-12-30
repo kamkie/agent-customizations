@@ -40,22 +40,22 @@ questions.
 
 ```mermaid
 flowchart TD
-    A[Goal, evidence and endpoint] --> B{What is needed?}
-    B -->|Independent diagnoses| C[Panel and focused probe]
-    B -->|Design choice| D[Switchable mockup]
-    B -->|Known change| E[Assign author and reviewer]
-    C --> F{Requested endpoint}
+    A["Goal, evidence and endpoint"] --> B{"What is needed?"}
+    B -->|Independent diagnoses| C["Panel and focused probe"]
+    B -->|Design choice| D["Switchable mockup"]
+    B -->|Known change| E["Assign author and reviewer"]
+    C --> F{"Requested endpoint"}
     D --> F
-    F -->|Advice or design| G[Recommendation or mockup]
+    F -->|Advice or design| G["Recommendation or mockup"]
     F -->|Delivery| E
-    E --> H[Push draft]
-    H --> I[CI]
-    H --> J[Cross-review]
-    I --> K{Check current revision}
+    E --> H["Push draft"]
+    H --> I["CI"]
+    H --> J["Cross-review"]
+    I --> K{"Check current revision"}
     J --> K
-    K -->|Repair| L[Author fixes and retests]
+    K -->|Repair| L["Author fixes and retests"]
     L --> H
-    K -->|Gates pass| M[Verify outcome and hand off]
+    K -->|Gates pass| M["Verify outcome and hand off"]
 ```
 
 ## Kickoff prompt

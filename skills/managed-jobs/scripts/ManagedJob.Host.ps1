@@ -21,8 +21,9 @@ function Invoke-ManagedJobChildProcess {
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
-    $startInfo.StandardOutputEncoding = [Console]::OutputEncoding
-    $startInfo.StandardErrorEncoding = [Console]::OutputEncoding
+    # Redirected native tools such as Node write UTF-8 bytes even on a legacy Windows console.
+    $startInfo.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $startInfo.StandardErrorEncoding = [Text.Encoding]::UTF8
     foreach ($argument in $Arguments) { $startInfo.ArgumentList.Add([string]$argument) }
 
     $process = [Diagnostics.Process]::new()
@@ -142,8 +143,15 @@ try {
     $writer.WriteLine($header)
 
     $previousErrorPreference = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
+    $previousOutputEncoding = $null
     try {
+        if (-not $sharedTerminal) {
+            # Console-aware children use this code page to write to the redirected pipes.
+            # PowerShell also uses it to read native output from in-process scripts.
+            $previousOutputEncoding = [Console]::OutputEncoding
+            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        }
+        $ErrorActionPreference = 'Continue'
         if ($sharedTerminal) {
             # Interactive children must inherit the terminal streams directly.
             # Piping their output delays prompts that do not end in a newline and
@@ -177,6 +185,7 @@ try {
         }
     } finally {
         $ErrorActionPreference = $previousErrorPreference
+        if ($null -ne $previousOutputEncoding) { [Console]::OutputEncoding = $previousOutputEncoding }
     }
 
     $job = Read-ManagedJob -Path $JobFile

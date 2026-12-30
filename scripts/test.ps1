@@ -50,6 +50,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Managed-job atomic record write test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\managed-jobs\tests\ManagedJobs.ControllerContract.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Managed-job controller contract test failed.' }
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\managed-jobs\tests\ManagedJobs.HostEncoding.Tests.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Managed-job host encoding test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\managed-jobs\tests\ManagedJobs.GuardCache.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Managed-job guard cache serialization test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\store-secret-from-dialog\tests\Send-SecretFromDialog.Tests.ps1')

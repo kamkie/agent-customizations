@@ -15,3 +15,7 @@ Prefer async `run_command` and reactive `schedule`. For durable logs, recovery o
 ## User interaction and UI tools
 
 Reserve `ask_question` for blocking input only the user can provide. When available, prefer interactive sidecars and include the `sidecar://` link whenever loading or updating one.
+
+## Closing lines
+
+Render `**Done:**`, `**Not done:**` and `**Next:**` on three consecutive lines, in that order. End each of the first two lines with two spaces to create a Markdown hard break.

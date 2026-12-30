@@ -507,6 +507,18 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(decimal('pin=12.50 pin=12.5 {"pin":12.50,"id":1} version 12.50'), 'pin=[REDACTED] pin=[REDACTED] {"pin":"[REDACTED]","id":1} version 12.50')
   })
 
+  test('T3 redaction reads the original text and leaves unrelated JSON numbers intact', () => {
+    const zero = createRedactor({T3CODE_PIN: '000000'})
+    for (const text of ['timing: {"elapsed":1.000000}', '{"elapsed":1.000000}', 'took 1.000000s', 'at 12:30:01.000000Z [1.000000] done']) assert.equal(zero(text), text)
+    assert.equal(zero('at {"elapsed":1.000000} 000000 {"pin":"000000"}'), 'at {"elapsed":1.000000} [REDACTED] {"pin":"[REDACTED]"}')
+    const long = createRedactor({T3CODE_PIN: '1234567'})
+    assert.equal(long('timing: {"elapsed":0.1234567,"id":1234567}'), 'timing: {"elapsed":0.1234567,"id":"[REDACTED]"}')
+    const spanning = createRedactor({T3CODE_PASSWORD: 'p[123]ss', T3CODE_API_KEY: '[401]'})
+    assert.equal(spanning('x {"a":1} p[123]ss key=[401] HTTP [401]'), 'x {"a":1} [REDACTED] key=[REDACTED] HTTP [401]')
+    const overlap = createRedactor({T3CODE_PASSWORD: 'X-API-Key', T3CODE_API_KEY: 'abc', T3CODE_TOKEN: 'token-one', T3CODE_SECRET: 'one-two'})
+    assert.equal(overlap('X-API-Key: abc token-one-two'), '[REDACTED]: [REDACTED] [REDACTED]')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

@@ -183,15 +183,6 @@ function decodeQueryValue(text) {
   return decodePercent(text.replace(/\+/g, ' '))
 }
 
-function makeReplacer(list) {
-  const unique = [...new Set(list)].sort((a, b) => b.length - a.length)
-  return text => {
-    let clean = String(text)
-    for (const secret of unique) clean = clean.replaceAll(secret, '[REDACTED]')
-    return clean
-  }
-}
-
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // Serialize nodes without formatting or field order. Leave out any text over the
@@ -287,7 +278,8 @@ export function createRedactor(env = process.env) {
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       const root = parseNodes(trimmed)
       if (root) {
-        if (explicit || contextual) exactJson.add(canonicalJson(root).get(root))
+        // A short value like "[401]" needs a credential label here too.
+        if ((explicit || contextual) && !contextualSecrets.has(trimmed)) exactJson.add(canonicalJson(root).get(root))
         walkNodes(root, explicit && fieldSensitivity(key), ({value, forms = [value]}, sensitive) => {
           if (sensitive) for (const form of forms) addTextSecret(form, {explicit: true})
         })
@@ -296,33 +288,40 @@ export function createRedactor(env = process.env) {
   }
 
   const exactLimit = Math.max(0, ...[...exactJson].map(text => text.length))
-  const replaceLong = makeReplacer(longSecrets)
+  const uniqueLong = [...new Set(longSecrets)]
   const bounded = boundedSecrets.size && new RegExp([...boundedSecrets]
-    .map(s => /^\d+$/.test(s) ? `(?<!\\d)${s}(?!\\d)` : `(?<!\\w)${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
+    .map(s => /^\d+$/.test(s) ? `(?<!\\d\\.?)${s}(?!\\d)` : `(?<!\\w)${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
   const alternatives = [...contextualSecrets].sort((a, b) => b.length - a.length)
     .map(escapeRegExp).join('|')
   // Recognize assignments, CLI flags and authorization schemes. A sentence
   // terminator after the value is distinct from a longer token like abc.def.
   const assignment = contextualSecrets.size && new RegExp(
     String.raw`(?<![\w.-])((?:["']?([\w.-]+)["']?[ \t]*[:=][ \t]*|(--?\w[\w.-]*)(?:["']?\s*,\s*|[ \t]+)|(?:Bearer|Basic)[ \t]+)["']?)(${alternatives})(?=$|[\s"',;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
-  const redactPlain = text => {
-    let clean = replaceLong(text)
-    if (bounded) clean = clean.replace(bounded, '[REDACTED]')
+  // Every rule reads the original text, so masking one value cannot hide the
+  // label that identifies another.
+  const plainEdits = text => {
+    const edits = []
+    const mask = (start, value) => { edits.push({start, end: start + value.length, clean: '[REDACTED]'}) }
+    for (const secret of uniqueLong)
+      for (let i = text.indexOf(secret); i >= 0; i = text.indexOf(secret, i + secret.length)) mask(i, secret)
+    if (bounded) for (const match of text.matchAll(bounded)) mask(match.index, match[0])
     // The host, path, query order and percent escapes can change in diagnostics.
-    clean = clean.replace(/(\b[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#:\s"'<>]*:)?)([^@/?#\s"'<>]+)@/gi,
-      (match, prefix, value) => known.has(decodePercent(value)) ? prefix + '[REDACTED]@' : match)
-    clean = clean.replace(/([?&#])([^=&?#\s"',;]+)=([^&#\s"',;)\]}]+)/g, (match, delimiter, name, value) => {
-      if (!isSecretKey(decodeQueryValue(name))) return match
+    for (const {index, 1: prefix, 2: value} of text.matchAll(/(\b[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#:\s"'<>]*:)?)([^@/?#\s"'<>]+)@/gi))
+      if (known.has(decodePercent(value))) mask(index + prefix.length, value)
+    for (const {index, 1: prefix, 2: name, 3: value} of text.matchAll(/([?&#]([^=&?#\s"',;]+)=)([^&#\s"',;)\]}]+)/g)) {
+      if (!isSecretKey(decodeQueryValue(name))) continue
       const matches = v => known.has(decodeQueryValue(v)) || known.has(decodePercent(v))
       const candidate = matches(value) ? value : value.replace(/[.!?:]+$/, '')
-      return matches(candidate) ? delimiter + name + '=[REDACTED]' + value.slice(candidate.length) : match
-    })
-    return assignment ? clean.replace(assignment, (match, prefix, name, flag, value) =>
-      (!name && !flag || isSecretKey(name || flag)) && contextualSecrets.has(value) ? prefix + '[REDACTED]' : match) : clean
+      if (matches(candidate)) mask(index + prefix.length, candidate)
+    }
+    if (assignment) for (const {index, 1: prefix, 2: name, 3: flag, 4: value} of text.matchAll(assignment))
+      if ((!name && !flag || isSecretKey(name || flag)) && contextualSecrets.has(value)) mask(index + prefix.length, value)
+    return edits
   }
+  const redactPlain = text => applyEdits(text, plainEdits(text))
 
   // Replace only the values and names that hold credentials. Keep the other source text.
-  const redactJson = text => {
+  const jsonEdits = text => {
     const root = parseNodes(text)
     if (!root) return
     const canonical = exactJson.size && canonicalJson(root, exactLimit)
@@ -345,25 +344,54 @@ export function createRedactor(env = process.env) {
         if (name && (sensitive || typeof value === 'number' && !contextualSecrets.has(name))) replace(node, '[REDACTED]')
       }
     })
-    let clean = '', consumed = 0
-    for (const edit of edits.sort((a, b) => a.start - b.start)) {
-      clean += text.slice(consumed, edit.start) + edit.clean
-      consumed = edit.end
-    }
-    return clean + text.slice(consumed)
+    return edits
   }
 
-  const redact = text => known.size || longSecrets.length ? redactEmbeddedJson(String(text), redactPlain, redactJson) : String(text)
+  const redact = input => {
+    const text = String(input)
+    if (!known.size && !longSecrets.length) return text
+    const fragments = jsonFragments(text, jsonEdits)
+    const edits = fragments.flatMap(fragment => fragment.edits)
+    if (fragments[0]?.end - fragments[0]?.start === text.length) return applyEdits(text, edits)
+    // JSON values were checked in full, so a match strictly inside a fragment is only
+    // part of a number or name. A match may still span one, like "p[123]ss".
+    let next = 0
+    for (const edit of plainEdits(text).sort((a, b) => a.start - b.start)) {
+      while (fragments[next]?.end <= edit.start) next++
+      const {start, end} = fragments[next] ?? {}
+      const inside = start <= edit.start && edit.end <= end && edit.end - edit.start < end - start
+      if (!inside) edits.push(edit)
+    }
+    return applyEdits(text, edits)
+  }
   // The same contextual rules preserve actual diagnostics while removing
   // credential values that would otherwise change the retry decision.
   redact.forClassify = redact
   return redact
 }
 
+// Apply edits by source position. Overlapping edits become one redaction.
+function applyEdits(text, edits) {
+  const merged = []
+  // The sort is stable: a JSON edit precedes a plain match of the same range.
+  for (const edit of edits.sort((a, b) => a.start - b.start || b.end - a.end)) {
+    const last = merged.at(-1)
+    if (!last || edit.start >= last.end) merged.push({...edit})
+    else if (edit.end > last.end) Object.assign(last, {end: edit.end, clean: '[REDACTED]'})
+  }
+  let clean = '', consumed = 0
+  for (const edit of merged) {
+    clean += text.slice(consumed, edit.start) + edit.clean
+    consumed = edit.end
+  }
+  return clean + text.slice(consumed)
+}
+
 // JSON in a receipt can have a prefix, a suffix, or multiple adjacent objects.
-// Scan balanced fragments once and leave unrelated formatting untouched.
-function redactEmbeddedJson(text, plain, structured) {
-  let start = 0, depth = 0, quoted = false, consumed = 0, result = ''
+// Scan balanced fragments once and return each valid one with its edits.
+function jsonFragments(text, jsonEdits) {
+  const fragments = []
+  let start = 0, depth = 0, quoted = false
   const jsonStart = /(?:\{\s*["}]|\[\s*(?:["{\[\]\d-]|true|false|null))/y
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]
@@ -378,19 +406,13 @@ function redactEmbeddedJson(text, plain, structured) {
     } else if (depth && ch === '"') {
       quoted = true
     } else if (depth && (ch === '}' || ch === ']') && --depth === 0) {
-      const fragment = text.slice(start, i + 1)
-      const clean = structured(fragment)
-      if (clean === undefined) continue
-      // Keep plain-text matches spanning incidental fragments like "p[123]ss".
-      if (clean === fragment) {
-        if (fragment.length === text.length) return text
-        continue
-      }
-      result += plain(text.slice(consumed, start)) + clean
-      consumed = i + 1
+      const edits = jsonEdits(text.slice(start, i + 1))
+      if (!edits) continue
+      for (const edit of edits) { edit.start += start; edit.end += start }
+      fragments.push({start, end: i + 1, edits})
     }
   }
-  return result + plain(text.slice(consumed))
+  return fragments
 }
 
 export function redactJsonLine(line, redact) {

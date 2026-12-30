@@ -18,6 +18,11 @@ deployment targets.
   `skills/<name>/agents/<target>-references/` (deployment installs only the
   matching target's overlay files and excludes `tests/` and other targets'
   files):
+  - `skills/agent-delegation` — hand one assignment to one model through T3
+    Code, a native subagent, or the local Claude Code, Codex, Antigravity or
+    Copilot CLI, with access profiles and one JSON receipt, shared by
+    Codex, Claude Code, GitHub Copilot, and Antigravity. The CLI scripts need
+    Node 20+.
   - `skills/claude-runner` — resume-safe wrapper for Claude Code CLI, shared by
     Codex, GitHub Copilot, and Antigravity.
   - `skills/clean-copy` — remove redundant interface copy while preserving

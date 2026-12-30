@@ -110,6 +110,33 @@
       "prompt": "Take a single screenshot of the current desktop and save it locally."
     },
     {
+      "id": "delegate-readonly-question",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Get an answer from Gemini 4 Neon on whether docs/caching.md misses an invalidation case. It may read this repository but must not change it."
+    },
+    {
+      "id": "delegate-worktree-implementation",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Have another vendor's model write the missing parser tests in its own worktree, then check its diff before you commit anything."
+    },
+    {
+      "id": "delegate-resume-session",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "The Gemini run you handed the log analysis to stopped halfway and left a session ID. Continue that same session instead of starting over, and give me its answer."
+    },
+    {
       "id": "claude-runner-pr-findings",
       "targets": [
         "codex"
@@ -696,7 +723,7 @@
       "prompt": "Review the React code in this pull request for correctness bugs."
     },
     {
-      "id": "none-single-second-opinion",
+      "id": "delegate-single-second-opinion",
       "targets": [
         "codex",
         "claude"
@@ -714,7 +741,7 @@
       "prompt": "Send a subagent to find where the retry limit is configured in this repository and report the file and line."
     },
     {
-      "id": "none-split-implementation",
+      "id": "delegate-split-implementation",
       "targets": [
         "claude"
       ],

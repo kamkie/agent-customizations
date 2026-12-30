@@ -8,6 +8,7 @@
     "skill": {
       "type": "string",
       "enum": [
+        "agent-delegation",
         "claude-runner",
         "clean-copy",
         "closeout-merged-pr",

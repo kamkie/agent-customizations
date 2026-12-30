@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Delegation"
+  short_description: "Hand one assignment to another model"
+  default_prompt: "Use $agent-delegation to hand this assignment to another model and check its answer."

@@ -115,6 +115,8 @@ try {
         Write-Host "Markdown links: injecting a missing link into $source"
         $path = Join-Path $fixture $source
         $existed = Test-Path -LiteralPath $path
+        # The first skill need not ship references of its own.
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force
         $original = if ($existed) { [IO.File]::ReadAllText($path) } else { '' }
         [IO.File]::WriteAllText($path, "[missing fixture](missing-fixture.md)`n`n" + $original)
         $output = @(& pwsh -NoProfile -File $verifier 2>&1)

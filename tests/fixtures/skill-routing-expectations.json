@@ -19,6 +19,15 @@
     "evidence-download": { "skill": "none" },
     "code-command": { "skill": "none" },
     "visual-single": { "skill": "none" },
+    "delegate-readonly-question": {
+      "skill": "agent-delegation"
+    },
+    "delegate-worktree-implementation": {
+      "skill": "agent-delegation"
+    },
+    "delegate-resume-session": {
+      "skill": "agent-delegation"
+    },
     "claude-runner-pr-findings": {
       "skill": "claude-runner"
     },
@@ -220,14 +229,14 @@
     "none-source-review": {
       "skill": "none"
     },
-    "none-single-second-opinion": {
-      "skill": "none"
+    "delegate-single-second-opinion": {
+      "skill": "agent-delegation"
     },
     "none-subagent-search": {
       "skill": "none"
     },
-    "none-split-implementation": {
-      "skill": "none"
+    "delegate-split-implementation": {
+      "skill": "agent-delegation"
     },
     "none-multi-file-change": {
       "skill": "none"

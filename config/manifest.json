@@ -90,6 +90,7 @@
         "session-ledger"
       ],
       "skills": [
+        "agent-delegation",
         "claude-runner",
         "clean-copy",
         "closeout-merged-pr",
@@ -201,6 +202,7 @@
         "session-ledger"
       ],
       "skills": [
+        "agent-delegation",
         "clean-copy",
         "closeout-merged-pr",
         "compare-code",
@@ -246,6 +248,7 @@
         "session-ledger"
       ],
       "skills": [
+        "agent-delegation",
         "claude-runner",
         "clean-copy",
         "closeout-merged-pr",
@@ -307,6 +310,7 @@
       ],
       "skillsDestination": "plugins/agent-customizations/skills",
       "skills": [
+        "agent-delegation",
         "claude-runner",
         "clean-copy",
         "closeout-merged-pr",

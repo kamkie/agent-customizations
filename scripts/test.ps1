@@ -234,6 +234,14 @@ try {
     & python -B -X utf8 (Join-Path $PSScriptRoot '../skills/explain-test/tests/test_explain.py') $resolvedSandbox
     if ($LASTEXITCODE -ne 0) { throw 'Test explanation checks failed.' }
 
+    & node --test (Join-Path $PSScriptRoot '../skills/agent-delegation/tests/delegation.test.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Agent delegation tests failed.' }
+    foreach ($skillHome in @($codexSandbox, $claudeSandbox, $copilotSandbox, $antigravityBundleSandbox)) {
+        $installedDelegate = Join-Path $skillHome 'skills/agent-delegation/scripts/delegate.mjs'
+        $null = & node $installedDelegate plan --model opus --access read-only --allow-missing-binary
+        if ($LASTEXITCODE -ne 0) { throw "Installed agent delegation does not start: $installedDelegate" }
+    }
+
     $panelTests = Join-Path $PSScriptRoot '../skills/cross-agent-review/tests'
     & node --test (Join-Path $panelTests 'panel.test.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'Review policy tests failed.' }

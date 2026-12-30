@@ -7,7 +7,30 @@ description: Have the opposite agent engine attack a committed change, then tria
 
 Reviewers work independently, never edit files and never approve the change wholesale. The implementer resolves each distinct finding on evidence.
 
-## Run a round
+## Choose the route
+
+Choose before the first round and keep the route for the whole cycle. Reviewer selection, triage, repairs and round limits are the same on both.
+
+- **T3 Code** when its `delegate_task` tool can run a model from another family and the repository's gates accept an independent review recorded on the PR. The user can open the reviewer's thread.
+- **Controller** when the repository requires the installed panel, a pinned local client or the panel's recorded state, when the review must be published through the GitHub App, or when an untrusted change needs a reviewer that is technically unable to write. Use it also when T3 Code has no suitable reviewer.
+
+The controller cannot import a T3 Code review. Its `status`, `record` and `publish` commands do not know about one, so never present it as a controller round or edit the controller's state to add it. If neither route can run another family, keep the draft open and report the missing review.
+
+## Run a T3 Code round
+
+1. Commit and push the work, open the required draft and note the full base and head SHAs. Pick the reviewer from the [selection table](references/panel.md).
+2. Write the brief from the [reviewer template](references/reviewer-stance.md#prompt-template). It carries the user's goal, the SHAs, the intent and any open findings.
+3. Start one `delegate_task` per reviewer with `role: "review"`, `isolation: "worktree"`, the chosen model and the whole brief as its task. Use a new task for every round. Follow the returned instructions for its result.
+4. Count the review only if its opening lines give the outcome and the exact range, and T3 Code shows that the requested model ran. T3 Code does not enforce read-only access, so also confirm that your branch, its remote head and your worktree are unchanged.
+5. Record on the PR the round number, range, reviewer model, thread link, outcome, `ANOTHER ROUND` vote and, after triage, each finding's disposition. This record replaces the controller's state. Read it before you start another round.
+
+Later rounds cover the last reviewed head through the current head, plus open findings. The limits below apply: one more reviewer after three completed rounds, and a stop after five.
+
+If a reviewer fails, retry a transient failure once, then try another suitable T3 Code model. Move to the controller only when none is left. First make sure the T3 Code task has ended, using `task_cancel` if needed. Then pass the open findings in `--focus` and the rounds that remain of the five as `--max-rounds`, because the controller starts counting at one. Add `--count 2` if three rounds are already complete. Its first round covers the whole branch.
+
+## Run a controller round
+
+The runtime notes at the end of this skill apply to this route.
 
 When the target uses a GitHub App author, [open the draft and later mark it Ready](references/github-review.md#author-a-pull-request) with `scripts/github-pr.mjs`.
 

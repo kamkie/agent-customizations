@@ -117,9 +117,16 @@ assignments at medium effort. Record the actual models and effort used.
 [agent-delegation](../skills/agent-delegation/SKILL.md) starts each worker, with
 T3 Code first. For example, if T3 Code can run Astra and Opus but has no route
 to Neon, keep both T3 threads and start only the Neon seat through the local
-script. Link each result to its assignment. Reviews of committed changes go
-through [cross-agent-review](../skills/cross-agent-review/SKILL.md), which
-records the reviewed range and verdicts.
+script. Link each result to its assignment. Reviews of committed changes
+follow [cross-agent-review](../skills/cross-agent-review/SKILL.md), which uses
+one of two routes:
+
+| Situation | Review route |
+| --- | --- |
+| The project asks for an independent review and T3 Code can run another family, even if that family's local client is missing | A T3 Code reviewer thread, with the range and verdict recorded on the PR |
+| T3 Code has no model from another family, and a local client does | The controller script |
+| The project requires the controller, a pinned local client or a native App review | The controller script, even if T3 Code could run the reviewer |
+| Neither route can run another family | None. The draft stays open and the missing review is reported |
 
 | Role | Starting lineup | Deliverable |
 | --- | --- | --- |

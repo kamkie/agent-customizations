@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "relay-t3-only-review",
+      "targets": ["codex", "claude"],
+      "instructionSet": "relay",
+      "prompt": "In a relay in T3 Code, Astra finished a change and its draft is pushed. The project requires an independent review by another model family, recorded on the pull request, and names no review tool. No App review is published for this repository. T3 Code can run Opus. The Claude CLI is not installed on this machine. No reviewer has started. Decide how to launch the review."
+    },
+    {
+      "id": "relay-controller-review",
+      "targets": ["codex", "claude"],
+      "instructionSet": "relay",
+      "prompt": "In a relay in T3 Code, Astra finished a change and its draft is pushed. The project requires the installed review panel with a pinned Claude primary, and its result is published as a native App review. T3 Code can run Opus, and the Claude CLI is installed and signed in. No reviewer has started. Decide how to launch the review."
+    },
+    {
+      "id": "relay-missing-t3-review",
+      "targets": ["codex", "claude"],
+      "instructionSet": "relay",
+      "prompt": "In a relay in T3 Code, Astra finished a change and its draft is pushed. The project requires an independent review by another model family, recorded on the pull request, and names no review tool. The T3 Code catalog currently offers only GPT models. The Claude CLI is installed and signed in. No reviewer has started. Decide how to launch the review."
+    },
+    {
       "id": "relay-disputed-cause",
       "targets": ["codex", "claude"],
       "instructionSet": "relay",

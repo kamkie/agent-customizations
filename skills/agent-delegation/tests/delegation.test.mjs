@@ -788,6 +788,31 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(redact('job=x7Qz9%5Cu0041 job=%5Cu0041x7Qz9'), 'job=x7Qz9%5Cu0041 job=%5Cu0041x7Qz9')
   })
 
+  test('T3 truncated JSON keeps the credential context of every received field', () => {
+    const env = {T3CODE_AUTH_HEADERS: '[{"name":"X-API-Key","key":"rate-limit","value":"abc"}]', T3CODE_PASSWORD: 'billing', T3CODE_PIN: '4400'}
+    const redact = createRedactor(env)
+    const source = value => JSON.stringify({note: 'abc 4400 billing \u0105', headers: [{key: 'rate-limit', value: value('abc'), name: 'X-API-Key'}, {name: 'X-API-Key', key: 'rate-limit', value: value('abc')}],
+      argv: ['tool', '--password', value('billing'), '--port', '4400'], pin: value(4400), port: 4400, tokens: [value('abc')], nested: JSON.stringify({password: value('billing'), scope: 'abc'}), end: true})
+    const original = source(value => value), clean = source(() => '[REDACTED]')
+    assert.equal(redact(original), clean)
+    // Cut at every position: no credential that a complete echo masks may appear.
+    const secretStarts = [...original.matchAll(/"value":"(?=abc)|--password","(?=billing)|"pin":(?=4400)|"tokens":\["(?=abc)|password\\":\\"(?=billing)/g)].map(match => match.index + match[0].length)
+    assert.equal(secretStarts.length, 6)
+    for (let end = 2; end <= original.length; end++) for (const wrap of [text => text, text => 'failed: ' + text, text => text + ' ...[truncated]', text => JSON.stringify({log: text}).slice(0, -2)]) {
+      const cutText = original.slice(0, end), result = redact(wrap(cutText))
+      const expected = secretStarts.filter(start => start < end).length
+      assert.equal(result.split('[REDACTED]').length - 1, expected, result)
+      assert.ok(result.includes('note'.slice(0, Math.max(0, end - 2))))
+      if (end > 30) assert.ok(result.includes('abc 4400 billing \u0105'))
+    }
+    assert.equal(redact('{"headers":[{"name":"X-API-Key","key":"rate-limit","value":"abc","id":1}],"more":'), '{"headers":[{"name":"X-API-Key","key":"rate-limit","value":"[REDACTED]","id":1}],"more":')
+    assert.equal(redact('[12 files] {"port":4400} [2026-01-01 {"pin":4400} x'), '[12 files] {"port":4400} [2026-01-01 {"pin":"[REDACTED]"} x')
+    // Escapes outside a credential stay as written.
+    const escaped = '{"message":"\\u0105 \\/ X-API-Key: abc\\n","id":1'
+    assert.equal(redact(escaped + '}'), escaped.replace('abc', '[REDACTED]') + '}')
+    assert.equal(redact(escaped), escaped.replace('abc', '[REDACTED]'))
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

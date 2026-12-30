@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sztafeta"
+  short_description: "Coordinate multi-model delivery and evaluation"
+  default_prompt: "Use $sztafeta to coordinate a multi-model iteration and compare the results."

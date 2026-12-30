@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "relay-export",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Coordinate two models to trace missing dates through generation, export and grading, repair the faulty layer, then compare the same records before and after."
+    },
+    {
+      "id": "relay-rotation",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Have Astra implement search and Opus review it. Reverse their roles for filters and take the two drafts through Ready with a shared regression sample."
+    },
+    {
+      "id": "relay-mockup",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Zrób sztafetę modeli. Porównajmy dwa interaktywne układy, a potem niech modele na zmianę wdrażają wybrany wariant i sprawdzają sobie zmiany."
+    },
+    {
       "id": "test-demo",
       "targets": ["codex", "claude"],
       "instructionSet": "skill-catalog",

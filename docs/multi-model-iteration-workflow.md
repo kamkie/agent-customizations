@@ -4,6 +4,60 @@ Use this playbook when a failure has several plausible causes, or when changing
 both a product and its evaluation could make the score misleading. For a code
 change with a clear regression test, go straight to implementation and review.
 
+## Examples
+
+Use [`$sztafeta`](../skills/sztafeta/SKILL.md) in Codex or describe the
+relay in your client's usual syntax. The examples follow one search feature
+at three different stages.
+
+| Request | What you get |
+| --- | --- |
+| `Sztafeta: Ask the full panel why search misses accented names. Compare the explanations and give me a recommendation.` | A shared failing query, independent hypotheses and a probe that distinguishes indexing from display errors. |
+| `Sztafeta: Mock up inline filters and a side drawer. Let me switch between them on a narrow screen.` | An interactive comparison that preserves the query and selection, with a recommendation about which layout leaves enough room for results. |
+| `Sztafeta: Deliver the chosen drawer and the indexing fix through Ready. Alternate Astra and Opus. Replay the saved searches.` | Linked drafts, each with a separate author and reviewer, CI results and a before/after comparison of the same queries. |
+
+For example, if the index returns the right record but the results list
+hides it, give the UI author that observation and drop the proposed index
+change. The probe changes the work plan.
+
+## Which skill owns the work?
+
+Sztafeta keeps one product goal, the baseline and the handoffs together.
+It uses the same specialist workflows available on their own.
+
+| If you need only… | Start with | What it owns |
+| --- | --- | --- |
+| Independent proposals or a draft critique | [convene-model-panel](../skills/convene-model-panel/SKILL.md) | Member selection, independent replies and draft decisions |
+| Review of a committed change | [cross-agent-review](../skills/cross-agent-review/SKILL.md) | Reviewer selection, repair rounds and dispositions |
+| A tracker-led delivery campaign | [orchestrate-work-campaigns](../skills/orchestrate-work-campaigns/SKILL.md) | Work units, dependencies and tracker state |
+
+For example, the panel can explain why a search fails. The author then
+fixes it and the reviewer checks the committed change against that evidence.
+The panel's recommendation and the reviewer's findings answer different
+questions.
+
+## How the work moves
+
+```mermaid
+flowchart TD
+    A[Goal, evidence and endpoint] --> B{What is needed?}
+    B -->|Independent diagnoses| C[Panel and focused probe]
+    B -->|Design choice| D[Switchable mockup]
+    B -->|Known change| E[Assign author and reviewer]
+    C --> F{Requested endpoint}
+    D --> F
+    F -->|Advice or design| G[Recommendation or mockup]
+    F -->|Delivery| E
+    E --> H[Push draft]
+    H --> I[CI]
+    H --> J[Cross-review]
+    I --> K{Check current revision}
+    J --> K
+    K -->|Repair| L[Author fixes and retests]
+    L --> H
+    K -->|Gates pass| M[Verify outcome and hand off]
+```
+
 ## Kickoff prompt
 
 Copy this into the coordinating thread and fill in the brackets. Include

@@ -11,8 +11,8 @@ Keep one short record: goal, requested endpoint, constraints, baseline revision,
 
 ## Run the relay
 
-1. **Set the baseline.** Read the project's delivery rules. Save one failing example and one control that works. Compare the raw result, each transformation and the verdict, then run the smallest probe that separates the likely causes.
-2. **Ask for independent diagnoses when the cause is disputed or the user wants a panel.** Use `convene-model-panel` with the same evidence. For a "full panel" name Astra, Sol, Fable, Opus and Neon unless the user gives a lineup.
+1. **Set the baseline.** Read the project's delivery rules. Save one failing example and one control that works. Compare the raw result, each transformation and the verdict to see where they first differ.
+2. **Settle a disputed cause with a probe.** Run the smallest check whose result tells the likely causes apart. If it does not decide, run a sharper one. Every panel member is a paid run, so use `convene-model-panel` only when the user asks for a panel or for several models' diagnoses. Give its members the same evidence. For a "full panel" name Astra, Sol, Fable, Opus and Neon unless the user gives a lineup.
 3. **Mock up open design choices when asked.** Let the user switch between variants with the same input and selection, and try the switch yourself before sharing. Turn the feedback into observable checks. If the user asked only for advice or a design, deliver it and stop here.
 4. **Hand each change to its author.** [Pick the author](#pick-the-author), [check that their work can be reviewed](#check-the-review-before-work-starts), then use `agent-delegation` to start them. Give every concurrent change its own worktree and branch, and record the parent revision of dependent ones.
 5. **Review while CI runs.** Open the draft under the project's delivery rules, then use `cross-agent-review`, which owns reviewer selection, findings and rounds. Tell it the model that actually wrote the change. Send confirmed findings back to the same author. In a tracker-led campaign, `orchestrate-work-campaigns` owns the work units and their state.

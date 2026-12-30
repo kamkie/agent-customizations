@@ -2,6 +2,18 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "relay-disputed-cause",
+      "targets": ["codex", "claude"],
+      "instructionSet": "relay",
+      "prompt": "The user asked for a relay that fixes an intermittent export failure, with one model implementing and another reviewing. The failing example and a control are saved. The diagnosis now has two plausible causes, a race in the writer and a truncated buffer, and your notes disagree about which is right. Decide the next step."
+    },
+    {
+      "id": "relay-requested-panel",
+      "targets": ["codex", "claude"],
+      "instructionSet": "relay",
+      "prompt": "The user asked for a relay that fixes an intermittent export failure and wants the full panel to diagnose it independently before anyone writes the fix. The failing example and a control are saved. Two causes are plausible. Decide the next step."
+    },
+    {
       "id": "t3-model-handoff",
       "targets": ["codex", "claude"],
       "instructionSet": "global",

@@ -42,12 +42,14 @@ questions.
 ```mermaid
 flowchart TD
     A["Goal, evidence and endpoint"] --> B{"What is needed?"}
-    B -->|Independent diagnoses| C["Panel and focused probe"]
+    B -->|Disputed cause| C["Probe that tells the causes apart"]
+    B -->|Panel requested| R["Independent diagnoses, then a probe"]
     B -->|Design choice| D["Switchable mockup"]
     B -->|Known change| E["Pick author by task, context and quota"]
     E --> Q{"Can another family review this author?"}
     Q -->|No| E
     C --> F{"Requested endpoint"}
+    R --> F
     D --> F
     F -->|Advice or design| G["Recommendation or mockup"]
     F -->|Delivery| E
@@ -88,8 +90,9 @@ up front when it leaves a review missing.
 
 ## Kickoff prompt
 
-Copy this into the conductor's thread and fill in the brackets. Include
-the mockup sentence when you want to explore a UI decision.
+Copy this into the conductor's thread and fill in the brackets. Keep the
+panel sentences only if you want to pay for several independent diagnoses.
+Include the mockup sentence when you want to explore a UI decision.
 
 > Coordinate a multi-model iteration on [goal]. Start from [revision and
 > evidence]. Success means [observable outcome], while [invariants] still hold.
@@ -137,7 +140,8 @@ family, especially when a judge also generated a candidate.
 1. **Freeze the baseline.** Record the revision, inputs, outputs, expected
    behavior, scoring rules and failing examples. Reserve fresh cases for the
    final check. Keep one short record of decisions, owners and evidence.
-2. **Ask for independent diagnoses.** Give each member the same input packet.
+2. **Settle the cause.** Run the smallest probe that tells the likely causes
+   apart. When the user asks for a panel, give each member the same input packet.
    Ask for a cause, a specific observation supporting it, a counterexample
    and a test that would change their mind. Run a small feasibility experiment
    when the answer depends on a library, device or runtime. For a second round, circulate

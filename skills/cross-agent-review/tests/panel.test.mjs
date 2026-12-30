@@ -352,9 +352,14 @@ test('receipts preserve model checks, incomplete outcomes, advisory votes and bo
   const receive = fields => invoke(request, context, () => ({...completed, ...fields}))
   await assert.rejects(receive({observedModel:'claude-sonnet-5-5'}), /Unexpected reviewer model/)
   await assert.rejects(receive({effectiveAccess:'auto'}), /Unexpected reviewer access/)
-  for (const text of ['', 'No comment', 'REVIEW OUTCOME: unable to review\nANOTHER ROUND: yes'])
+  for (const text of ['', 'No comment', 'REVIEW OUTCOME: unable to review\nANOTHER ROUND: yes', '**REVIEW OUTCOME: unable to review**'])
     await assert.rejects(receive({text}), /review outcome/)
-  assert.equal((await receive({text:'REVIEW OUTCOME: findings\nA defect'})).verdict, 'REVIEW OUTCOME: findings\nA defect')
+  for (const text of [
+    'REVIEW OUTCOME: findings\nA defect',
+    '**REVIEW OUTCOME: findings**\nA defect\n**ANOTHER ROUND: yes**',
+    '## REVIEW OUTCOME: no findings\nChecked.\n`ANOTHER ROUND: no`',
+    'Completed read-only review.\n\n**REVIEW OUTCOME: findings**\nA defect\nANOTHER ROUND: yes',
+  ]) assert.equal((await receive({text})).verdict, text)
   const state = fresh('astra', 1, '!opus', 'claude')
   const waits = []
   let calls = 0

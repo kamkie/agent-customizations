@@ -60,6 +60,20 @@ function reviewTools(pr) {
   return ['Bash', 'PowerShell'].flatMap(shell => commands.map(command => shell + '(' + command + ' *)'))
 }
 
+function reviewOutcome(verdict) {
+  const lines = String(verdict ?? '').split(/\r?\n/).map(line => line.replace(/[*_`#]/g, '').trim()).filter(Boolean)
+  for (const line of lines.slice(0, 6)) {
+    const match = /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(line)
+    if (match) return match[1].toLowerCase()
+  }
+  return null
+}
+
+function hasAnotherRoundVote(verdict) {
+  return String(verdict ?? '').split(/\r?\n/)
+    .some(line => /^ANOTHER ROUND\s*:\s*(yes|no)\b/i.test(line.replace(/[*_`#]/g, '').trim()))
+}
+
 export async function invoke({name, route, effort, index}, context, run = runAssignment) {
   const {pr, first, fullChange, patch, prUrl} = context
   const full = Boolean(fullChange ?? first)
@@ -81,10 +95,11 @@ export async function invoke({name, route, effort, index}, context, run = runAss
   if (receipt.effectiveAccess !== access) throw Error('Unexpected reviewer access: ' + receipt.effectiveAccess)
   const {text: verdict, observedModel: observed} = receipt
   if (!models.matchesModel(name, observed)) throw Error('Unexpected reviewer model: ' + observed)
-  const firstLine = verdict?.trim().split(/\r?\n/)[0] ?? ''
-  if (!/^REVIEW OUTCOME\s*:\s*(findings|no findings)\.?$/i.test(firstLine))
-    throw Error('Reviewer did not report a completed review outcome')
-  if (!/^ANOTHER ROUND:\s*(yes|no)\b/im.test(verdict)) console.error(name, 'returned no vote')
+  // Log the full verdict before checking its format so paid findings are never hidden.
   console.error(name, verdict)
+  const outcome = reviewOutcome(verdict)
+  if (outcome !== 'findings' && outcome !== 'no findings')
+    throw Error('Reviewer did not report a completed review outcome')
+  if (!hasAnotherRoundVote(verdict)) console.error(name, 'returned no vote')
   return {observed: observed || null, verdict}
 }

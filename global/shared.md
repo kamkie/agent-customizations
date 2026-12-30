@@ -36,7 +36,7 @@ Standalone implementation anchored to a primary Jira ticket in the user's projec
 - Verify which checks CI will run for the planned event and revision. For changes of any size, leave the full suite to CI when covered. During implementation, review and repairs, use focused local tests for diagnosis and coverage gaps. Pass CI coverage and results to delegates so they neither request nor repeat a covered full suite locally. For small changes going straight to CI, skip even quick covered checks. Honor explicit user or project requirements for local runs.
 - Monitor CI after pushing. If publication fails or a planned check never runs, run outstanding checks locally where possible and report any gaps.
 - For complex work track the outcome, target, decisions, current evidence and next step in one record. Pass the original request, constraints, corrections and pending questions to delegates. Route missing input through the coordinator.
-- To delegate to another model, prefer T3 Code `delegate_task` when available. Otherwise use the local `agent-delegation` scripts. Repository gates still apply to the result.
+- To delegate to another model, prefer T3 Code `delegate_task` when available. Otherwise follow `agent-delegation` (native subagents when this client serves the model, or its local scripts). Repository gates still apply to the result.
 
 ## Monitoring
 

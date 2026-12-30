@@ -50,7 +50,7 @@ node $delegate run --model neon --cwd $repo `
 
 `plan` starts nothing. It shows the client, arguments and effective access, and exits 1 when the client is missing. `probe` lists installed clients. Neither checks sign-in.
 
-For `write`, create a worktree first and pass it as `--cwd`. Tell the delegate to leave its changes uncommitted. Then read the diff, run the checks and commit it yourself.
+For `write`, create a worktree first and pass it as `--cwd`. Tell the delegate to leave its changes uncommitted unless the calling workflow contract (such as `execute-campaign-work-item`) explicitly authorizes commits and pushes; otherwise read the diff, run the checks and commit it yourself. For workers that must commit, push and open drafts from a dedicated worktree, use T3 Code `delegate_task` with `isolation: "worktree"`, `--access auto`, or Codex `--access write --configured-sandbox`.
 
 Add `--access read-only` to both commands for a review. Runs take minutes. When one may outlive a tool call, start it with the `managed-jobs` skill, which defines `$jobs`:
 

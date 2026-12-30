@@ -581,6 +581,25 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(plain('timeout-ms region-code opaque-words'), 'timeout-ms region-code [REDACTED]')
   })
 
+  test('T3 argument lists use one parser for attached and separate values', () => {
+    const redact = createRedactor({T3_ACP_MCP_CALL: JSON.stringify({args: ['--api-key=Zz9opaque-kv', '--pin=4400', '--token', 'separate-secret', '--name=visible-name'],
+      env: ['API_KEY=env-secret-1', 'LOG_FILE=visible-file'], headers: ['X-Api-Key: header-secret-1']})})
+    const echo = values => JSON.stringify({argv: ['tool', `--api-key=${values[0]}`, `--pin=${values[1]}`, '--token', values[2]]})
+    const clean = echo(Array(3).fill('[REDACTED]')), source = echo(['Zz9opaque-kv', '4400', 'separate-secret'])
+    for (const wrap of [text => text, text => 'failed: ' + text, text => JSON.stringify({message: text})])
+      assert.equal(redact(wrap(source)), wrap(clean))
+    assert.equal(redact('tool --api-key=Zz9opaque-kv --pin=4400 port 4400'), 'tool --api-key=[REDACTED] --pin=[REDACTED] port 4400')
+    assert.equal(redact('env-secret-1 header-secret-1 visible-name visible-file'), '[REDACTED] [REDACTED] visible-name visible-file')
+
+    const positional = createRedactor({T3_ACP_MCP_CALL: '{"args":["--token","real-secret-1","--","--api-key","billing account suspended","--pin=plain-text"]}'})
+    assert.equal(positional('real-secret-1 billing account suspended plain-text'), '[REDACTED] billing account suspended plain-text')
+    assert.equal(errors.classifyFailure(positional.forClassify('billing account suspended')).kind, 'access')
+    const short = createRedactor({T3CODE_PASSWORD: 'abc'})
+    assert.equal(short('["--","--password","abc"]'), '["--","--password","abc"]')
+    const prose = createRedactor({T3_ACP_MCP_CALL: '{"messages":["token: expired while waiting","password reset"]}'})
+    assert.equal(prose('expired while waiting'), 'expired while waiting')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

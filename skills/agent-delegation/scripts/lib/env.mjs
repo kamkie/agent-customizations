@@ -147,9 +147,23 @@ function parseNodes(text) {
   return root
 }
 
-// In ["--api-key","abc"] the flag names the argument after it.
-const isFlaggedArgument = (flag, argument) => typeof flag === 'string' && /^--?\w[\w.-]*$/.test(flag) &&
-  !/^--[a-z]/i.test(argument) && isSecretKey(flag)
+// Read a list as command arguments: "--api-key", "abc" or "--api-key=abc", up to
+// "--". Lists of "API_KEY=abc" or "X-API-Key: abc" name their values the same way.
+function argumentSecrets(items) {
+  const secrets = items.map(() => false)
+  for (let i = 0; i < items.length; i++) {
+    const {value} = items[i]
+    if (typeof value !== 'string') continue
+    if (value === '--') break
+    const inline = /^(--?\w[\w.-]*=|\w[\w.-]*(?:=|:\s*)(?=(?:(?:Bearer|Basic)\s+)?\S+$))/i.exec(value)?.[0]
+    if (inline) {
+      if (inline.length < value.length && isSecretKey(inline.replace(/[=:]\s*$/, ''))) secrets[i] = {inline: inline.length}
+    } else if (/^--?\w[\w.-]*$/.test(value) && isSecretKey(value) && i + 1 < items.length && !/^--(?:$|[a-z])/i.test(items[i + 1].value)) {
+      secrets[++i] = true
+    }
+  }
+  return secrets
+}
 
 // Visit containers before their children. Return false from visit to skip them.
 function walkNodes(root, insideSecret, visit) {
@@ -157,9 +171,10 @@ function walkNodes(root, insideSecret, visit) {
   while (pending.length) {
     const [node, sensitive] = pending.pop()
     if (visit(node, sensitive) === false) continue
+    const secrets = node.items && !sensitive ? argumentSecrets(node.items) : []
     for (const [i, item] of (node.items ?? []).entries()) {
       if (node.records) item.records = true
-      pending.push([item, sensitive || isFlaggedArgument(node.items[i - 1]?.value, item.value)])
+      pending.push([item, sensitive || secrets[i]])
     }
     if (node.fields) for (const field of jsonFields(node.fields, sensitive, node.records)) pending.push(field)
   }
@@ -298,7 +313,8 @@ export function createRedactor(env = process.env) {
         // A short value like "[401]" needs a credential label here too.
         if ((explicit || contextual) && !contextualSecrets.has(trimmed)) exactJson.add(canonicalJson(root).get(root))
         walkNodes(root, explicit && fieldSensitivity(key), ({value, forms = [value]}, sensitive) => {
-          if (sensitive) for (const form of forms) addTextSecret(form, {explicit: true})
+          if (sensitive?.inline) addTextSecret(value.slice(sensitive.inline), {explicit: true})
+          else if (sensitive) for (const form of forms) addTextSecret(form, {explicit: true})
         })
       }
     }
@@ -357,7 +373,8 @@ export function createRedactor(env = process.env) {
           if (clean !== key.value) replace(key, clean)
         }
       } else if (typeof value === 'string') {
-        const clean = sensitive && known.has(value.trim()) ? '[REDACTED]' : redact(value)
+        const start = sensitive?.inline ?? 0
+        const clean = sensitive && known.has(value.slice(start).trim()) ? value.slice(0, start) + '[REDACTED]' : redact(value)
         if (clean !== value) replace(node, clean)
       } else {
         // Compare canonical strings so a zero-padded PIN never matches numeric 0.

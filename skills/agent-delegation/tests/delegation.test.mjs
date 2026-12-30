@@ -671,9 +671,10 @@ describe('agent delegation', {concurrency: 4}, () => {
     }
     // An escape is a boundary only when the character it stands for is one.
     for (const text of ['job=Ax7Qz9', 'job=%41x7Qz9', 'job=\\u0041x7Qz9', 'x7Qz9%41', 'x7Qz9\\u0041', 'x7Qz9%5F']) assert.equal(redact(text), text)
-    for (const [left, right] of [['%3D', '%26'], ['\\n', '\\n'], ['\\u0020', '\\u0020'], ['%20', ''], ['\\\\n', '\\\\"'], ['%C3%97', '%E2%80%93'], ['C:\\dir\\', '\\dir']])
+    for (const [left, right] of [['%3D', '%26'], ['\\n', '\\n'], ['\\u0020', '\\u0020'], ['%20', ''], ['\\\\n', '\\\\"'], ['%C3%97', '%E2%80%93'], ['C:\\dir\\', '\\dir'], ['%253D', '%2526']])
       assert.equal(redact(left + 'x7Qz9' + right), left + '[REDACTED]' + right)
     assert.equal(redact('q=long%20%22quoted%22%20secret&b=1 pin%3D4400'), 'q=[REDACTED]&b=1 pin%3D[REDACTED]')
+    assert.equal(redact('%2541x7Qz9 password%253Dabc%2526'), '%2541x7Qz9 password%253D[REDACTED]%2526')
     assert.equal(redact('100% \\d %zz \\u12 %ff port=4400'), '100% \\d %zz \\u12 %ff port=4400')
   })
 

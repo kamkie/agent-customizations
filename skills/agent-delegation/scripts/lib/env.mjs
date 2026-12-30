@@ -503,25 +503,33 @@ function decodePercentRun(run) {
   return chars
 }
 
+// An escape beside a match leaves its boundary undecided until the view that decodes
+// that escape.
+function boundaryCheck(text, escapes) {
+  if (!escapes.length) return () => false
+  const after = new RegExp(escapes.join('|'), 'iy'), before = new RegExp(`(?:${escapes.join('|')})$`, 'i')
+  return (start, end) => {
+    after.lastIndex = end
+    return after.test(text) || before.test(text.slice(Math.max(0, start - 6), start))
+  }
+}
+
 // Truncated logs can hold JSON, or JSON inside a JSON string, that no longer parses.
-// Read such text as written, with its JSON escapes decoded up to three times, and
-// with percent escapes decoded each time. An escape beside a match leaves its
-// boundary undecided until the view that decodes that escape.
+// Read such text as written and with its JSON escapes decoded up to three times. Read
+// each of those with percent escapes decoded up to three times.
 function decodedViews(source) {
-  const views = []
+  const views = [], maxDepth = 3
+  const has = (escape, view) => new RegExp(escape, 'i').test(view.text)
   let view = {text: source, sourceAt: i => i}
   for (let depth = 0; ; depth++) {
-    const {text} = view
-    const hasJson = depth < 3 && new RegExp(jsonEscape, 'i').test(text)
-    const hasPercent = new RegExp(percentEscape, 'i').test(text)
-    const pending = [hasJson && jsonEscape, hasPercent && percentEscape].filter(Boolean).join('|')
-    const after = pending && new RegExp(pending, 'iy'), before = pending && new RegExp(`(?:${pending})$`, 'i')
-    views.push({...view, undecided(start, end) {
-      if (!pending) return false
-      after.lastIndex = end
-      return after.test(text) || before.test(text.slice(Math.max(0, start - 6), start))
-    }})
-    if (hasPercent) views.push({...decodeView(view, percentEscape, decodePercentRun), undecided: () => false})
+    const hasJson = depth < maxDepth && has(jsonEscape, view)
+    let hasPercent = has(percentEscape, view)
+    views.push({...view, undecided: boundaryCheck(view.text, [hasJson && jsonEscape, hasPercent && percentEscape].filter(Boolean))})
+    for (let i = 1, decoded = view; hasPercent; i++) {
+      decoded = decodeView(decoded, percentEscape, decodePercentRun)
+      hasPercent = i < maxDepth && has(percentEscape, decoded)
+      views.push({...decoded, undecided: boundaryCheck(decoded.text, hasPercent ? [percentEscape] : [])})
+    }
     if (!hasJson) return views
     view = decodeView(view, jsonEscape, decodeJsonEscape)
   }

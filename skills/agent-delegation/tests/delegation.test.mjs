@@ -494,6 +494,19 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(collected('listed-secret-1 --verbose'), '[REDACTED] --verbose')
   })
 
+  test('T3 numeric credentials keep every serialized digit', () => {
+    for (const env of [{T3_ACP_MCP_CALL: '{"pin":1234567890123456789,"pin":9876543210987654321}'}, {T3CODE_PINS: '[1234567890123456789,9876543210987654321]'}]) {
+      const redact = createRedactor(env)
+      for (const pin of ['1234567890123456789', '9876543210987654321']) {
+        assert.equal(redact(`pin=${pin} ${pin}`), 'pin=[REDACTED] [REDACTED]')
+        assert.equal(redact(`{"pin":${pin},"id":1}`), '{"pin":"[REDACTED]","id":1}')
+        assert.equal(redact(`sent {"pin":"${pin}","id":1}`), 'sent {"pin":"[REDACTED]","id":1}')
+      }
+    }
+    const decimal = createRedactor({T3_ACP_MCP_CALL: '{"pin":12.50}'})
+    assert.equal(decimal('pin=12.50 pin=12.5 {"pin":12.50,"id":1} version 12.50'), 'pin=[REDACTED] pin=[REDACTED] {"pin":"[REDACTED]","id":1} version 12.50')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

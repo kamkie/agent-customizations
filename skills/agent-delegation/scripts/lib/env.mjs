@@ -136,7 +136,10 @@ function parseNodes(text) {
       if (ch === '"') {
         for (i++; text[i] !== '"'; i++) if (text[i] === '\\') i++
       } else while (i + 1 < text.length && !/[\s,\]}]/.test(text[i + 1])) i++
-      add({start, end: i + 1, value: JSON.parse(text.slice(start, i + 1))})
+      const raw = text.slice(start, i + 1)
+      const value = JSON.parse(raw)
+      // Large or zero-padded decimals keep their digits only in the source.
+      add({start, end: i + 1, value, ...(typeof value === 'number' && {forms: [...new Set([raw, String(value)])]})})
     }
   }
   return root
@@ -285,8 +288,8 @@ export function createRedactor(env = process.env) {
       const root = parseNodes(trimmed)
       if (root) {
         if (explicit || contextual) exactJson.add(canonicalJson(root).get(root))
-        walkNodes(root, explicit && fieldSensitivity(key), ({value}, sensitive) => {
-          if (sensitive && (typeof value === 'string' || Number.isFinite(value))) addTextSecret(String(value), {explicit: true})
+        walkNodes(root, explicit && fieldSensitivity(key), ({value, forms = [value]}, sensitive) => {
+          if (sensitive) for (const form of forms) addTextSecret(form, {explicit: true})
         })
       }
     }
@@ -338,7 +341,7 @@ export function createRedactor(env = process.env) {
         if (clean !== value) replace(node, clean)
       } else {
         // Compare canonical strings so a zero-padded PIN never matches numeric 0.
-        const name = [String(value), text.slice(node.start, node.end)].find(name => known.has(name))
+        const name = (node.forms ?? [String(value)]).find(name => known.has(name))
         if (name && (sensitive || typeof value === 'number' && !contextualSecrets.has(name))) replace(node, '[REDACTED]')
       }
     })

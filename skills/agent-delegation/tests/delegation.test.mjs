@@ -459,6 +459,25 @@ describe('agent delegation', {concurrency: 4}, () => {
       assert.equal(createRedactor({T3_ACP_MCP_CALL: JSON.stringify({[name]: {model: 'ordinary-value'}})})('ordinary-value'), 'ordinary-value', name)
   })
 
+  test('T3 header record labels are never collected as credentials', () => {
+    const configured = headers => [{T3_ACP_MCP_CALL: `{"headers":[${headers}]}`}, {T3CODE_AUTH_HEADERS: `[${headers}]`}].map(createRedactor)
+    for (const redact of configured('{"key":"rate-limit","name":"X-API-Key","value":"pair-secret-1"}')) {
+      assert.equal(redact('rate-limit exceeded: pair-secret-1'), 'rate-limit exceeded: [REDACTED]')
+      assert.equal(errors.classifyFailure(redact.forClassify('rate-limit exceeded')).kind, 'quota')
+    }
+    for (const record of ['{"key":"X-API-Key","name":"X-API-Key","value":"abc"}', '{"key":"X-API-Key","key":"X-API-Key","value":"abc"}',
+      '{"value":"abc","key":"X-Pin","name":"X-API-Key"}']) {
+      for (const redact of configured(record)) {
+        assert.equal(redact('X-API-Key: abc X-Pin: abc'), 'X-API-Key: [REDACTED] X-Pin: [REDACTED]')
+        assert.equal(redact(`sent ${record}`), `sent ${record.replace('"abc"', '"[REDACTED]"')}`)
+      }
+    }
+    const environment = createRedactor({T3_ACP_MCP_CALL: '{"env":[{"key":"environment","name":"Environment","value":"prod"}]}'})
+    assert.equal(environment('environment prod'), 'environment prod')
+    const direct = createRedactor({T3_ACP_MCP_CALL: '{"name":"prod","key":"direct-secret-1"}'})
+    assert.equal(direct('prod direct-secret-1'), 'prod [REDACTED]')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

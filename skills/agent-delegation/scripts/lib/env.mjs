@@ -156,13 +156,14 @@ function walkNodes(root, insideSecret, visit) {
 // Collection and redaction must agree on header pairs and inherited credential fields.
 function jsonFields(fields, insideSecret) {
   if (insideSecret === 'map') return fields.map(({node}) => [node, true])
-  // Prefer the label that names a credential, then "name" over "key", whatever their order.
+  // Resolve a header record as a unit: "name" and "key" describe its "value" in any
+  // order, and are not credentials themselves.
   const labels = fields.some(({key}) => /^value$/i.test(key.value)) ? [/^name$/i, /^key$/i].flatMap(pattern =>
     fields.filter(({key, node}) => pattern.test(key.value) && typeof node.value === 'string')) : []
   const label = labels.find(({node}) => isSecretKey(node.value)) ?? labels[0]
   return fields.map(field => {
     const name = label && /^value$/i.test(field.key.value) ? label.node.value : field.key.value
-    return [field.node, field !== label && fieldSensitivity(name, insideSecret)]
+    return [field.node, !labels.includes(field) && fieldSensitivity(name, insideSecret)]
   })
 }
 

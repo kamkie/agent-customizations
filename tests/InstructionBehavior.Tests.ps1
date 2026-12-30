@@ -27,7 +27,7 @@ if (@($ids | Where-Object { $_ -notin $expectedIds }).Count -gt 0 -or
 }
 
 $allowedTargets = @('codex', 'claude')
-$allowedInstructionSets = @('global', 'campaign', 'review', 'panel')
+$allowedInstructionSets = @('global', 'campaign', 'review', 'panel', 'relay')
 $knownProperties = @($schema.properties.PSObject.Properties.Name)
 $answerLeakPattern = '(?im)(?:^\s*(?:expected|answer|rubric|solution)\b|\b(?:expected\s+(?:answer|outcome|behavior|result)|answer\s*:|rubric\s*:|solution\s*:))'
 foreach ($sample in @(

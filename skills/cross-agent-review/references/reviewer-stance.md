@@ -1,8 +1,10 @@
 # Reviewer stance for a prompt-driven range review
 
-Use this when manually constructing a range-scoped review because no controller path is available or a substitute reviewer runs the round. The controller builds the range and focus prompt for every route.
+Use this for a T3 Code round, and when you write a range-scoped review by hand because no controller path is available or a substitute reviewer runs the round. The controller builds its own prompt.
 
-Write the review brief to a file outside the repository (for example in `$env:TEMP`) and pass it to `agent-delegation` with `--prompt-file`; do not pass a multi-line prompt inline as a quoted argument. Match the transport to the inspection mode:
+For T3 Code, send the filled-in template as the `delegate_task` task. Commit first. The SHAs in the template decide what is reviewed, so the reviewer's worktree may be at another commit.
+
+For a local client, write the review brief to a file outside the repository (for example in `$env:TEMP`) and pass it to `agent-delegation` with `--prompt-file`; do not pass a multi-line prompt inline as a quoted argument. Match the transport to the inspection mode:
 
 - **Codex (checkout inspection):** `node $delegate run --transport codex --model astra --access read-only --cwd $repo --prompt-file $brief`
 - **Claude (checkout inspection):** pass the same read-only Git rules the controller supplies (`--access read-only` alone enables only `Read`, `Glob`, and `Grep`): `--allowed-tool 'Bash(git diff *)' --allowed-tool 'Bash(git show *)' --allowed-tool 'Bash(git log *)' --allowed-tool 'Bash(git status *)' --allowed-tool 'Bash(git rev-parse *)'` (plus matching `PowerShell(...)` rules on Windows, and `gh pr view *` / `gh pr diff *` for a GitHub PR).
@@ -31,7 +33,7 @@ Stance:
 - When you cannot support a concern from the actual code, say the change looks safe and report nothing. An empty result is a valid outcome.
 
 Scope:
-- For checkout reviews (Codex or Claude), start with `git diff --find-renames --unified=80 <base sha>..<head sha>`.
+- For checkout reviews (T3 Code, Codex or Claude), start with `git diff --find-renames --unified=80 <base sha>..<head sha>`. The checkout may be at another commit. Leave it as it is and read unchanged context with `git show <head sha>:<path>`. The read-only tool rules for Claude match individual Git commands.
 - For diff-only patch reviews (Antigravity or Copilot), inspect the supplied patch directly instead of running `git diff`.
 - Read unchanged code only as context for that range.
 - Report a new finding only when the range introduced it.
@@ -43,7 +45,11 @@ Prioritise expensive, dangerous, or hard-to-detect failures: auth and trust boun
 
 Do not report style, naming, or low-value cleanup.
 
-You are review-only. Do not modify any file.
+You are review-only. Do not modify any file, commit, push or post anything.
+
+Start your final answer with these two lines, then the findings:
+REVIEW OUTCOME: findings, no findings, or unable to review
+REVIEWED RANGE: <base sha>..<head sha>
 
 For each finding give:
 1. file:line

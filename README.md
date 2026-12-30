@@ -89,6 +89,10 @@ deployment targets.
     secret the user types to a command's standard input without it passing
     through chat, shared by Codex, Claude Code, GitHub Copilot, and
     Antigravity.
+  - [Sztafeta](skills/sztafeta/SKILL.md) — conduct a multi-model relay from
+    diagnosis through implementation, cross-family review and a before/after
+    comparison, shared by Codex, Claude Code, GitHub Copilot, and Antigravity.
+    See the [examples and diagram](docs/multi-model-iteration-workflow.md#examples).
   - `skills/take-over-work` — take over an existing pull or merge request,
     branch, or agent handoff while preserving contributor authorship and
     co-author credit and independently verifying behavior, shared by Codex,

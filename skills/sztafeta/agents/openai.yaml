@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sztafeta"
+  short_description: "Conduct several models toward one product goal"
+  default_prompt: "Use $sztafeta to pick the best model for each change, have another family review it and compare the results."

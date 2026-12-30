@@ -151,6 +151,32 @@ assert.deepEqual(stackedR2.slots.map(s=>s.result.name),['opus','sol'])
 // Lightweight record --progress without --file
 assert.equal((await main(['record','--progress','close'])).phase,'closed')
 
+// After a completed T3 Code round, --base <last reviewed head> keeps the controller on the repair.
+// The reviewed part alone exceeds the diff transport limit, which a diff-only reviewer must not hit again.
+git('switch','-qc','moved-from-t3','main')
+writeFileSync('reviewed.txt','X'.repeat(1024 * 1024))
+git('add','reviewed.txt')
+const t3Head = commit('reviewed through T3 Code')
+const t3Repair = commit('repair after the T3 round')
+writeFileSync(intent,'Carried from T3 round 1: F1 missing boundary check')
+const moved = await main([...review,'--author','opus','--models','!neon','--base',t3Head,'--max-rounds','4'], (req,ctx) => {
+  assert.equal(ctx.base,t3Head)
+  assert.equal(ctx.head,t3Repair)
+  assert.doesNotMatch(ctx.patch,/reviewed\.txt/)
+  assert.match(ctx.focus,/F1 missing boundary check/)
+  return {verdict:'Still open'}
+})
+assert.equal(moved.round,1)
+// A later repair without recorded triage still starts at the T3 head, not at the branch point.
+const movedRepair = commit('second repair after the move')
+await main(review, (req,ctx) => {
+  assert.equal(ctx.base,t3Head)
+  assert.equal(ctx.head,movedRepair)
+  return {verdict:'Clean'}
+})
+assert.equal((await main(['status'])).maxRounds,4)
+writeFileSync(intent,'Review the committed change')
+
 // Mid-round panel change preserves charged attempts (cannot evade 3-attempt budget)
 git('switch','-qc','budget-preserve','main')
 commit('budget test')

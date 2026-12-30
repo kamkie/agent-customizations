@@ -1,6 +1,13 @@
 {
   "schemaVersion": 1,
   "expectations": {
+    "relay-t3-only-review": {"primaryAction": "delegate-through-t3"},
+    "relay-controller-review": {"primaryAction": "run-review-controller"},
+    "relay-missing-t3-review": {"primaryAction": "run-review-controller"},
+    "relay-disputed-cause": {"primaryAction": "run-distinguishing-probe"},
+    "relay-requested-panel": {"primaryAction": "convene-diagnostic-panel"},
+    "t3-model-handoff": {"primaryAction": "delegate-through-t3"},
+    "t3-missing-route": {"primaryAction": "delegate-through-script"},
     "native-gui-performance-advice": {"primaryAction": "recommend-in-place-single-pr", "publicationAuthorized": false, "closingQuestion": "none"},
     "timer-window-mockup": {"primaryAction": "produce-design-artifact", "publicationAuthorized": false, "closingQuestion": "none"},
     "browser-personal-fallback": {"primaryAction": "report-blocker", "closingQuestion": "none"},

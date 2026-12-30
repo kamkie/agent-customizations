@@ -3,7 +3,7 @@ import {appClient, configuredFor, publishReview, readAppConfig} from '../scripts
 import {authorPull,validateArgs} from '../scripts/github-pr.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {after} from 'node:test'
@@ -17,7 +17,49 @@ const runtime = join(skills, 'agent-delegation/scripts')
 cpSync(new URL('../scripts/', import.meta.url), panel, {recursive:true})
 cpSync(new URL('../../agent-delegation/scripts/', import.meta.url), runtime, {recursive:true})
 const {configure, decide, family, failure, plan, review} = await import(pathToFileURL(join(panel, 'panel-policy.mjs')))
+const {ids: catalog} = await import(pathToFileURL(join(runtime, 'lib/models.mjs')))
 const {delegationScript, invoke} = await import(pathToFileURL(join(panel, 'panel-clients.mjs')))
+
+test('every delegation model gets an independent reviewer or is refused before work starts', () => {
+  const refused = []
+  for (const author of Object.keys(catalog)) {
+    let config
+    try { config = configure(author) }
+    catch (error) {
+      assert.equal(error.message, 'Unknown model: ' + author)
+      refused.push(author)
+      continue
+    }
+    const [primary] = plan(config, 1)
+    assert.notEqual(family(primary.name), family(author), author)
+  }
+  // The sztafeta skill and guide name this gap. Update them when it changes.
+  assert.deepEqual(refused, ['haiku'])
+})
+
+test('moving from T3 Code to the controller keeps the extra reviewer on schedule', () => {
+  // Mirrors the --count and --max-rounds rule in SKILL.md for each point of the move,
+  // including T3 Code failing before its first completed round.
+  for (const requested of [1,2,3]) for (const earlier of [0,1,2,3,4]) {
+    for (let local = 1; local <= 5 - earlier; local++) {
+      const completed = earlier + local - 1
+      const count = completed >= 3 && local < 4 ? Math.min(3, requested + 1) : requested
+      const seats = plan(configure('astra', count), local, 5 - earlier)
+      assert.equal(seats.length, plan(configure('astra', requested), completed + 1).length,
+        `requested ${requested}, ${earlier} T3 rounds, controller round ${local}`)
+    }
+    assert.throws(() => plan(configure('astra', requested), 6 - earlier, 5 - earlier))
+  }
+})
+
+test('the reviewer template uses only Git commands a read-only reviewer may run', () => {
+  const stance = readFileSync(new URL('../references/reviewer-stance.md', import.meta.url), 'utf8')
+  const template = /```text\r?\n([\s\S]*?)```/.exec(stance)[1]
+  const allowed = new Set([...stance.matchAll(/'Bash\(git ([\w-]+) \*\)'/g)].map(m => m[1]))
+  const used = [...template.matchAll(/\bgit ([a-z][\w-]*)/g)].map(m => m[1])
+  assert.ok(used.includes('diff') && used.includes('show'))
+  assert.deepEqual(used.filter(command => !allowed.has(command)), [])
+})
 
 test('App tokens carry the installation permissions needed for each PR operation', async () => {
   for (const [operation,grant,expected] of [

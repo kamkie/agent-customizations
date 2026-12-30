@@ -294,32 +294,39 @@ describe('agent delegation', {concurrency: 4}, () => {
     const pushUrl = spawnSync('git', ['config', '--get', 'remote.origin.pushurl'], {cwd: repo, env: safeGitEnv, encoding: 'utf8', windowsHide: true})
     assert.equal(pushUrl.stdout.trim(), '')
 
-    const redact = createRedactor({...env, T3CODE_PASSWORD: '123456789', T3CODE_API_KEY: 'ab1xY',
+    const redact = createRedactor({...env, T3CODE_PASSWORD: '123456789', T3CODE_API_KEY: 'abc',
+      T3CODE_ZERO_PIN: '0000', T3CODE_PINNED_BRANCH: 'main',
       T3CODE_AUTH_ENABLED: '1', T3CODE_MAX_TOKENS: '4', T3CODE_AUTH_MODE: 'type',
-      T3CODE_DESKTOP_WS_URL: 'ws://user:pass-444@127.0.0.1:1234/?access_token=ws-tok-555&token=Bb%2Bc%3D%3D',
+      T3CODE_DESKTOP_WS_URL: 'ws://user:pass-444@127.0.0.1:1234/?access_token=ws-tok-555&%74oken=Bb%2Bc%3D%3D',
+      T3CODE_REL_URL: '/rpc?token=rel-tok-111', T3CODE_FRAG_URL: 'http://host/#/pair?token=frag-tok-222',
+      T3CODE_USER_URL: 'https://user-tok-333@example.invalid/',
       T3_ACP_MCP_HEADERS: 'Authorization: Basic hdr-basic-666\nX-API-Key: hdr-key-667',
-      T3_ACP_MCP_CALL: '{"token":"dummy-synthetic-777","scope":"read"}'})
-    assert.equal(redact('auth failed: tok-xyz-999 pw=123456789 key=ab1xY ws-tok-555 Bb+c== pass-444 hdr-basic-666 hdr-key-667'),
-      'auth failed: [REDACTED] pw=[REDACTED] key=[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]')
-    // Config flags and short numbers must never corrupt ordinary answers, line numbers or error classification.
-    assert.equal(redact('a.mjs:112 HTTP 429 type'), 'a.mjs:112 HTTP 429 type')
+      T3_ACP_MCP_CALL: '{"token":"dummy-synthetic-777","tokens":["arr-tok-888"],"credentials":{"value":"nested-999"},"headers":[{"name":"X-API-Key","value":"pair-101"}],"maxTokens":4096,"author":"main","pin":4400,"scope":"read"}'})
+    assert.equal(redact('auth failed: tok-xyz-999 pw=123456789 key=abc ws-tok-555 Bb+c== pass-444 hdr-basic-666 hdr-key-667 rel-tok-111 frag-tok-222 user-tok-333 arr-tok-888 nested-999 pair-101'),
+      'auth failed: [REDACTED] pw=[REDACTED] key=[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]')
+    // Config flags, non-secret words (author, maxTokens, pinned) and short numbers never corrupt ordinary answers.
+    assert.equal(redact('a.mjs:112 HTTP 429 type domain 4096'), 'a.mjs:112 HTTP 429 type domain 4096')
     // Reserialized structured JSON in text strings still redacts credential leaves.
     assert.doesNotMatch(redact('error: {"scope":"read","token":"dummy-synthetic-777"}'), /dummy-synthetic-777/)
-    // Non-secret booleans and numbers survive, while explicit numeric JSON credentials, structured objects and keys are redacted.
-    const sampleJson = '{"type":"result","is_error":true,"port":4400,"pin":123456789,"pw":"123456789","tok-xyz-999":{"nested":"ab1xY"},"input":{"scope":"read","token":"dummy-synthetic-777"}}'
+    // Non-secret booleans, exitCode:0, and port:4400 survive while secret fields, structured objects and keys are redacted.
+    const sampleJson = '{"type":"result","is_error":true,"exitCode":0,"port":4400,"pin":4400,"otherNum":123456789,"pw":"0000","tok-xyz-999":{"nested":"abc"}}'
     const redactedJson = JSON.parse(redactJsonLine(sampleJson, redact))
     assert.equal(redactedJson.is_error, true)
+    assert.equal(redactedJson.exitCode, 0)
     assert.equal(redactedJson.port, 4400)
     assert.equal(redactedJson.pin, '[REDACTED]')
+    assert.equal(redactedJson.otherNum, '[REDACTED]')
     assert.equal(redactedJson.pw, '[REDACTED]')
     assert.equal(redactedJson['[REDACTED]'].nested, '[REDACTED]')
-    assert.equal(redactedJson.input, '[REDACTED]')
     assert.equal(redactedJson['tok-xyz-999'], undefined)
 
-    // Failure classification runs before redaction so short secrets cannot alter retry classes.
+    // Failure classification ignores short status digits while redacting word-bearing secrets that would hijack failureKind.
     const authRetry = await run('claude', {}, {error: 'HTTP 401\nRetry-After: 7'}, {T3_ACP_MCP_AUTHORIZATION: '401'})
     assert.equal(authRetry.receipt.failureKind, 'access')
     assert.doesNotMatch(authRetry.receipt.error, /401/)
+    const wordSecret = await run('claude', {}, {error: 'ECONNRESET: demo-unauthorized-123'}, {T3CODE_PASSWORD: 'demo-unauthorized-123'})
+    assert.equal(wordSecret.receipt.failureKind, 'transient')
+    assert.doesNotMatch(wordSecret.receipt.error, /demo-unauthorized-123/)
 
     // JSON-escaped secrets (quotes and backslashes) are redacted inside valid JSONL diagnostics and failure receipts.
     const jsonSecret = '{"token":"dummy\\synthetic-777"}'
@@ -388,15 +395,17 @@ describe('agent delegation', {concurrency: 4}, () => {
       assert.equal(JSON.parse(brokenStderr.stdout).status, 'completed')
     }
 
-    // Stream-callback throws (including falsy values, null-proto objects, and revoked proxies) stop the child and reject cleanly.
+    // Stream-callback throws (falsy values, null-proto objects, revoked proxies, throwing Error proxies) stop the child and reject with a plain Error.
     const revoked = Proxy.revocable({}, {})
     revoked.revoke()
-    for (const thrown of [Object.assign(Error('no space left on device'), {code: 'ENOSPC'}), null, false, 0, '', Object.create(null), revoked.proxy]) {
+    const throwingErrorProxy = new Proxy(new Error('boom'), {get() { throw new TypeError('trap') }})
+    for (const thrown of [Object.assign(Error('no space left on device'), {code: 'ENOSPC'}), null, false, 0, '', Object.create(null), revoked.proxy, throwingErrorProxy]) {
       await assert.rejects(
         runProcess({command: process.execPath, prefix: [fakeCli], batch: false}, ['-p'], {
           cwd: repo, env: {...baseEnv, FAKE: JSON.stringify({text: polish})},
           onLine() { throw thrown },
         }),
+        error => error instanceof Error && typeof error.message === 'string',
       )
     }
     const blockedLogDir = join(box, 'blocked-claude-config', 'logs', 'agent-delegation')

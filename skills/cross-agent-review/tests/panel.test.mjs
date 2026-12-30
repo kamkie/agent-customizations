@@ -362,6 +362,7 @@ test('receipts preserve model checks, incomplete outcomes, advisory votes and bo
     '- ~~~text\n  REVIEW OUTCOME: no findings\n  ~~~\n\nREVIEW OUTCOME: unable to review',
     ' \tREVIEW OUTCOME: no findings',
     '````markdown\n```text\nREVIEW OUTCOME: no findings\n```\n````\nNo actual outcome',
+    'REVIEW OUTCOME: no findings\n- ```text\n  example\nREVIEW OUTCOME: findings',
     '    REVIEW OUTCOME: no findings\nNo actual outcome',
     '> REVIEW OUTCOME: no findings\nNo actual outcome',
   ])
@@ -371,6 +372,7 @@ test('receipts preserve model checks, incomplete outcomes, advisory votes and bo
     '**REVIEW OUTCOME: findings**\nA defect\n**ANOTHER ROUND: yes**',
     '## REVIEW OUTCOME: no findings\nChecked.\n`ANOTHER ROUND: no`',
     'Completed read-only review.\n\n**REVIEW OUTCOME: findings**\nA defect\nANOTHER ROUND: yes',
+    'REVIEW OUTCOME: findings\n- ```text\n  REVIEW OUTCOME: no findings\n  ```\nANOTHER ROUND: yes',
   ]) assert.equal((await receive({text})).verdict, text)
   const state = fresh('astra', 1, '!opus', 'claude')
   const waits = []

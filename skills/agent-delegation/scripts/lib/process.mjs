@@ -69,9 +69,11 @@ function lineReader(onLine) {
 
 function toError(value) {
   try {
-    if (value instanceof Error) return value
-    return Error(String(value))
-  } catch { return Error('Stream callback failed') }
+    const isErr = value instanceof Error
+    const err = new Error(isErr ? String(value.message) : String(value))
+    if (isErr && typeof value.code === 'string') err.code = value.code
+    return err
+  } catch { return new Error('Stream callback failed') }
 }
 
 // Resolves for every exit code. The caller reads the outcome from the output.

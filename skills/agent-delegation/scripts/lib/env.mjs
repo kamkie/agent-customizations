@@ -36,7 +36,10 @@ const nameParts = [...new Set([...keyKinds, ...credentialWords, ...configSuffixW
 const genericUsers = new Set(['user', 'root', 'admin', 'git'])
 const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
 const trivialLiteral = /^(true|false|null|\d+)$/i
-const diagnosticWord = /^(?:unauthenticated|authentication|unauthori[sz]ed|forbidden|billing|status|retry-after|reached|credits|timed? ?out|ECONNRESET|temporar(?:y|ily)?|unavailable)$/i
+// Whole phrases that classifyFailure reads, so masking them could change a retry decision.
+const diagnosticPhrase = new RegExp('^(?:unauthenticated|authentication|unauthori[sz]ed|forbidden|billing|status|retry-after|reached|credits|timed? ?out|' +
+  'ECONNRESET|temporar(?:y|ily)?|unavailable|quota|(?:rate|usage).limit|limit reached|out of credits|not logged in|invalid api key|missing scope|' +
+  '(?:HTTP(?:/[\\d.]+)?|status(?: code)?)[ :]+\\d{3})$', 'i')
 
 const givenWords = 'provided|supplied|given|received|entered|submitted|specified|configured|passed|sent|used|value|is|was'
 
@@ -258,7 +261,7 @@ export function createRedactor(env = process.env) {
     // prose, versions or status codes, with punctuation around them. Only
     // redact these at credential boundaries.
     const core = trimmed.replace(/^[-"'(\[]+|[.,;:!?)\]"']+$/g, '')
-    if (trimmed.length < 4 || trimmed.length <= 7 && core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticWord.test(trimmed)) {
+    if (trimmed.length < 4 || trimmed.length <= 7 && core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticPhrase.test(core)) {
       if (explicit) for (const form of forms) contextualSecrets.add(form)
       return
     }

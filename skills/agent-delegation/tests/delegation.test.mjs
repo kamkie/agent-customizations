@@ -534,7 +534,7 @@ describe('agent delegation', {concurrency: 4}, () => {
   })
 
   test('T3 longer punctuated credentials are masked anywhere', () => {
-    for (const secret of ['abcde!!!!!', 'Tom!!!!!!!', '?!?!?!?!', 'billing!']) {
+    for (const secret of ['abcde!!!!!', 'Tom!!!!!!!', '?!?!?!?!', 'demo-unauthorized!']) {
       const redact = createRedactor({T3CODE_PASSWORD: secret})
       assert.equal(redact(`Rejected ${secret} ${JSON.stringify({note: secret})}`), 'Rejected [REDACTED] {"note":"[REDACTED]"}')
     }
@@ -598,6 +598,19 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(short('["--","--password","abc"]'), '["--","--password","abc"]')
     const prose = createRedactor({T3_ACP_MCP_CALL: '{"messages":["token: expired while waiting","password reset"]}'})
     assert.equal(prose('expired while waiting'), 'expired while waiting')
+  })
+
+  test('T3 credentials that look like diagnostics need a credential label', () => {
+    for (const [secret, kind] of [['ECONNRESET!', 'transient'], ['Unauthorized.', 'access'], ['billing!', 'access'], ['"forbidden"', 'access'],
+      ['rate limit', 'quota'], ['HTTP 403', 'access'], ['not logged in.', 'access'], ['quota', 'quota']]) {
+      const redact = createRedactor({T3CODE_API_KEY: secret})
+      const message = `Worker failed: ${secret}`
+      assert.equal(redact(message), message)
+      assert.equal(errors.classifyFailure(redact.forClassify(message)).kind, kind)
+      const labelled = value => `X-API-Key: ${value}\n${JSON.stringify({apiKey: value})}`
+      assert.equal(redact(labelled(secret)), labelled('[REDACTED]'))
+      assert.equal(errors.classifyFailure(redact.forClassify('worker crashed\n' + labelled(secret))).kind, 'failed')
+    }
   })
 
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {

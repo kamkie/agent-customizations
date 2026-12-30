@@ -17,6 +17,8 @@ For an explicit CLI request or a session that must appear in a desktop app, use 
 
 The scripts never call T3 Code tools. A local delegate inherits your environment, including any T3 Code access, except with `diff-only`, which removes the T3 Code token and all `GIT_*` variables.
 
+The local runner masks T3 tokens from `T3_ACP_MCP_AUTHORIZATION` and `T3_MCP_BEARER_TOKEN` in answers, saved output, error messages and logs. It also checks `T3_*` and `T3CODE_*` variables with credential suffixes (`_AUTHORIZATION`, `_TOKEN`, `_SECRET`, `_PASSWORD`, `_API_KEY`) and Bearer or Basic tokens in their `_HEADERS` values. It replaces exact matches of at least eight characters with `[REDACTED]` in plain text, JSON strings and `encodeURIComponent` output. Other environment variables pass through without this masking.
+
 ## Pick the access
 
 `auto` is the default. A client that cannot enforce a profile refuses it.

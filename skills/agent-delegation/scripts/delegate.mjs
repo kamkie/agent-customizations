@@ -139,9 +139,8 @@ export async function runAssignment(options, {env = process.env, log = stderrLog
     }
     receipt.status = 'completed'
   } catch (error) {
-    const rawError = String(error?.message || error)
-    const failure = receipt.status === 'rejected' ? {kind: 'failed'} : classifyFailure(redact.forClassify(rawError))
-    receipt.error = redact(rawError)
+    receipt.error = redact(String(error?.message || error))
+    const failure = receipt.status === 'rejected' ? {kind: 'failed'} : classifyFailure(receipt.error)
     receipt.failureKind = failure.kind
     receipt.retryAfterSeconds = failure.retryAfterSeconds ?? null
     safeLog('Failed: ' + receipt.error)

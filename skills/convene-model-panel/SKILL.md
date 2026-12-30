@@ -74,7 +74,11 @@ For native models use the runtime's pinned worker and save its final reply
 to `round-<n>/reply-<member>.md`. For requested standalone sessions have each
 session write its own reply file.
 
-**External members:** Load `managed-jobs` for `$jobs` and its sibling `Start-AgentJob.ps1`. Set `$lifetime` to the runtime's Session or Persistent value. Use `ClaudePanel` with the installed `claude-runner` or `CodexPanel` with `codex-app-review`. Keep the exchange folder inside the working directory for Claude.
+**Cross-model members:** In T3 Code use the shared delegation workflow per seat.
+Send the same brief and save each returned reply in the round folder.
+For CLI fallback load `managed-jobs` for `$jobs` and its sibling `Start-AgentJob.ps1`.
+Use the role and lifetime in the runtime section. Keep the exchange folder
+inside the working directory for Claude.
 
 ```powershell
 $n = 1
@@ -85,12 +89,12 @@ $prompt = "You are the $member panelist. Read $round/brief.md and reply in the f
 $launch = Join-Path (Split-Path $jobs) 'Start-AgentJob.ps1'
 $inputPath = "$round/prompt-$member.txt"
 Set-Content -LiteralPath $inputPath -Value $prompt -Encoding utf8NoBOM
-& $launch -Role '<ClaudePanel or CodexPanel>' -Model '<model-id>' -Lifetime $lifetime `
+& $launch -Role '<external-role>' -Model '<model-id>' -Lifetime $lifetime `
     -Name "panel-<topic>-$member" -WorkingDirectory $workdir -PromptFile $inputPath `
     -OutputFile "$round/reply-$member.md"
 ```
 
-Record the job ID and the provider ID from `Thread ready:` or `[claude-runner] session:`.
+Record the job ID and the provider ID from `Thread ready:` or the session line.
 For a continuation add `-Resume` with the provider ID. If a Codex thread
 has an active writer, start fresh with the member's earlier replies. Claude
 defaults to Read, Glob and Grep. Use `-AllowedTools` for additional diagnostic

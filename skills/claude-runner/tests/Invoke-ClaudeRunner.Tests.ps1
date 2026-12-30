@@ -270,7 +270,8 @@ try { [Console]::OpenStandardInput().CopyTo($stream) } finally { $stream.Dispose
 $args | ConvertTo-Json -Compress | Add-Content -LiteralPath $env:FAKE_CLAUDE_ARGS_LOG
 (Get-Location).Path | Set-Content -LiteralPath $env:FAKE_CLAUDE_CWD
 [Console]::Error.WriteLine('native stderr marker')
-[Console]::Out.WriteLine($env:FAKE_CLAUDE_EVENT)
+$raw = [Text.Encoding]::UTF8.GetBytes($env:FAKE_CLAUDE_EVENT + [Environment]::NewLine)
+[Console]::OpenStandardOutput().Write($raw, 0, $raw.Length)
 exit [int]$env:FAKE_CLAUDE_EXIT
 '@ | Set-Content -LiteralPath $nativeMock -Encoding utf8NoBOM
     '@echo off', ('"{0}" -NoProfile -File "%~dp0capture.ps1" %*' -f (Get-Command pwsh).Source), 'exit /b %errorlevel%' |
@@ -336,8 +337,16 @@ exit $LASTEXITCODE
     Assert-True ($failed.ExitCode -eq 23 -and !(Test-Path -LiteralPath $reply)) 'Failed process published a reply.'
     $env:FAKE_CLAUDE_EXIT = '0'
     $env:FAKE_CLAUDE_EVENT = '{"type":"result","result":"old"}' + "`n" + '{"type":"result","result":"żółć"}'
-    $ok = Invoke-RunnerProcess $replyArgs
-    Assert-True ($ok.ExitCode -eq 0 -and [IO.File]::ReadAllText($reply) -ceq 'żółć') "Missing last reply: $($ok.Output)"
+    $encodingTest = Join-Path $testRoot 'encoding.ps1'
+    @'
+param($runner, $brief, $workdir, $config, $reply)
+[Console]::OutputEncoding = [Text.Encoding]::ASCII
+& $runner -PromptFile $brief -WorkingDirectory $workdir -ClaudeConfigDirectory $config -OutputFile $reply
+if ([Console]::OutputEncoding.CodePage -ne 20127) { throw 'Output encoding was not restored.' }
+exit $LASTEXITCODE
+'@ | Set-Content -LiteralPath $encodingTest -Encoding utf8NoBOM
+    $output = & pwsh -NoProfile -File $encodingTest $runner $promptPath $nativeTarget $claudeConfig $reply 2>&1
+    Assert-True ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllText($reply) -ceq 'żółć') "Missing last reply: $output"
     $existing = Invoke-RunnerProcess $replyArgs
     Assert-True ($existing.ExitCode -ne 0) 'Overwrote an existing reply.'
     $second = Join-Path $testRoot 'round two.md'

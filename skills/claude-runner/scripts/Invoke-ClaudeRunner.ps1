@@ -573,8 +573,10 @@ $writer = [System.IO.StreamWriter]::new($LogPath, $shouldAppendLog, $utf8NoBom)
 $hadClaudeConfigDirectory = Test-Path Env:CLAUDE_CONFIG_DIR
 $previousClaudeConfigDirectory = $env:CLAUDE_CONFIG_DIR
 $previousEntrypoint = $env:CLAUDE_CODE_ENTRYPOINT
+$previousOutputEncoding = [Console]::OutputEncoding
 
 try {
+    [Console]::OutputEncoding = $utf8NoBom
     $env:CLAUDE_CONFIG_DIR = $resolvedClaudeConfigDirectory
     if ($Entrypoint) {
         $env:CLAUDE_CODE_ENTRYPOINT = $Entrypoint
@@ -602,6 +604,7 @@ try {
     }
 } finally {
     $writer.Dispose()
+    [Console]::OutputEncoding = $previousOutputEncoding
     if ($hadClaudeConfigDirectory) {
         $env:CLAUDE_CONFIG_DIR = $previousClaudeConfigDirectory
     } else {

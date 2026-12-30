@@ -384,6 +384,12 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(redact(denied), denied)
     assert.equal(errors.classifyFailure(redact.forClassify('billing-admin not permitted')).kind, 'access')
     for (const secret of ['scoped-token-1', 'actual-secret', 'extra-secret']) assert.equal(redact(secret), '[REDACTED]')
+    const metadata = {statusMessage: 'billing account suspended', token: 'nested-token-123'}
+    for (const env of [{T3CODE_CREDENTIALS: JSON.stringify({metadata})}, {T3CODE_TOKEN_METADATA: JSON.stringify(metadata)}]) {
+      const nested = createRedactor(env)
+      assert.equal(nested('billing account suspended nested-token-123'), 'billing account suspended [REDACTED]')
+      assert.equal(errors.classifyFailure(nested.forClassify('billing account suspended')).kind, 'access')
+    }
   })
 
   test('T3 literal and punctuated short credentials are masked in context without hiding status codes or versions', () => {

@@ -28,7 +28,7 @@ const isSecretWord = word => credentialWords.has(word) || /(?:token|secret|passw
 const configSuffixWords = new Set(['enabled', 'disabled', 'mode', 'count', 'limit', 'max', 'min', 'timeout', 'port',
   'level', 'debug', 'verbose', 'format', 'length', 'size', 'window', 'budget', 'usage', 'type', 'kind',
   'name', 'names', 'path', 'dir', 'file', 'branch', 'author', 'scope', 'scopes', 'scheme', 'algorithm',
-  'issuer', 'audience', 'ttl', 'expiry', 'expires', 'expiresin', 'prefix', 'suffix'])
+  'issuer', 'audience', 'ttl', 'expiry', 'expires', 'expiresin', 'prefix', 'suffix', 'meta', 'metadata'])
 const tokenCountPrefixes = new Set(['max', 'min', 'total', 'input', 'output', 'prompt', 'completion', 'context', 'cache', 'cached', 'reasoning'])
 // Everything a fused name may be made of, longest first.
 const nameParts = [...new Set([...keyKinds, ...credentialWords, ...configSuffixWords, ...tokenCountPrefixes, 'refresh', 'id', 'ids'])]
@@ -90,6 +90,9 @@ function isSecretKey(name, insideSecret = false) {
   return insideSecret || words.some(isSecretWord) ||
     name.toLowerCase().split(/[^a-z0-9]+/).some(w => splitFused(w.replace(/\d+$/, '')).some(isSecretWord))
 }
+
+// The value of T3CODE_TOKEN_METADATA is not a credential, but may contain named ones.
+const mayNestT3Secrets = name => /^(T3_|T3CODE_)/i.test(name) && nameWords(name).some(isSecretWord)
 
 function isExplicitT3Secret(name) {
   return /^T3_ACP_MCP_AUTHORIZATION$/i.test(name) || (/^(T3_|T3CODE_)/i.test(name) && isSecretKey(name))
@@ -223,8 +226,8 @@ export function createRedactor(env = process.env) {
     if (typeof raw !== 'string' || !raw) continue
     const explicit = isExplicitT3Secret(key)
     const contextual = !explicit && t3ContextualSecret.test(key) && raw.length >= 6 && !trivialLiteral.test(raw.trim())
-    if (!explicit && !contextual) continue
-    addTextSecret(raw, {explicit})
+    if (!explicit && !contextual && !mayNestT3Secrets(key)) continue
+    if (explicit || contextual) addTextSecret(raw, {explicit})
     // Extract Bearer / Basic tokens and credential-named HTTP headers.
     for (const match of raw.matchAll(/\b(?:Bearer|Basic)\s+([^\s"',;]+)/gi)) addTextSecret(match[1], {explicit: true})
     for (const line of raw.split(/\r?\n/)) {
@@ -263,7 +266,7 @@ export function createRedactor(env = process.env) {
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       const root = parseNodes(trimmed)
       if (root) {
-        exactJson.add(canonicalJson(root).get(root))
+        if (explicit || contextual) exactJson.add(canonicalJson(root).get(root))
         walkNodes(root, explicit, ({value}, sensitive) => {
           if (sensitive && (typeof value === 'string' || Number.isFinite(value))) addTextSecret(String(value), {explicit: true})
         })

@@ -519,6 +519,66 @@ test('literal markup in code spans cannot create a declaration or a conflict', a
   await assert.rejects(receive(header + '\nExample: `<br>`<br>REVIEW OUTCOME: findings'), /review outcome/)
 })
 
+test('multiline literals stay intact across indented lines and leave later conflicts visible', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: no findings'
+  const conflict = 'REVIEW OUTCOME: findings'
+  for (const example of ['Example: `payload\n' + conflict + '\n    continued literal`',
+    'Example: ``payload `\n' + conflict + '\n---\nend``',
+    'Example:\n`\n' + conflict + '\n`',
+    'Example:\n<code>\n' + conflict + '\n</code>',
+    'Example: <code>\n' + conflict + '\n</code>',
+    'Example: <CODE\r\n    title="a > b"><br>\r\n' + conflict + '\r\n    </CODE>']) {
+    await assert.rejects(receive(example), /review outcome/)
+    await assert.rejects(receive(example + '\n\nREVIEW OUTCOME: unable to review'), /review outcome/)
+    const text = header + '\n' + example
+    assert.equal((await receive(text)).verdict, text)
+    await assert.rejects(receive(text + '\n' + conflict), /review outcome/)
+    await assert.rejects(receive(text + '<br>' + conflict), /review outcome/)
+  }
+})
+
+test('literal examples cannot lend an outcome across a paragraph break', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: no findings'
+  const conflict = 'REVIEW OUTCOME: findings'
+  for (const [open, close] of [['`', '`'], ['<code>', '</code>']]) {
+    const example = 'Example: ' + open + 'payload\n' + conflict + '\n \t\nend' + close + '\n' + conflict
+    await assert.rejects(receive(example), /review outcome/)
+    const text = header + '\n' + example
+    assert.equal((await receive(text)).verdict, text)
+    for (const formatted of [open + conflict + close, 'REVIEW OUTCOME: ' + open + 'no\nfindings' + close]) {
+      assert.equal((await receive(formatted)).verdict, formatted)
+    }
+  }
+})
+
+test('embedded multiline tags keep adjacent declarations in the same paragraph', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: no findings'
+  for (const wrapped of ['Summary <span\n    title="example">done</span>\nREVIEW OUTCOME: findings',
+    'REVIEW OUTCOME: <strong\n    class="status">unable to review</strong>',
+    'Summary <span\ntitle="a > b">done</span><br\n    />REVIEW OUTCOME: findings',
+    'REVIEW <em\n    title="`token`">OUTCOME:</em> <strong\n    >findings</strong>']) {
+    await assert.rejects(receive(header + '\n' + wrapped), /review outcome/)
+    const body = header + '\n\n' + wrapped
+    assert.equal((await receive(body)).verdict, body)
+  }
+})
+
+test('multiline tags count nonblank source lines including any Setext underline', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  for (const gap of ['\n\n', '\r\n \t\r\n\r\n']) {
+    const header = '<strong title="a' + gap + 'b">REVIEW OUTCOME: no findings</strong>'
+    for (const [prefix, ending] of [[4, ''], [3, '\n==='], [3, '\n---']]) {
+      const sixth = '# Intro\n'.repeat(prefix) + header + ending
+      assert.equal((await receive(sixth)).verdict, sixth)
+      await assert.rejects(receive('# Intro\n' + sixth), /review outcome/)
+      await assert.rejects(receive(sixth + '\nREVIEW OUTCOME: findings'), /review outcome/)
+    }
+  }
+})
+
 test('a multiline HTML opener separates body examples from the header', async () => {
   const receive = text => invoke(request, context, () => ({...completed, text}))
   const header = 'REVIEW OUTCOME: no findings'

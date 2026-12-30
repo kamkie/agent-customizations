@@ -78,10 +78,12 @@ const blockTag = new RegExp('^(?:address|article|aside|base|basefont|blockquote|
   'textarea|tfoot|th|thead|title|tr|track|ul)$', 'i')
 
 // Match a tag name and complete attributes, including quoted values containing >.
-const htmlTag = /<([a-z][a-z0-9-]*)(?:\s+[a-z_:][a-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>|<\/([a-z][a-z0-9-]*)\s*>/i
+const attributes = /(?:\s+[a-z_:][a-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*/
+const htmlTag = new RegExp('<([a-z][a-z0-9-]*)' + attributes.source + '/?>|</([a-z][a-z0-9-]*)\\s*>', 'i')
 const openingTag = new RegExp(htmlTag.source, 'iy')
 const codeSpan = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/
-const inline = new RegExp([/\\[\\<`]/, codeSpan, htmlTag, /[*_`#]|\\?\n/].map(re => re.source).join('|'), 'gi')
+const codeElement = new RegExp('<code' + attributes.source + '>' + /([\s\S]*?)<\/code\s*>/.source)
+const inline = new RegExp([/\\[\\<`]/, codeSpan, codeElement, htmlTag, /[*_`#]|\\?\n/].map(re => re.source).join('|'), 'gi')
 
 function headerKind(raw, line, paragraphOpen) {
   if (!line) return 'blank'
@@ -94,91 +96,102 @@ function headerKind(raw, line, paragraphOpen) {
   return 'prose'
 }
 
-// Wait for the end of a paragraph: a Setext underline makes the entire
-// paragraph one heading, even when a line inside it looks like a declaration.
-function* openingHeader(verdict) {
-  let paragraph = []
-  let tagEnd = 0
-  const source = String(verdict ?? '').replace(/\r\n?/g, '\n') + '\n\n'
-  for (const line of source.matchAll(/([^\n]*)\n/g)) {
-    const raw = line[1]
-    const text = raw.trim()
-    // A wrapped tag can include quoted attributes, indentation and a closing
-    // angle bracket on its own line. Classify the complete opener once.
-    let kind = line.index < tagEnd ? 'prose' : headerKind(raw, text, paragraph.length > 0)
-    if (line.index >= tagEnd && kind === 'prose' && text.startsWith('<')) {
-      openingTag.lastIndex = line.index + raw.indexOf('<')
-      const tag = openingTag.exec(source)
-      if (tag) {
-        tagEnd = openingTag.lastIndex
-        if (blockTag.test(tag[1] || tag[2]) || (!paragraph.length && /^[^\S\n]*\n/.test(source.slice(tagEnd)))) kind = 'body'
-      }
+// Consume complete spans before classifying another source line. A literal
+// contributes plain text, a break adds a visible line, and only nonblank
+// source lines advance the position used for the six-line limit.
+function inlineLine(source, start, count, lines) {
+  let text = ''
+  let pos = start
+  inline.lastIndex = start
+  for (let match; (match = inline.exec(source));) {
+    const [token, , literal, code, open, close] = match
+    const name = (open || close)?.toLowerCase()
+    const content = literal ?? code
+    text += source.slice(pos, match.index)
+    pos = inline.lastIndex
+    // A delimiter in a later paragraph cannot extend the opening header.
+    const gap = content?.match(/\n[^\S\n]*\n/)
+    if (gap) {
+      lines.push({text:text + '<code>', count})
+      return match.index + token.indexOf(content) + gap.index + 1
     }
-    if (kind === 'prose') {
-      paragraph.push(text)
-      continue
-    }
-    if (kind === 'underline') {
-      yield {kind:'heading', text:paragraph.join('\n'), count:paragraph.length + 1}
-    } else {
-      if (paragraph.length) yield {kind:'prose', text:paragraph.join('\n'), count:paragraph.length}
-      if (kind === 'body') return
-      yield {kind, text}
-    }
-    paragraph = []
+    count += token.match(/\n(?=[^\S\n]*\S)/g)?.length ?? 0
+    if (token.endsWith('\n') || name === 'br') {
+      lines.push({text, count})
+      if (token.endsWith('\n')) return pos
+      text = ''
+    } else if (content !== undefined) {
+      // Delimiters on separate lines enclose an example. Inline formatting
+      // can still wrap all or part of an actual declaration.
+      text += /^[^\S\n]*\n/.test(content) && /\n[^\S\n]*$/.test(content) ? '<code>' : content.replace(/\n/g, ' ')
+    } else if (token.startsWith('\\')) text += token
+    else if (name && !/^(?:a|b|strong|i|em|u|span|code|mark|small|sub|sup|ins)$/.test(name)) text += '<' + name + '>'
   }
 }
 
-// Match literal spans before interpreting markup. Map each visible line back
-// to its source line: a break adds a visible line, a wrapped tag only a physical one.
-function declarations(text, heading) {
-  let physical = 1
-  const ends = []
-  let clean = text.replace(inline, (tag, ticks, literal, open, close) => {
-    if (tag.endsWith('\n')) {
-      ends.push(physical++)
-      return '\n'
+// Wait for the end of a paragraph: a Setext underline makes the entire
+// paragraph one heading, even when a line inside it looks like a declaration.
+function* openingHeader(verdict) {
+  const source = String(verdict ?? '').replace(/\r\n?/g, '\n') + '\n\n'
+  let lines = []
+  let count = 0
+  for (let start = 0; start < source.length;) {
+    const end = source.indexOf('\n', start)
+    const raw = source.slice(start, end)
+    const text = raw.trim()
+    let kind = headerKind(raw, text, lines.length > 0)
+    if (kind === 'prose' && text.startsWith('<')) {
+      openingTag.lastIndex = start + raw.indexOf('<')
+      const tag = openingTag.exec(source)
+      if (tag && (blockTag.test(tag[1] || tag[2]) ||
+          (!lines.length && /^[^\S\n]*\n/.test(source.slice(openingTag.lastIndex))))) kind = 'body'
     }
-    if (tag.startsWith('\\')) return tag
-    physical += tag.split('\n').length - 1
-    if (ticks) return literal.replace(/\n/g, ' ')
-    if (!open && !close) return ''
-    const name = (open || close).toLowerCase()
-    if (name === 'br') {
-      ends.push(physical)
-      return '\n'
+    if (kind === 'prose') {
+      start = inlineLine(source, start, count + 1, lines)
+      count = lines.at(-1).count
+      continue
     }
-    return /^(?:a|b|strong|i|em|u|span|code|mark|small|sub|sup|ins)$/.test(name) ? '' : '<' + name + '>'
-  })
-  ends.push(physical)
-  if (heading) clean = clean.replace(/\n/g, ' ')
+    if (kind === 'underline') {
+      yield {kind:'heading', lines, count:++count}
+    } else {
+      if (lines.length) yield {kind:'prose', lines, count}
+      if (kind === 'body') return
+      lines = []
+      if (text) count++
+      if (kind === 'heading') inlineLine(raw + '\n', 0, count, lines)
+      yield {kind, lines, count}
+    }
+    start = end + 1
+    lines = []
+  }
+}
+
+function declarations(lines, heading) {
+  const clean = lines.map(line => line.text).join(heading ? ' ' : '\n')
   const pattern = /^[^\S\n]*REVIEW\s+OUTCOME\s*:\s*(findings|no\s+findings|unable\s+to\s+review)\.?[^\S\n]*$/gim
   const matches = [...clean.matchAll(pattern)]
   const first = matches[0]
-  const firstLine = first && ends[clean.slice(0, first.index + first[0].length).split('\n').length - 1]
+  const firstLine = first && lines[clean.slice(0, first.index + first[0].length).split('\n').length - 1].count
   return {firstLine, outcomes:matches.map(m => m[1].toLowerCase().replace(/\s+/g, ' '))}
 }
 
 // The first declaration must fit in six nonblank lines. Check the rest of the
 // opening prose for conflicts, stopping before examples in the body.
 function reviewOutcome(verdict) {
-  let headerLines = 0
   let declared = null
   let hadProse = false
-  for (const {kind, text, count = 1} of openingHeader(verdict)) {
+  for (const {kind, lines, count} of openingHeader(verdict)) {
     if (kind === 'blank') {
       if (declared || hadProse) break
       continue
     }
     if (kind === 'rule') {
       if (declared) break
-      headerLines += count
       continue
     }
-    const {outcomes, firstLine} = declarations(text, kind === 'heading')
+    const {outcomes, firstLine} = declarations(lines, kind === 'heading')
     const used = kind === 'heading' ? count : firstLine ?? count
-    if (!declared && headerLines + used > 6) return null
-    headerLines += count
+    if (!declared && used > 6) return null
     if (declared && kind === 'heading' && !outcomes.length) break
     if (kind === 'prose') hadProse = true
     for (const outcome of outcomes) {

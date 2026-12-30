@@ -22,24 +22,32 @@ For proposals, replace the part and version with `proposals` in the progress lin
 
 ## Write the round brief
 
-Write one shared brief with the file tool. Keep it fixed after launch. A correction starts a new round. Include the user's goal, constraints, prior decisions, scope, source locations and reply format. Distinguish observed symptoms and verified facts from recollections, assumed causes and suggested fixes. Panelists advise through their own replies and leave source files unchanged.
-
-In every round invite members to question the user's ideas, earlier decisions and framing of the problem. Ask what outcome matters, what the evidence establishes and what alternative explanations fit. A member who sees a gap should include it in their proposal or review feedback, explain its impact and give supporting evidence or a way to test it.
-
-### Match the brief to the current stage
-
-Infer the stage from the conversation, available artifacts and the question the user wants answered. State it in the brief and revisit it as evidence changes.
-
-- **Gathering requirements.** Share the observed problem, affected people, workflows and known constraints. Ask each member to investigate needs and alternative explanations, propose a problem statement and measurable success criteria, and identify missing evidence. Separate questions they can research from choices only the user can make. Bring the competing interpretations and open requirements to the user before narrowing the design.
-- **Designing from requirements.** When the goal is clear and the user wants fresh solutions, ask each member to develop their own design. Explain how it works, how it meets the requirements, what supports its feasibility and what risks and trade-offs it introduces.
-- **Preliminary solution.** When the user wants to examine an existing idea, include it as a hypothesis with its rationale and original requirements. Ask each member to test whether it addresses the verified problem, check feasibility and counterexamples, and compare their own approach with keeping, changing or replacing the idea. When the root problem or need is not established yet, step back to diagnose and reframe the underlying problem (or propose how to verify it) before designing around the suggested fix. Use a proposal round rather than a draft-approval review round unless the user asks for approval.
-- **Implementation problem.** Share expected and actual behavior, the relevant code and version, reproduction steps, logs, tests and attempts already made. Ask each member to trace the failure independently, reproduce it where feasible and distinguish a local defect from a design or requirements issue. Request evidence for the cause, a repair and a regression check. If uncertain, propose a diagnostic that distinguishes plausible causes and explain how each result affects the fix.
+Write one fixed brief per round. Include the goal, constraints, prior decisions,
+scope, sources and reply format. Separate observations from assumptions and
+proposed fixes. Ask members to challenge the framing and earlier decisions,
+explain the impact of gaps and cite evidence or a test. Give all members the
+same access to the original evidence. Collect advice in separate replies and
+keep the source unchanged. Corrections start a new round.
 
 ### Proposal round
 
-Describe the problem in the user's terms. Give each member the same original evidence and access to relevant files or tools. Start independent rounds in fresh contexts. Leave the coordinator's preferred answer and other members' replies out of the launch context. Include an existing solution when it is the subject of investigation. For a fresh search for alternatives, start from the problem even if the coordinator has already drafted a solution.
+State the current stage and revisit it as evidence changes. Ask what each
+member checked, remaining uncertainty, next steps and trade-offs. Include
+material under assessment and honor the requested number of options.
 
-Ask for the stage-specific findings above, what each member checked, remaining uncertainties, their proposed next step and its trade-offs. Honor any requested number of options. For independent opinions on existing material, supply the material and ask each member for their own assessment.
+- **Requirements:** Describe symptoms, affected users, workflows and constraints.
+  Ask for competing needs, causes, success measures and missing evidence.
+  Separate researchable gaps from user decisions and present alternatives
+  before narrowing the design.
+- **Fresh design:** Give requirements and ask for independent designs,
+  feasibility evidence, risks and trade-offs. Keep your own draft private.
+- **Existing idea:** Test the idea and its rationale against the original need,
+  counterexamples and alternatives including keeping, changing or replacing
+  it. Diagnose an uncertain need first. Use proposals unless approval was requested.
+- **Implementation failure:** Share expected and actual behavior, revision,
+  reproduction, logs, tests and attempts. Ask for independent reproduction,
+  local versus design causes, a repair and a regression check. For uncertain
+  causes request a distinguishing test and the decision for each outcome.
 
 ### Review round
 
@@ -56,23 +64,37 @@ Give changes, not a rewrite.
 
 ## Launch the members
 
-Start every member of a round in parallel with the same brief. No member reads another member's reply. The launch prompt is one plain line: the member's role, the brief path, and how to deliver the reply. Everything else belongs in the brief.
+Launch in parallel with one line naming the role, brief path and reply
+format. Keep other replies and the coordinator's preference out of each
+context. Start fresh for proposals and the first draft review. Resume each
+member's own context for follow-up reviews or when the user requests prior
+reasoning on a proposal. If unavailable, restart on the same model.
 
-- **Proposal rounds:** Start each independent proposal round in fresh contexts by default. Resume each member's own subagent or CLI session only when the user asks to continue a proposal round with members' prior reasoning, while keeping members isolated from each other's replies.
-- **Proposals to draft review:** Start fresh when moving from proposals to draft review so each member assesses the shared draft on its merits.
-- **Follow-up review rounds:** Resume the same subagent or CLI session on that model, or start a fresh one on the same model when it can no longer be reached.
+For native models use the runtime's pinned worker and save its final reply
+to `round-<n>/reply-<member>.md`. For requested standalone sessions have each
+session write its own reply file.
 
-**A member on a model this harness runs directly:** start a fresh subagent or worker pinned to that model (following the runtime section below) and save its final message as `round-<n>/reply-<member>.md`. Start a standalone session per member only when the user asks for sessions, and have each session write its own reply file.
-
-**A member on another provider's CLI:** run it under `managed-jobs` with the lifetime from the runtime section below, a pinned model, and its final message captured as `round-<n>/reply-<member>.md`. Load `managed-jobs` for `$jobs`, set the common round variables, and follow the matching external CLI recipe in the runtime section below:
+**External members:** Load `managed-jobs` for `$jobs` and its sibling `Start-AgentJob.ps1`. Set `$lifetime` to the runtime's Session or Persistent value. Use `ClaudePanel` with the installed `claude-runner` or `CodexPanel` with `codex-app-review`. Keep the exchange folder inside the working directory for Claude.
 
 ```powershell
 $n = 1
-$round = "<exchange-folder>/round-$n"
+$round = (Resolve-Path -LiteralPath "<absolute-exchange-folder>/round-$n").ProviderPath
 $member = '<member-name>'
 $workdir = '<repository root when the brief names repository files, otherwise the exchange folder>'
 $prompt = "You are the $member panelist. Read $round/brief.md and reply in the format it asks for. Your final message is your reply."
+$launch = Join-Path (Split-Path $jobs) 'Start-AgentJob.ps1'
+$inputPath = "$round/prompt-$member.txt"
+Set-Content -LiteralPath $inputPath -Value $prompt -Encoding utf8NoBOM
+& $launch -Role '<ClaudePanel or CodexPanel>' -Model '<model-id>' -Lifetime $lifetime `
+    -Name "panel-<topic>-$member" -WorkingDirectory $workdir -PromptFile $inputPath `
+    -OutputFile "$round/reply-$member.md"
 ```
+
+Record the job ID and the provider ID from `Thread ready:` or `[claude-runner] session:`.
+For a continuation add `-Resume` with the provider ID. If a Codex thread
+has an active writer, start fresh with the member's earlier replies. Claude
+defaults to Read, Glob and Grep. Use `-AllowedTools` for additional diagnostic
+commands. Check the exit status and the new reply before counting it.
 
 Give any other CLI the same contract: a pinned model, a recorded session ID for resumed rounds, and the final reply captured to `$round/reply-$member.md`. Start it in `$workdir` too. For Copilot also pass `--name panel-<topic>-$member`. The GitHub Copilot app lists the session when `$workdir` is inside one of its projects.
 

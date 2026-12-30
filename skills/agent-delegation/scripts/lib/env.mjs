@@ -41,6 +41,18 @@ const diagnosticPhrase = new RegExp('^(?:unauthenticated|authentication|unauthor
   'ECONNRESET|temporar(?:y|ily)?|unavailable|quota|(?:rate|usage).limit|limit reached|out of credits|not logged in|invalid api key|missing scope|' +
   '(?:HTTP(?:/[\\d.]+)?|status(?: code)?)[ :]+\\d{3})$', 'i')
 
+// PINs, short words and diagnostic phrases may also occur in ordinary prose,
+// versions or status codes, with punctuation around them.
+function isAmbiguous(text) {
+  if (isBounded(text)) return false
+  const core = text.replace(/^[-"'(\[]+|[.,;:!?)\]"']+$/g, '')
+  return text.length < 4 || text.length <= 7 && core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticPhrase.test(core)
+}
+
+// Long zero-padded numbers and short values mixing letters and digits are
+// distinctive enough to mask anywhere, but not inside a longer number or word.
+const isBounded = text => /^0\d{5,}$/.test(text) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(text)
+
 const givenWords = 'provided|supplied|given|received|entered|submitted|specified|configured|passed|sent|used|value|is|was'
 
 const fusedCache = new Map()
@@ -114,6 +126,19 @@ function isExplicitT3Secret(name) {
   return /^T3_ACP_MCP_AUTHORIZATION$/i.test(name) || (/^(T3_|T3CODE_)/i.test(name) && isSecretKey(name))
 }
 
+// Return equal text for equal numbers, however they are written and however many
+// digits they have, or undefined for text that is not a JSON number.
+function exactNumber(text) {
+  const match = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text)
+  if (!match) return
+  const [, sign, whole, fraction = '', exponent = '0'] = match
+  const digits = whole + fraction
+  let start = 0, end = digits.length
+  while (digits[start] === '0') start++
+  while (end > start && digits[end - 1] === '0') end--
+  return start === end ? '0' : `${sign}${digits.slice(start, end)}e${BigInt(exponent) - BigInt(fraction.length) + BigInt(digits.length - end)}`
+}
+
 // Parse JSON into nodes with source positions, or return undefined when it is
 // invalid. JSON.parse keeps only the last duplicate field, but the source holds
 // every one. Explicit stacks here and below allow any nesting depth.
@@ -144,7 +169,7 @@ function parseNodes(text) {
       const raw = text.slice(start, i + 1)
       const value = JSON.parse(raw)
       // Large or zero-padded decimals keep their digits only in the source.
-      add({start, end: i + 1, value, ...(typeof value === 'number' && {forms: [...new Set([raw, String(value)])]})})
+      add({start, end: i + 1, value, ...(typeof value === 'number' && {raw, exact: exactNumber(raw)})})
     }
   }
   return root
@@ -230,7 +255,7 @@ function canonicalJson(root, limit = Infinity) {
     const text = node.items ? '[' + children.map(child => canonical.get(child)).join(',') + ']'
       : fields ? '{' + fields.sort(([a], [b]) => a < b ? -1 : 1)
         .map(([key, child]) => JSON.stringify(key) + ':' + canonical.get(child)).join(',') + '}'
-        : JSON.stringify(node.value)
+        : node.exact ?? JSON.stringify(node.value)
     if (text.length <= limit) canonical.set(node, text)
   }
   return canonical
@@ -241,31 +266,37 @@ export function createRedactor(env = process.env) {
   const contextualSecrets = new Set()
   const boundedSecrets = new Set()
   const known = new Set()
+  // Exact numeric credentials, and whether they are masked without a credential label.
+  const numbers = new Map()
   const exactJson = new Set()
 
-  const addTextSecret = (value, {explicit = false} = {}) => {
+  const addTextSecret = (value, {explicit = false, labelled = false} = {}) => {
     if (typeof value !== 'string') return
     const trimmed = value.trim()
     if (!trimmed) return
     if (explicit) known.add(trimmed)
+    const needsLabel = labelled || isAmbiguous(trimmed)
+    const exact = exactNumber(trimmed)
+    if (explicit && exact && !labelled) numbers.set(exact, numbers.get(exact) || !needsLabel)
     // Truncated logs can hold JSON, or JSON inside a JSON string, that no longer parses.
     const escape = text => JSON.stringify(text).slice(1, -1)
     const forms = [trimmed, escape(trimmed), escape(escape(trimmed))]
-    // Long zero-padded numbers and short values mixing letters and digits are
-    // distinctive enough to mask anywhere, but not inside a longer number or word.
-    if (/^0\d{5,}$/.test(trimmed) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(trimmed)) {
-      if (explicit) for (const form of forms) boundedSecrets.add(form)
-      return
-    }
-    // PINs, short words and diagnostic keywords may also occur in ordinary
-    // prose, versions or status codes, with punctuation around them. Only
-    // redact these at credential boundaries.
-    const core = trimmed.replace(/^[-"'(\[]+|[.,;:!?)\]"']+$/g, '')
-    if (trimmed.length < 4 || trimmed.length <= 7 && core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticPhrase.test(core)) {
+    if (needsLabel) {
       if (explicit) for (const form of forms) contextualSecrets.add(form)
       return
     }
+    if (isBounded(trimmed)) {
+      if (explicit) for (const form of forms) boundedSecrets.add(form)
+      return
+    }
     longSecrets.push(...forms)
+  }
+
+  // JavaScript prints large numbers rounded. Only a credential label ties that text to
+  // the credential, because other numbers round to it too.
+  const addNumberSecret = ({value, raw, exact}) => {
+    addTextSecret(raw, {explicit: true})
+    if (String(value) !== raw) addTextSecret(String(value), {explicit: true, labelled: exactNumber(String(value)) !== exact})
   }
 
   for (const [key, raw] of Object.entries(env ?? {})) {
@@ -315,9 +346,11 @@ export function createRedactor(env = process.env) {
         root.records = /headers?$/i.test(key)
         // A short value like "[401]" needs a credential label here too.
         if ((explicit || contextual) && !contextualSecrets.has(trimmed)) exactJson.add(canonicalJson(root).get(root))
-        walkNodes(root, explicit && fieldSensitivity(key), ({value, forms = [value]}, sensitive) => {
+        walkNodes(root, explicit && fieldSensitivity(key), (node, sensitive) => {
+          const {value} = node
           if (sensitive?.inline) addTextSecret(value.slice(sensitive.inline), {explicit: true})
-          else if (sensitive) for (const form of forms) addTextSecret(form, {explicit: true})
+          else if (sensitive && node.exact) addNumberSecret(node)
+          else if (sensitive) addTextSecret(value, {explicit: true})
         })
       }
     }
@@ -379,11 +412,10 @@ export function createRedactor(env = process.env) {
         const start = sensitive?.inline ?? 0
         const clean = sensitive && known.has(value.slice(start).trim()) ? value.slice(0, start) + '[REDACTED]' : redact(value)
         if (clean !== value) replace(node, clean)
-      } else {
-        // Compare canonical strings so a zero-padded PIN never matches numeric 0.
-        const name = (node.forms ?? [String(value)]).find(name => known.has(name))
-        if (name && (sensitive || typeof value === 'number' && !contextualSecrets.has(name))) replace(node, '[REDACTED]')
-      }
+      } else if (node.exact) {
+        // Compare exact numbers so a zero-padded PIN never matches numeric 0.
+        if (sensitive ? known.has(node.raw) || numbers.has(node.exact) : numbers.get(node.exact)) replace(node, '[REDACTED]')
+      } else if (sensitive && known.has(String(value))) replace(node, '[REDACTED]')
     })
     return edits
   }

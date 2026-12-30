@@ -613,6 +613,17 @@ describe('agent delegation', {concurrency: 4}, () => {
     }
   })
 
+  test('T3 numbers match by exact value at any precision', () => {
+    const pin = '1234567890123456789', near = '1234567890123456788', rounded = '1234567890123456800'
+    const redact = createRedactor({T3_ACP_MCP_CALL: `{"pin":${pin},"status":429}`})
+    for (const text of [`{"id":${near}}`, `{"pin":${near},"status":429}`, `{"id":${rounded}}`, `id ${near} ${rounded}`]) assert.equal(redact(text), text)
+    assert.equal(redact(`{"status":429,"pin":${pin}.0}`), '"[REDACTED]"')
+    assert.equal(redact(`{"id":${pin}.0,"b":1}`), '{"id":"[REDACTED]","b":1}')
+    assert.equal(redact(`{"pin":${rounded},"b":1} pin=${rounded}`), '{"pin":"[REDACTED]","b":1} pin=[REDACTED]')
+    const string = createRedactor({T3CODE_PIN: '12.50', T3CODE_ZERO_PIN: '0000'})
+    assert.equal(string('{"pin":12.5,"key":0,"version":12.5}'), '{"pin":"[REDACTED]","key":0,"version":12.5}')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

@@ -22,7 +22,7 @@ export * as errors from './lib/errors.mjs'
 export * as discovery from './lib/discovery.mjs'
 
 const transports = {claude, codex, agy, copilot}
-const stderrLog = message => process.stderr.write(`[agent-delegation] ${message}\n`)
+const stderrLog = message => process.stderr.write(`[agent-delegation] ${message}\n`, () => {})
 
 // Throws for a request that must not start. Never chooses wider access or another client.
 function prepare(options, starting) {
@@ -87,7 +87,12 @@ export function planAssignment(options, {env = process.env} = {}) {
 // Always resolves to a receipt. `rejected` means that no client was started.
 export async function runAssignment(options, {env = process.env, log = stderrLog} = {}) {
   const redact = createRedactor(env)
-  const safeLog = message => { try { log(redact(String(message))) } catch { /* best-effort logging */ } }
+  const safeLog = message => {
+    try {
+      const pending = log(redact(String(message)))
+      if (pending && typeof pending.catch === 'function') pending.catch(() => {})
+    } catch { /* best-effort logging */ }
+  }
   const receipt = {version: 1, status: 'rejected', transport: options.transport ?? null, requestedModel: options.model ?? null,
     observedModel: null, effort: options.effort ?? null, requestedAccess: options.access ?? 'auto', effectiveAccess: null,
     sessionId: options.resume ?? null, title: options.title ?? null, cwd: options.cwd ?? process.cwd(), outputFile: null,
@@ -220,6 +225,8 @@ export async function main(args) {
 
 const self = fileURLToPath(import.meta.url)
 if (existsSync(process.argv[1] ?? '') && realpathSync.native(process.argv[1]) === realpathSync.native(self)) {
+  // A closed or failing progress stream must never abort the receipt on stdout.
+  process.stderr.on('error', () => {})
   // Stop the client first, then still print the receipt with its session ID.
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => interrupt(signal))
   const {text, value, code} = await main(process.argv.slice(2))

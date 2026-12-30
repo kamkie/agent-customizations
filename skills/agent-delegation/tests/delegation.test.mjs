@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {execFileSync, spawnSync} from 'node:child_process'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {delimiter, dirname, join} from 'node:path'
@@ -294,14 +294,20 @@ describe('agent delegation', {concurrency: 4}, () => {
     const pushUrl = spawnSync('git', ['config', '--get', 'remote.origin.pushurl'], {cwd: repo, env: safeGitEnv, encoding: 'utf8', windowsHide: true})
     assert.equal(pushUrl.stdout.trim(), '')
 
-    const redact = createRedactor(env)
-    assert.equal(redact('auth failed: tok-xyz-999'), 'auth failed: [REDACTED]')
-    // Non-secret booleans and numbers must not corrupt JSONL lines.
-    const sampleJson = '{"type":"result","is_error":true,"port":4400,"result":"tok-xyz-999"}'
+    const redact = createRedactor({...env, T3CODE_PASSWORD: '123456789', T3CODE_API_KEY: 'ab1xY',
+      T3CODE_DESKTOP_WS_URL: 'ws://127.0.0.1:1234/?token=ws-tok-555', T3_ACP_MCP_HEADERS: 'Bearer hdr-tok-666',
+      T3_ACP_MCP_CALL: '{"token":"dummy-synthetic-777"}'})
+    assert.equal(redact('auth failed: tok-xyz-999 pw=123456789 key=ab1xY ws-tok-555 hdr-tok-666'),
+      'auth failed: [REDACTED] pw=[REDACTED] key=[REDACTED] [REDACTED] [REDACTED]')
+    // Non-secret booleans and numbers must not corrupt JSONL lines, while structured secrets and keys are redacted.
+    const sampleJson = '{"type":"result","is_error":true,"port":4400,"pw":"123456789","tok-xyz-999":{"nested":"ab1xY"},"input":{"token":"dummy-synthetic-777"}}'
     const redactedJson = JSON.parse(redactJsonLine(sampleJson, redact))
     assert.equal(redactedJson.is_error, true)
     assert.equal(redactedJson.port, 4400)
-    assert.equal(redactedJson.result, '[REDACTED]')
+    assert.equal(redactedJson.pw, '[REDACTED]')
+    assert.equal(redactedJson['[REDACTED]'].nested, '[REDACTED]')
+    assert.equal(redactedJson.input, '[REDACTED]')
+    assert.equal(redactedJson['tok-xyz-999'], undefined)
 
     // JSON-escaped secrets (quotes and backslashes) are redacted inside valid JSONL diagnostics and failure receipts.
     const jsonSecret = '{"token":"dummy\\synthetic-777"}'
@@ -329,7 +335,7 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.doesNotMatch(JSON.stringify(race.receipt), /race-auth-secret-888/)
     assert.match(race.receipt.text, /\[REDACTED\]/)
 
-    // A persistently failing logger never causes runAssignment() to reject without returning its JSON receipt.
+    // A persistently failing sync or async logger never causes runAssignment() to reject without returning its JSON receipt.
     const badLogReceipt = await runAssignment({transport: 'claude', model: 'opus', cwd: repo, prompt: polish}, {
       env: {...baseEnv, ...overrides, CLAUDE_CONFIG_DIR: join(box, 'claude-config'), FAKE: JSON.stringify({stderr: 'boom'})},
       log() { throw Object.assign(Error('no space left on device'), {code: 'ENOSPC'}) },
@@ -337,8 +343,36 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(badLogReceipt.status, 'failed')
     assert.match(badLogReceipt.error, /boom|no space/)
 
-    // Stream-callback throws (including falsy values like null, false, 0, '') stop the child and reject cleanly.
-    for (const thrown of [Object.assign(Error('no space left on device'), {code: 'ENOSPC'}), null, false, 0, '']) {
+    let unhandled = null
+    const onUnhandled = reason => { unhandled = reason }
+    process.once('unhandledRejection', onUnhandled)
+    try {
+      const asyncLogReceipt = await runAssignment({transport: 'claude', model: 'opus', cwd: repo, prompt: polish}, {
+        env: {...baseEnv, ...overrides, CLAUDE_CONFIG_DIR: join(box, 'claude-config'), FAKE: JSON.stringify({text: polish})},
+        async log() { throw Error('async logger failure') },
+      })
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(asyncLogReceipt.status, 'completed')
+      assert.equal(unhandled, null)
+    } finally { process.off('unhandledRejection', onUnhandled) }
+
+    // Destroying the CLI stderr reader mid-run must still deliver a parseable JSON receipt on stdout.
+    const brokenStderr = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [delegate, 'run', '--model', 'opus', '--prompt', polish], {
+        cwd: repo, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+        env: {...baseEnv, ...overrides, CLAUDE_CONFIG_DIR: join(box, 'claude-config'), FAKE: JSON.stringify({text: polish})},
+      })
+      child.stderr.destroy()
+      let stdout = ''
+      child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
+      child.on('error', reject)
+      child.once('close', code => resolve({code, stdout}))
+    })
+    assert.equal(brokenStderr.code, 0)
+    assert.equal(JSON.parse(brokenStderr.stdout).status, 'completed')
+
+    // Stream-callback throws (including falsy values and non-stringifiable objects) stop the child and reject cleanly.
+    for (const thrown of [Object.assign(Error('no space left on device'), {code: 'ENOSPC'}), null, false, 0, '', Object.create(null)]) {
       await assert.rejects(
         runProcess({command: process.execPath, prefix: [fakeCli], batch: false}, ['-p'], {
           cwd: repo, env: {...baseEnv, FAKE: JSON.stringify({text: polish})},

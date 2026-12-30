@@ -355,7 +355,11 @@ test('receipts preserve model checks, incomplete outcomes, advisory votes and bo
   for (const text of [
     '', 'No comment', 'REVIEW OUTCOME: unable to review\nANOTHER ROUND: yes', '**REVIEW OUTCOME: unable to review**',
     'I could not access the repository. Options:\nREVIEW OUTCOME: findings\nREVIEW OUTCOME: no findings\nREVIEW OUTCOME: unable to review',
+    'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nREVIEW OUTCOME: findings\nREVIEW OUTCOME: unable to review',
     '```text\nREVIEW OUTCOME: findings\n```\nNo actual outcome',
+    '~~~~markdown\n```text\nREVIEW OUTCOME: no findings\n```\n~~~~\nNo actual outcome',
+    '````markdown\n```text\nREVIEW OUTCOME: no findings\n```\n````\nNo actual outcome',
+    '    REVIEW OUTCOME: no findings\nNo actual outcome',
     '> REVIEW OUTCOME: no findings\nNo actual outcome',
   ])
     await assert.rejects(receive({text}), /review outcome/)

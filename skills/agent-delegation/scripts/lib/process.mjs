@@ -67,6 +67,11 @@ function lineReader(onLine) {
   }
 }
 
+function toError(value) {
+  if (value instanceof Error) return value
+  try { return Error(String(value)) } catch { return Error('Stream callback failed') }
+}
+
 // Resolves for every exit code. The caller reads the outcome from the output.
 export function runProcess(cli, args, {cwd, env, input = '', onLine = () => {}, timeout} = {}) {
   return new Promise((resolve, reject) => {
@@ -75,7 +80,7 @@ export function runProcess(cli, args, {cwd, env, input = '', onLine = () => {}, 
     const failCallback = error => {
       if (hasCallbackError) return
       hasCallbackError = true
-      callbackError = error instanceof Error ? error : Error(String(error))
+      callbackError = toError(error)
       stopProcess(child)
     }
     const safeOnLine = (line, stream) => {

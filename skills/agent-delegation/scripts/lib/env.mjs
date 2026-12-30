@@ -14,34 +14,62 @@ export const withoutGit = env => without(env, /^GIT_/i)
 // Repository-selection and Git-config overrides from a parent checkout can
 // silently redirect Git operations or push URLs inside a delegated worktree.
 const gitRepoOverrides = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|SUPER_PREFIX|CONFIG($|_))/i
-const t3SecretName = /^T3_ACP_MCP_AUTHORIZATION$|^(T3_|T3CODE_).*(AUTH|TOKEN|SECRET|KEY|PASSWORD|COOKIE|CREDENTIAL|_CALL$)/i
+const t3ExplicitSecret = /^T3_ACP_MCP_AUTHORIZATION$|^(T3_|T3CODE_).*(AUTH|TOKEN|SECRET|KEY|PASSWORD|PASSPHRASE|COOKIE|CREDENTIAL|BEARER|JWT)/i
+const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|_CALL$)/i
 const trivialLiteral = /^(true|false|null|\d+)$/i
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']'
+  if (value && typeof value === 'object')
+    return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonicalJson(value[k])).join(',') + '}'
+  return JSON.stringify(value)
+}
 
 export function createRedactor(env = process.env) {
   const secrets = []
+  const exactJson = new Set()
+  const addSecret = value => {
+    if (!value) return
+    secrets.push(value)
+    const escaped = JSON.stringify(value).slice(1, -1)
+    if (escaped !== value) secrets.push(escaped)
+  }
   for (const [key, raw] of Object.entries(env ?? {})) {
     if (typeof raw !== 'string' || !raw) continue
-    const isAuth = /^T3_ACP_MCP_AUTHORIZATION$/i.test(key)
-    if (!isAuth && (!t3SecretName.test(key) || raw.length < 6 || trivialLiteral.test(raw.trim()))) continue
-    secrets.push(raw)
-    const escaped = JSON.stringify(raw).slice(1, -1)
-    if (escaped !== raw) secrets.push(escaped)
+    const explicit = t3ExplicitSecret.test(key)
+    const contextual = !explicit && t3ContextualSecret.test(key) && raw.length >= 6 && !trivialLiteral.test(raw.trim())
+    if (!explicit && !contextual) continue
+    addSecret(raw)
+    // Extract embedded bearer or query-parameter tokens from URL/header variables.
+    for (const match of raw.matchAll(/\bBearer\s+([^\s"',;]+)/gi)) addSecret(match[1])
+    for (const match of raw.matchAll(/[?&](?:token|auth|key|secret)=([^&\s"',;]+)/gi)) addSecret(match[1])
+    const trimmed = raw.trim()
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed)
+        if (parsed && typeof parsed === 'object') exactJson.add(canonicalJson(parsed))
+      } catch { /* not JSON */ }
+    }
   }
   const unique = [...new Set(secrets)].sort((a, b) => b.length - a.length)
-  if (!unique.length) return text => text
-  return text => {
-    let clean = String(text)
-    for (const secret of unique) clean = clean.replaceAll(secret, '[REDACTED]')
-    return clean
-  }
+  const redact = unique.length
+    ? text => {
+        let clean = String(text)
+        for (const secret of unique) clean = clean.replaceAll(secret, '[REDACTED]')
+        return clean
+      }
+    : text => String(text)
+  redact.exactJson = exactJson
+  return redact
 }
 
 function redactJsonValue(value, redact) {
   if (typeof value === 'string') return redact(value)
-  if (Array.isArray(value)) return value.map(item => redactJsonValue(item, redact))
   if (value && typeof value === 'object') {
+    if (redact.exactJson?.size && redact.exactJson.has(canonicalJson(value))) return '[REDACTED]'
+    if (Array.isArray(value)) return value.map(item => redactJsonValue(item, redact))
     const out = {}
-    for (const [k, v] of Object.entries(value)) out[k] = redactJsonValue(v, redact)
+    for (const [k, v] of Object.entries(value)) out[redact(k)] = redactJsonValue(v, redact)
     return out
   }
   return value

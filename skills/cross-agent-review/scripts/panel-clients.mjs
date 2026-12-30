@@ -61,22 +61,34 @@ function reviewTools(pr) {
 }
 
 function reviewOutcome(verdict) {
-  let fenced = false
-  const candidates = []
+  let fence = null
+  let candidateCount = 0
+  let firstOutcomeLine = null
   const outcomes = new Set()
   for (const raw of String(verdict ?? '').split(/\r?\n/)) {
+    if (fence) {
+      const close = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(raw)
+      if (close && close[1][0] === fence.char && close[1].length >= fence.len) fence = null
+      continue
+    }
+    const open = /^\s{0,3}(`{3,}|~{3,})(.*)$/.exec(raw)
+    if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
+      fence = {char: open[1][0], len: open[1].length}
+      continue
+    }
+    if (/^(\t| {4})/.test(raw)) continue
     const trimmed = raw.trim()
-    if (!trimmed) continue
-    if (/^(`{3,}|~{3,})/.test(trimmed)) { fenced = !fenced; continue }
-    if (fenced || trimmed.startsWith('>')) continue
+    if (!trimmed || trimmed.startsWith('>')) continue
     const clean = trimmed.replace(/[*_`#]/g, '').trim()
     if (!clean) continue
-    candidates.push(clean)
+    candidateCount++
     const match = /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(clean)
-    if (match) outcomes.add(match[1].toLowerCase())
-    if (candidates.length >= 6) break
+    if (match) {
+      firstOutcomeLine ??= candidateCount
+      outcomes.add(match[1].toLowerCase())
+    }
   }
-  if (outcomes.size !== 1) return null
+  if (firstOutcomeLine === null || firstOutcomeLine > 6 || outcomes.size !== 1) return null
   return [...outcomes][0]
 }
 

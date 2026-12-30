@@ -61,12 +61,23 @@ function reviewTools(pr) {
 }
 
 function reviewOutcome(verdict) {
-  const lines = String(verdict ?? '').split(/\r?\n/).map(line => line.replace(/[*_`#]/g, '').trim()).filter(Boolean)
-  for (const line of lines.slice(0, 6)) {
-    const match = /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(line)
-    if (match) return match[1].toLowerCase()
+  let fenced = false
+  const candidates = []
+  const outcomes = new Set()
+  for (const raw of String(verdict ?? '').split(/\r?\n/)) {
+    const trimmed = raw.trim()
+    if (!trimmed) continue
+    if (/^(`{3,}|~{3,})/.test(trimmed)) { fenced = !fenced; continue }
+    if (fenced || trimmed.startsWith('>')) continue
+    const clean = trimmed.replace(/[*_`#]/g, '').trim()
+    if (!clean) continue
+    candidates.push(clean)
+    const match = /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(clean)
+    if (match) outcomes.add(match[1].toLowerCase())
+    if (candidates.length >= 6) break
   }
-  return null
+  if (outcomes.size !== 1) return null
+  return [...outcomes][0]
 }
 
 function hasAnotherRoundVote(verdict) {

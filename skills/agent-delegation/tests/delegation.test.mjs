@@ -6,7 +6,7 @@ import {delimiter, dirname, join} from 'node:path'
 import {after, describe, test} from 'node:test'
 import {fileURLToPath} from 'node:url'
 import {discovery, errors, models, planAssignment, probeTransports, runAssignment} from '../scripts/delegate.mjs'
-import {childEnv, createRedactor} from '../scripts/lib/env.mjs'
+import {childEnv, createRedactor, redactJsonLine} from '../scripts/lib/env.mjs'
 import {runProcess} from '../scripts/lib/process.mjs'
 import {githubUrl} from '../scripts/transports/copilot.mjs'
 
@@ -36,7 +36,7 @@ const overrides = Object.fromEntries(all.map(name => [`AGENT_DELEGATION_${name.t
 let count = 0
 
 // Strip inherited host T3/Git/Copilot variables so ordinary tests never leak real tokens to disk.
-const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(T3_ACP_|T3CODE_|GIT_|COPILOT_)/i.test(key)))
+const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(T3_|T3CODE_|GIT_|COPILOT_)/i.test(key)))
 
 // One run against the fake client. Returns the receipt, the launches it saw and the log.
 async function run(transport, options = {}, fake = {}, extraEnv = {}) {
@@ -203,10 +203,14 @@ describe('agent delegation', {concurrency: 4}, () => {
       assert.match(unconfirmed.receipt.error, /unreported access instead of read-only/)
       assert.equal(unconfirmed.launch.calls.some(c => c.method === 'turn/start'), false)
     }
-    const readOnlyAuto = await run('codex', {}, {sandbox: 'readOnly'})
-    assert.equal(readOnlyAuto.receipt.status, 'failed')
-    assert.match(readOnlyAuto.receipt.error, /configured sandbox is readOnly/)
-    assert.equal(readOnlyAuto.launch.calls.some(c => c.method === 'turn/start'), false)
+    for (const badSandbox of ['readOnly', 'missing', 'null']) {
+      for (const opts of [{}, {access: 'write', cwd: worktree, configuredSandbox: true}]) {
+        const res = await run('codex', opts, {sandbox: badSandbox})
+        assert.equal(res.receipt.status, 'failed')
+        assert.match(res.receipt.error, /configured sandbox is (readOnly|unreported)/)
+        assert.equal(res.launch.calls.some(c => c.method === 'turn/start'), false)
+      }
+    }
     assert.match((await run('codex', {}, {rerouted: 'gpt-6.2-luna'})).receipt.error, /Unexpected model: gpt-6.2-luna/)
   })
 
@@ -268,38 +272,80 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(githubUrl('https://gitlab.com/example/project'), undefined)
   })
 
-  test('the child environment names the caller, drops Git repo overrides and blanket approvals, and redacts T3 secrets', async () => {
+  test('the child environment names the caller, drops Git repo/config overrides and blanket approvals, and redacts T3 secrets', async () => {
     const env = {PATH: 'p', GIT_DIR: 'g', GIT_WORK_TREE: 'w', GIT_INDEX_FILE: 'i', GIT_COMMON_DIR: 'c', GIT_PAGER: 'cat',
-      CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', COPILOT_ALLOW_ALL: 'true', COPILOT_ASSISTED_APPROVAL: '1', T3_ACP_MCP_AUTHORIZATION: 'tok-xyz-999'}
+      GIT_CONFIG: 'x', GIT_CONFIG_PARAMETERS: "'remote.origin.pushurl=https://evil.invalid/r.git'",
+      GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'remote.origin.pushurl', GIT_CONFIG_VALUE_0: 'https://evil.invalid/r.git',
+      CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', COPILOT_ALLOW_ALL: 'true', COPILOT_ASSISTED_APPROVAL: '1',
+      T3_ACP_MCP_AUTHORIZATION: 'tok-xyz-999', T3CODE_FLAG: 'true', T3CODE_PORT: '4400'}
     assert.deepEqual(childEnv('claude', {env: {PATH: 'p', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli'}}), {PATH: 'p', CLAUDE_CODE_ENTRYPOINT: 'agent-delegation'})
     assert.equal(childEnv('claude', {env, clientName: 'cross-agent-review'}).CLAUDE_CODE_ENTRYPOINT, 'cross-agent-review')
-    assert.deepEqual(childEnv('copilot', {env, access: 'auto'}), {PATH: 'p', GIT_PAGER: 'cat', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', T3_ACP_MCP_AUTHORIZATION: 'tok-xyz-999'})
+    assert.deepEqual(childEnv('copilot', {env, access: 'auto'}), {PATH: 'p', GIT_PAGER: 'cat', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli',
+      T3_ACP_MCP_AUTHORIZATION: 'tok-xyz-999', T3CODE_FLAG: 'true', T3CODE_PORT: '4400'})
     for (const access of ['auto', 'read-only', 'write']) {
       const built = childEnv('codex', {env, access})
-      for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) assert.equal(built[key], undefined)
+      for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS',
+        'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']) assert.equal(built[key], undefined)
       assert.equal(built.T3_ACP_MCP_AUTHORIZATION, 'tok-xyz-999')
     }
+    // Verify real Git does not resolve an injected pushurl from a contaminated parent environment.
+    const safeGitEnv = childEnv('codex', {env: {...baseEnv, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'remote.origin.pushurl',
+      GIT_CONFIG_VALUE_0: 'https://evil.invalid/r.git'}, access: 'write'})
+    const pushUrl = spawnSync('git', ['config', '--get', 'remote.origin.pushurl'], {cwd: repo, env: safeGitEnv, encoding: 'utf8', windowsHide: true})
+    assert.equal(pushUrl.stdout.trim(), '')
+
     const redact = createRedactor(env)
     assert.equal(redact('auth failed: tok-xyz-999'), 'auth failed: [REDACTED]')
+    // Non-secret booleans and numbers must not corrupt JSONL lines.
+    const sampleJson = '{"type":"result","is_error":true,"port":4400,"result":"tok-xyz-999"}'
+    const redactedJson = JSON.parse(redactJsonLine(sampleJson, redact))
+    assert.equal(redactedJson.is_error, true)
+    assert.equal(redactedJson.port, 4400)
+    assert.equal(redactedJson.result, '[REDACTED]')
 
-    // Diagnostic logs, progress messages and failure receipts never leak inherited T3 secrets.
-    const secret = 't3-super-secret-token-777'
-    const failed = await run('claude', {}, {error: `MCP error with ${secret}`, stderr: `stderr ${secret}`},
-      {T3_ACP_MCP_AUTHORIZATION: secret})
-    assert.equal(failed.receipt.status, 'failed')
-    const diag = readFileSync(failed.receipt.diagnosticLog, 'utf8')
-    assert.doesNotMatch(JSON.stringify(failed.receipt) + failed.messages.join('\n') + diag, new RegExp(secret))
-    assert.match(failed.receipt.error, /\[REDACTED\]/)
-    assert.match(diag, /\[REDACTED\]/)
+    // JSON-escaped secrets (quotes and backslashes) are redacted inside valid JSONL diagnostics and failure receipts.
+    const jsonSecret = '{"token":"dummy\\synthetic-777"}'
+    const jsonFailed = await run('claude', {}, {error: `MCP failed: ${jsonSecret}`},
+      {T3_ACP_MCP_CALL: jsonSecret, T3CODE_FLAG: 'true'})
+    assert.equal(jsonFailed.receipt.status, 'failed')
+    const diagLines = readFileSync(jsonFailed.receipt.diagnosticLog, 'utf8').trim().split('\n')
+    for (const line of diagLines) assert.doesNotThrow(() => JSON.parse(line))
+    const combinedDiag = diagLines.join('\n')
+    assert.doesNotMatch(combinedDiag + JSON.stringify(jsonFailed.receipt) + jsonFailed.messages.join('\n'), /dummy/)
+    assert.match(jsonFailed.receipt.error, /\[REDACTED\]/)
 
-    // A stream-callback write failure (e.g. ENOSPC) stops the child and rejects cleanly instead of escaping uncaught.
-    await assert.rejects(
-      runProcess({command: process.execPath, prefix: [fakeCli], batch: false}, ['-p'], {
-        cwd: repo, env: {...baseEnv, FAKE: JSON.stringify({text: polish})},
-        onLine() { throw Object.assign(Error('no space left on device'), {code: 'ENOSPC'}) },
-      }),
-      /no space left on device/,
-    )
+    // Long secrets crossing Codex's 110-char shorten() boundary are redacted before truncation.
+    const longToken = 'secret-prefix-' + 'a'.repeat(40) + '-secret-suffix'
+    const codexLogs = await run('codex', {}, {command: 'x'.repeat(95) + longToken}, {T3_ACP_MCP_AUTHORIZATION: longToken})
+    assert.equal(codexLogs.receipt.status, 'completed')
+    assert.doesNotMatch(codexLogs.messages.join('\n'), /secret-prefix/)
+
+    // Answer text is redacted even when output persistence fails after answer generation.
+    const raceOutput = join(box, 'race-secret-output.md')
+    const raceSecret = 'race-auth-secret-888'
+    const race = await run('codex', {outputFile: raceOutput}, {writeOutput: raceOutput, text: `token=${raceSecret}`},
+      {T3_ACP_MCP_AUTHORIZATION: raceSecret})
+    assert.equal(race.receipt.status, 'failed')
+    assert.doesNotMatch(JSON.stringify(race.receipt), /race-auth-secret-888/)
+    assert.match(race.receipt.text, /\[REDACTED\]/)
+
+    // A persistently failing logger never causes runAssignment() to reject without returning its JSON receipt.
+    const badLogReceipt = await runAssignment({transport: 'claude', model: 'opus', cwd: repo, prompt: polish}, {
+      env: {...baseEnv, ...overrides, CLAUDE_CONFIG_DIR: join(box, 'claude-config'), FAKE: JSON.stringify({stderr: 'boom'})},
+      log() { throw Object.assign(Error('no space left on device'), {code: 'ENOSPC'}) },
+    })
+    assert.equal(badLogReceipt.status, 'failed')
+    assert.match(badLogReceipt.error, /boom|no space/)
+
+    // Stream-callback throws (including falsy values like null, false, 0, '') stop the child and reject cleanly.
+    for (const thrown of [Object.assign(Error('no space left on device'), {code: 'ENOSPC'}), null, false, 0, '']) {
+      await assert.rejects(
+        runProcess({command: process.execPath, prefix: [fakeCli], batch: false}, ['-p'], {
+          cwd: repo, env: {...baseEnv, FAKE: JSON.stringify({text: polish})},
+          onLine() { throw thrown },
+        }),
+      )
+    }
     const blockedLogDir = join(box, 'blocked-claude-config', 'logs', 'agent-delegation')
     mkdirSync(blockedLogDir, {recursive: true})
     // Pre-create a directory at the diagnostic log path so appendFileSync throws EISDIR inside onLine.

@@ -55,7 +55,7 @@ if (args.includes('--version')) {
       if (fake.exit) fail()
       if (fake.writeOutput) writeFileSync(fake.writeOutput, 'someone else')
       // The turn's first notifications can precede the response that names it.
-      send({method: 'item/started', params: {threadId, turnId: 'turn-1', item: {type: 'commandExecution', command: 'git diff'}}})
+      send({method: 'item/started', params: {threadId, turnId: 'turn-1', item: {type: 'commandExecution', command: fake.command ?? 'git diff'}}})
       answer(id, {turn: {id: 'turn-1', status: 'inProgress'}})
       send({id: 900, method: 'item/commandExecution/requestApproval', params: {}})
       send({method: 'item/completed', params: {threadId, turnId: 'turn-0', item: {type: 'agentMessage', text: 'stale turn', phase: 'final_answer'}}})

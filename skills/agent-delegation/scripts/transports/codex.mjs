@@ -81,7 +81,7 @@ class AppServer {
   }
 }
 
-async function runTurn(server, threadId, params, receipt, log) {
+async function runTurn(server, threadId, params, receipt, log, redact) {
   const errors = []
   const finalAnswers = []
   let lastMessage = '', reportsPhase = false, turnId = null, queue = []
@@ -94,7 +94,7 @@ async function runTurn(server, threadId, params, receipt, log) {
     // A resumed thread can still deliver messages from an earlier turn.
     if ((eventThread && eventThread !== threadId) || (eventTurn && turnId && eventTurn !== turnId)) return
     const {item} = event
-    if (method === 'item/started' && item?.type === 'commandExecution') log('Running: ' + shorten(item.command))
+    if (method === 'item/started' && item?.type === 'commandExecution') log('Running: ' + shorten(redact(item.command ?? '')))
     else if (method === 'item/completed' && item?.type === 'agentMessage' && typeof item.text === 'string') {
       lastMessage = item.text
       if (item.phase) reportsPhase = true
@@ -102,7 +102,7 @@ async function runTurn(server, threadId, params, receipt, log) {
     } else if (method === 'model/rerouted') receipt.observedModel = event.toModel ?? receipt.observedModel
     else if (method === 'error') {
       if (!event.willRetry) errors.push(event.error ?? event)
-      log(`Codex error${event.willRetry ? ' (retrying)' : ''}: ${shorten(event.error?.message)}`)
+      log(`Codex error${event.willRetry ? ' (retrying)' : ''}: ${shorten(redact(event.error?.message ?? ''))}`)
     } else if (method === 'turn/completed') finish(event.turn ?? {status: 'completed'})
   }
   // Notifications can arrive before the response that names the turn.
@@ -129,7 +129,7 @@ async function runTurn(server, threadId, params, receipt, log) {
   return finalAnswers.join('\n\n') || (reportsPhase ? '' : lastMessage)
 }
 
-export async function run(request, receipt, {cli, env, log}) {
+export async function run(request, receipt, {cli, env, log, redact = value => value}) {
   const model = formatRouteModel('codex', request.model)
   const server = new AppServer(startProcess(cli, buildArgs(), {cwd: request.cwd, env}))
   try {
@@ -146,17 +146,19 @@ export async function run(request, receipt, {cli, env, log}) {
     const threadId = opened.thread.id
     receipt.sessionId = threadId
     receipt.observedModel = opened.model ?? null
-    // Resuming an active thread can ignore the requested sandbox, so restricted
-    // profiles require affirmative sandbox confirmation before starting a turn.
+    // Resuming an active thread can ignore the requested sandbox, so every profile
+    // requires affirmative sandbox confirmation before starting a turn.
     const expected = sandboxes[request.effectiveAccess]?.[1]
     const observedSandbox = opened.sandbox?.type ?? null
     if (expected) {
       if (observedSandbox !== expected)
         throw Error(`Codex opened the thread with ${observedSandbox ?? 'unreported'} access instead of ${request.access}`)
     } else {
-      if (request.access === 'auto' && observedSandbox === 'readOnly')
-        throw Error('Codex configured sandbox is readOnly, which cannot satisfy auto access; configure a writable sandbox or pass --access read-only')
-      log('Sandbox from the Codex config: ' + (observedSandbox ?? 'not reported'))
+      if (!['workspaceWrite', 'dangerFullAccess'].includes(observedSandbox)) {
+        const hint = request.access === 'auto' ? ' or pass --access read-only' : ''
+        throw Error(`Codex configured sandbox is ${observedSandbox ?? 'unreported'}, which cannot satisfy ${request.access} access; configure a writable sandbox${hint}`)
+      }
+      log('Sandbox from the Codex config: ' + observedSandbox)
     }
     if (request.title) {
       await server.request('thread/name/set', {threadId, name: request.title})
@@ -165,7 +167,7 @@ export async function run(request, receipt, {cli, env, log}) {
     log(`Thread ready: ${threadId} (listed in Codex Desktop)`)
     return await runTurn(server, threadId, {
       input: [{type: 'text', text: request.prompt, text_elements: []}], model, effort: request.effort,
-    }, receipt, log)
+    }, receipt, log, redact)
   } catch (error) {
     throw Error(extractDiagnostic('codex', {errors: [error]}))
   } finally {

@@ -71,27 +71,28 @@ function lineReader(onLine) {
 export function runProcess(cli, args, {cwd, env, input = '', onLine = () => {}, timeout} = {}) {
   return new Promise((resolve, reject) => {
     const child = startProcess(cli, args, {cwd, env})
-    let stdout = '', stderr = '', expired = false, callbackError = null
+    let stdout = '', stderr = '', expired = false, hasCallbackError = false, callbackError = null
     const failCallback = error => {
-      if (callbackError) return
-      callbackError = error
+      if (hasCallbackError) return
+      hasCallbackError = true
+      callbackError = error instanceof Error ? error : Error(String(error))
       stopProcess(child)
     }
     const safeOnLine = (line, stream) => {
-      if (callbackError) return
+      if (hasCallbackError) return
       try { onLine(line, stream) } catch (error) { failCallback(error) }
     }
     const out = lineReader(line => safeOnLine(line, 'stdout'))
     const err = lineReader(line => safeOnLine(line, 'stderr'))
     const timer = timeout && setTimeout(() => { expired = true; stopProcess(child) }, timeout)
-    child.on('error', error => { clearTimeout(timer); reject(callbackError ?? error) })
+    child.on('error', error => { clearTimeout(timer); reject(hasCallbackError ? callbackError : error) })
     child.stdout.on('data', chunk => { stdout += chunk; out.push(chunk) })
     child.stderr.on('data', chunk => { stderr += chunk; err.push(chunk) })
     child.once('close', code => {
       clearTimeout(timer)
       out.end()
       err.end()
-      if (callbackError) reject(callbackError)
+      if (hasCallbackError) reject(callbackError)
       else if (interruption) reject(interruption)
       else if (expired) reject(Error('Client timed out'))
       else resolve({code, stdout, stderr})

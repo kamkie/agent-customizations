@@ -352,7 +352,12 @@ test('receipts preserve model checks, incomplete outcomes, advisory votes and bo
   const receive = fields => invoke(request, context, () => ({...completed, ...fields}))
   await assert.rejects(receive({observedModel:'claude-sonnet-5-5'}), /Unexpected reviewer model/)
   await assert.rejects(receive({effectiveAccess:'auto'}), /Unexpected reviewer access/)
-  for (const text of ['', 'No comment', 'REVIEW OUTCOME: unable to review\nANOTHER ROUND: yes', '**REVIEW OUTCOME: unable to review**'])
+  for (const text of [
+    '', 'No comment', 'REVIEW OUTCOME: unable to review\nANOTHER ROUND: yes', '**REVIEW OUTCOME: unable to review**',
+    'I could not access the repository. Options:\nREVIEW OUTCOME: findings\nREVIEW OUTCOME: no findings\nREVIEW OUTCOME: unable to review',
+    '```text\nREVIEW OUTCOME: findings\n```\nNo actual outcome',
+    '> REVIEW OUTCOME: no findings\nNo actual outcome',
+  ])
     await assert.rejects(receive({text}), /review outcome/)
   for (const text of [
     'REVIEW OUTCOME: findings\nA defect',

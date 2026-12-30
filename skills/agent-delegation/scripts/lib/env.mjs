@@ -11,16 +11,21 @@ const without = (env, pattern) => Object.fromEntries(Object.entries(env).filter(
 
 export const withoutGit = env => without(env, /^GIT_/i)
 
-// Repository-selection overrides from a parent checkout can silently redirect
-// Git operations inside a delegated worktree or target repository.
-const gitRepoOverrides = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|SUPER_PREFIX)$/i
+// Repository-selection and Git-config overrides from a parent checkout can
+// silently redirect Git operations or push URLs inside a delegated worktree.
+const gitRepoOverrides = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|SUPER_PREFIX|CONFIG($|_))/i
+const t3SecretName = /^T3_ACP_MCP_AUTHORIZATION$|^(T3_|T3CODE_).*(AUTH|TOKEN|SECRET|KEY|PASSWORD|COOKIE|CREDENTIAL|_CALL$)/i
+const trivialLiteral = /^(true|false|null|\d+)$/i
 
 export function createRedactor(env = process.env) {
   const secrets = []
   for (const [key, raw] of Object.entries(env ?? {})) {
     if (typeof raw !== 'string' || !raw) continue
-    if (/^T3_ACP_MCP_AUTHORIZATION$/i.test(key) || (/^(T3_ACP_|T3CODE_)/i.test(key) && raw.length >= 4))
-      secrets.push(raw)
+    const isAuth = /^T3_ACP_MCP_AUTHORIZATION$/i.test(key)
+    if (!isAuth && (!t3SecretName.test(key) || raw.length < 6 || trivialLiteral.test(raw.trim()))) continue
+    secrets.push(raw)
+    const escaped = JSON.stringify(raw).slice(1, -1)
+    if (escaped !== raw) secrets.push(escaped)
   }
   const unique = [...new Set(secrets)].sort((a, b) => b.length - a.length)
   if (!unique.length) return text => text
@@ -29,6 +34,25 @@ export function createRedactor(env = process.env) {
     for (const secret of unique) clean = clean.replaceAll(secret, '[REDACTED]')
     return clean
   }
+}
+
+function redactJsonValue(value, redact) {
+  if (typeof value === 'string') return redact(value)
+  if (Array.isArray(value)) return value.map(item => redactJsonValue(item, redact))
+  if (value && typeof value === 'object') {
+    const out = {}
+    for (const [k, v] of Object.entries(value)) out[k] = redactJsonValue(v, redact)
+    return out
+  }
+  return value
+}
+
+export function redactJsonLine(line, redact) {
+  const trimmed = String(line).trimStart()
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try { return JSON.stringify(redactJsonValue(JSON.parse(line), redact)) } catch { /* fall through */ }
+  }
+  return redact(line)
 }
 
 export function childEnv(transport, {env = process.env, access, cwd = process.cwd(), clientName = 'agent-delegation'} = {}) {

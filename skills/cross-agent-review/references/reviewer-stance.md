@@ -31,7 +31,8 @@ Stance:
 - When you cannot support a concern from the actual code, say the change looks safe and report nothing. An empty result is a valid outcome.
 
 Scope:
-- Start with `git diff --find-renames --unified=80 <base sha>..<head sha>`.
+- For checkout reviews (Codex or Claude), start with `git diff --find-renames --unified=80 <base sha>..<head sha>`.
+- For diff-only patch reviews (Antigravity or Copilot), inspect the supplied patch directly instead of running `git diff`.
 - Read unchanged code only as context for that range.
 - Report a new finding only when the range introduced it.
 - For a finding on an unchanged line, name the changed line that causes it.

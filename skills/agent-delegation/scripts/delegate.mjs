@@ -87,7 +87,7 @@ export function planAssignment(options, {env = process.env} = {}) {
 // Always resolves to a receipt. `rejected` means that no client was started.
 export async function runAssignment(options, {env = process.env, log = stderrLog} = {}) {
   const redact = createRedactor(env)
-  const safeLog = message => log(redact(String(message)))
+  const safeLog = message => { try { log(redact(String(message))) } catch { /* best-effort logging */ } }
   const receipt = {version: 1, status: 'rejected', transport: options.transport ?? null, requestedModel: options.model ?? null,
     observedModel: null, effort: options.effort ?? null, requestedAccess: options.access ?? 'auto', effectiveAccess: null,
     sessionId: options.resume ?? null, title: options.title ?? null, cwd: options.cwd ?? process.cwd(), outputFile: null,
@@ -114,8 +114,9 @@ export async function runAssignment(options, {env = process.env, log = stderrLog
       cli, log: safeLog, redact, checkout, env: childEnv(transport, {env, access, cwd: request.cwd, clientName: request.clientName}),
     })
     if (!matchesModel(model, receipt.observedModel)) throw Error('Unexpected model: ' + receipt.observedModel)
-    const text = marker ? withoutMarker(answer ?? '', marker) : answer
-    if (typeof text !== 'string' || !text.trim()) throw Error(`${transport} finished without a final answer`)
+    const rawText = marker ? withoutMarker(answer ?? '', marker) : answer
+    if (typeof rawText !== 'string' || !rawText.trim()) throw Error(`${transport} finished without a final answer`)
+    const text = redact(rawText)
     receipt.text = text
     if (request.outputFile) {
       writeOutputFile(request.outputFile, text)

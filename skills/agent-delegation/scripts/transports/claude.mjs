@@ -3,7 +3,7 @@ import {appendFileSync, mkdirSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {readOnlyTools} from '../lib/access.mjs'
-import {envValue} from '../lib/env.mjs'
+import {envValue, redactJsonLine} from '../lib/env.mjs'
 import {extractDiagnostic, jsonLines} from '../lib/errors.mjs'
 import {formatRouteModel} from '../lib/models.mjs'
 import {runProcess} from '../lib/process.mjs'
@@ -39,7 +39,7 @@ export async function run(request, receipt, {cli, env, log, redact = value => va
   const {code, stdout, stderr} = await runProcess(cli, buildArgs(request, sessionId), {
     cwd: request.cwd, env, input: request.prompt,
     onLine(line, stream) {
-      appendFileSync(receipt.diagnosticLog, redact(line) + '\n')
+      appendFileSync(receipt.diagnosticLog, redactJsonLine(line, redact) + '\n')
       if (stream === 'stderr') return log(line)
       const event = jsonLines(line)[0]
       if (!receipt.sessionId && event?.session_id) {

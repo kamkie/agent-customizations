@@ -360,6 +360,19 @@ describe('agent delegation', {concurrency: 4}, () => {
       assert.deepEqual(masked(name), [false, false], name)
   })
 
+  test('T3 header pairs resolve name and key labels in any order', () => {
+    const orders = [['key', 'name', 'value'], ['name', 'key', 'value'], ['value', 'key', 'name'], ['value', 'name', 'key']]
+    const pair = (order, fields) => JSON.stringify(Object.fromEntries(order.map(k => [k, fields[k]])))
+    for (const labels of [{key: 'header-record-id', name: 'X-API-Key'}, {key: 'X-API-Key', name: 'record'}]) {
+      for (const order of orders) {
+        const known = createRedactor({T3CODE_API_KEY: 'abc'})
+        assert.equal(known(pair(order, {...labels, value: 'abc'})), pair(order, {...labels, value: '[REDACTED]'}))
+        const collected = createRedactor({T3_ACP_MCP_CALL: JSON.stringify({headers: [JSON.parse(pair(order, {...labels, value: 'pair-secret-1'}))]})})
+        assert.equal(collected('failed: pair-secret-1 X-API-Key'), 'failed: [REDACTED] X-API-Key')
+      }
+    }
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

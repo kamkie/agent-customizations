@@ -79,8 +79,10 @@ function isExplicitT3Secret(name) {
 // Both passes must agree on header pairs and on inherited credential fields.
 function jsonFields(node, insideSecret) {
   const entries = Object.entries(node)
-  const label = entries.some(([k]) => /^value$/i.test(k)) &&
-    entries.find(([k, v]) => /^(?:name|key)$/i.test(k) && typeof v === 'string')
+  // Prefer the label that names a credential, then "name" over "key", whatever their order.
+  const labels = entries.some(([k]) => /^value$/i.test(k)) ? [/^name$/i, /^key$/i].flatMap(pattern =>
+    entries.filter(([k, v]) => pattern.test(k) && typeof v === 'string')) : []
+  const label = labels.find(([, v]) => isSecretKey(v)) ?? labels[0]
   return entries.map(([k, v]) => {
     const name = label && /^value$/i.test(k) ? label[1] : k
     const container = v !== null && typeof v === 'object'

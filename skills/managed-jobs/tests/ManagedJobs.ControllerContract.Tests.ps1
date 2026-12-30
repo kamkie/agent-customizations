@@ -21,6 +21,22 @@ function Assert-True {
     $script:assertionCount++
 }
 
+$delegate = Join-Path $scriptsRoot 'Start-AgentJob.ps1'
+$request = @{ Name='demo'; Model='opus'; WorkingDirectory=$scriptsRoot; PromptFile=$PSCommandPath
+    OutputFile=(Join-Path $testRoot 'fresh reply.md'); Lifetime='Session'; Plan=$true }
+$author = & $delegate @request -Role ClaudeAuthor -Entrypoint sztafeta -Resume previous
+Assert-True ($author.Arguments -contains 'acceptEdits' -and $author.Arguments -contains 'previous' -and
+    $author.Arguments -contains 'sztafeta' -and $author.Arguments -contains $request.OutputFile) 'Author handoff'
+$request.Lifetime = 'Persistent'
+$request.Model = 'claude-opus-5-6'
+$member = & $delegate @request -Role ClaudePanel
+Assert-True ($member.Arguments -contains '-ExactModel' -and $member.Arguments -contains 'dontAsk' -and
+    $member.Arguments -contains 'Read,Glob,Grep' -and $member.Lifetime -eq 'Persistent') 'Claude panel'
+$request.Model = 'example-codex'
+$member = & $delegate @request -Role CodexPanel -Resume thread
+Assert-True ($member.Arguments -contains '--configured-sandbox' -and $member.Arguments -contains 'thread' -and
+    $member.Arguments -contains '--prompt-file' -and $member.Arguments -contains $PSCommandPath) 'Codex panel'
+
 function New-FixtureRecord {
     param([string]$Id, [string]$Name, [string]$Status, [int]$AgeMinutes, [string]$Fingerprint = ('c' * 64))
     # A running fixture names this test process as its host, so reconciliation

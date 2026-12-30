@@ -13,6 +13,16 @@ $repo = git rev-parse --show-toplevel 2>$null
 if ([string]::IsNullOrWhiteSpace($repo)) { $repo = (Get-Location).Path }
 ```
 
+## Delegate a CLI task
+
+For panel replies and Claude writing tasks use `$delegate = Join-Path $managedJobsSkillDirectory 'scripts/Start-AgentJob.ps1'`.
+Pass `-Role CodexPanel`, `ClaudePanel` or `ClaudeAuthor`, the provider's
+`-Model`, a visible `-Name`, `-WorkingDirectory`, UTF-8 `-PromptFile`, new
+`-OutputFile`, caller `-Entrypoint` and `-Lifetime` (Session with hooks,
+Persistent with explicit cleanup otherwise). Resolve paths from the caller.
+Use `-Plan` to inspect arguments or `-Resume` with the provider session ID
+and a fresh output path for the next turn. Monitor the returned job as below.
+
 ## Run and inspect
 
 For finite work the next step waits on, such as a build, a test run, or a script, use `run`. It starts the job, waits, and prints one status line and the end of the log:

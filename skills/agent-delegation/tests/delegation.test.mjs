@@ -383,6 +383,24 @@ describe('agent delegation', {concurrency: 4}, () => {
     for (const secret of ['scoped-token-1', 'actual-secret', 'extra-secret']) assert.equal(redact(secret), '[REDACTED]')
   })
 
+  test('T3 literal and punctuated short credentials are masked in context without hiding status codes or versions', () => {
+    for (const [secret, ordinary] of [
+      ['true', 'is_error: true'], ['null', 'result null'], ['401.', 'Request failed with HTTP 401.'], ['12.34', 'version 12.34'],
+      ['(403)', 'status 403 (403)'], ['a:b', 'ratio a:b'],
+    ]) {
+      const redact = createRedactor({T3CODE_API_KEY: secret})
+      assert.equal(redact(ordinary), ordinary)
+      assert.equal(redact(`X-API-Key: ${secret}`), 'X-API-Key: [REDACTED]')
+      assert.equal(redact(JSON.stringify({apiKey: secret, message: ordinary})), JSON.stringify({apiKey: '[REDACTED]', message: ordinary}))
+    }
+    const status = createRedactor({T3CODE_PASSWORD: '401.'})
+    assert.equal(errors.classifyFailure(status.forClassify('Request failed with HTTP 401.')).kind, 'access')
+    const decimal = createRedactor({T3CODE_PIN: '12.34'})
+    assert.equal(decimal('{"version":12.34,"pin":12.34}'), '{"version":12.34,"pin":"[REDACTED]"}')
+    const mixed = createRedactor({T3CODE_PASSWORD: 'x7Q!9'})
+    assert.equal(mixed('provided: x7Q!9'), 'provided: [REDACTED]')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

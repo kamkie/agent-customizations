@@ -31,7 +31,6 @@ const nameParts = [...new Set([...keyKinds, ...configSuffixWords, ...tokenCountP
   .sort((a, b) => b.length - a.length)
 const genericUsers = new Set(['user', 'root', 'admin', 'git'])
 const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
-const trivialBoolNull = /^(true|false|null)$/i
 const trivialLiteral = /^(true|false|null|\d+)$/i
 const diagnosticWord = /^(?:unauthenticated|authentication|unauthori[sz]ed|forbidden|billing|status|retry-after|reached|credits|timed? ?out|ECONNRESET|temporar(?:y|ily)?|unavailable)$/i
 
@@ -105,6 +104,8 @@ function makeReplacer(list) {
   }
 }
 
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 function canonicalJson(value) {
   if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']'
   if (value && typeof value === 'object')
@@ -122,17 +123,19 @@ export function createRedactor(env = process.env) {
   const addTextSecret = (value, {explicit = false} = {}) => {
     if (typeof value !== 'string') return
     const trimmed = value.trim()
-    if (!trimmed || trivialBoolNull.test(trimmed)) return
+    if (!trimmed) return
     if (explicit) known.add(trimmed)
     // Long zero-padded numbers and short values mixing letters and digits are
     // distinctive enough to mask anywhere, but not inside a longer number or word.
-    if (/^0\d{5,}$/.test(trimmed) || /^(?=\w*[a-z])(?=\w*\d)\w{4,5}$/i.test(trimmed)) {
+    if (/^0\d{5,}$/.test(trimmed) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(trimmed)) {
       if (explicit) boundedSecrets.add(trimmed)
       return
     }
     // PINs, short words and diagnostic keywords may also occur in ordinary
-    // prose or status codes. Only redact these at credential boundaries.
-    if (trimmed.length < 4 || /^(?:\w{1,5}|-\d{1,5})$/.test(trimmed) || diagnosticWord.test(trimmed)) {
+    // prose, versions or status codes, with punctuation around them. Only
+    // redact these at credential boundaries.
+    const core = trimmed.replace(/^[-"'(\[]+|[.,;:!?)\]"']+$/g, '')
+    if (trimmed.length < 4 || core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticWord.test(core)) {
       if (explicit) contextualSecrets.add(trimmed)
       return
     }
@@ -205,9 +208,9 @@ export function createRedactor(env = process.env) {
 
   const replaceLong = makeReplacer(longSecrets)
   const bounded = boundedSecrets.size && new RegExp([...boundedSecrets]
-    .map(s => /^\d+$/.test(s) ? `(?<!\\d)${s}(?!\\d)` : `(?<!\\w)${s}(?!\\w)`).join('|'), 'g')
+    .map(s => /^\d+$/.test(s) ? `(?<!\\d)${s}(?!\\d)` : `(?<!\\w)${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
   const alternatives = [...contextualSecrets].sort((a, b) => b.length - a.length)
-    .map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+    .map(escapeRegExp).join('|')
   // Recognize assignments, CLI flags and authorization schemes. A sentence
   // terminator after the value is distinct from a longer token like abc.def.
   const assignment = contextualSecrets.size && new RegExp(

@@ -558,6 +558,29 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(padded('x padded-secret-1 y'), 'x [REDACTED] y')
   })
 
+  test('T3 records with a name, key and value keep real keys secret and descriptors visible', () => {
+    const orders = [['name', 'key', 'value'], ['value', 'key', 'name'], ['key', 'value', 'name']]
+    for (const [record, secrets, ordinary] of [
+      [{name: 'production', key: 'f7X-3Qm8v', value: 42}, ['f7X-3Qm8v'], 'production'],
+      [{name: 'prod', key: 'sk-live-abcdef123456', value: 'zzzz-value'}, ['sk-live-abcdef123456', 'zzzz-value'], 'prod'],
+      [{name: 'X-Api-Key', key: 'sk-live-abcdef123456', value: 'zzzz-value'}, ['sk-live-abcdef123456', 'zzzz-value'], 'X-Api-Key'],
+      [{name: 'X-API-Key', key: 'rate-limit', value: 'pair-secret-1'}, ['pair-secret-1'], 'rate-limit exceeded'],
+    ]) for (const order of orders) {
+      const ordered = Object.fromEntries(order.map(k => [k, record[k]]))
+      for (const env of [{T3CODE_CREDENTIALS: JSON.stringify(ordered)}, {T3CODE_CREDENTIALS: JSON.stringify({credentials: [ordered]})}]) {
+        const redact = createRedactor(env)
+        for (const secret of secrets) {
+          assert.equal(redact(`failed with ${secret}`), 'failed with [REDACTED]')
+          assert.equal(redact(JSON.stringify({...ordered, id: 1})).includes(secret), false)
+        }
+        assert.equal(redact(ordinary), ordinary)
+      }
+    }
+    const plain = createRedactor({T3_ACP_MCP_CALL: JSON.stringify({env: [{key: 'timeout-ms', name: 'Deadline', value: 'soon'}],
+      items: [{key: 'region-code', name: 'Region code', value: 'north'}, {name: 'prod', key: 'opaque-words', value: 1}]})})
+    assert.equal(plain('timeout-ms region-code opaque-words'), 'timeout-ms region-code [REDACTED]')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

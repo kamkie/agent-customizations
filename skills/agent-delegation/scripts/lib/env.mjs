@@ -157,22 +157,35 @@ function walkNodes(root, insideSecret, visit) {
   while (pending.length) {
     const [node, sensitive] = pending.pop()
     if (visit(node, sensitive) === false) continue
-    for (const [i, item] of (node.items ?? []).entries())
+    for (const [i, item] of (node.items ?? []).entries()) {
+      if (node.records) item.records = true
       pending.push([item, sensitive || isFlaggedArgument(node.items[i - 1]?.value, item.value)])
-    if (node.fields) for (const field of jsonFields(node.fields, sensitive)) pending.push(field)
+    }
+    if (node.fields) for (const field of jsonFields(node.fields, sensitive, node.records)) pending.push(field)
   }
 }
 
+// "X-B3-TraceId" can describe a value. "sk-live-abcdef123456" and "f7X-3Qm8v" cannot.
+const isDescriptor = text => text.length <= 64 && /^[a-z]+\d{0,2}(?:[-_. ][a-z]+\d{0,2})*$/i.test(text)
+const recordList = /^(?:headers?|env|environment|variables|params|parameters|query|options|settings|properties|attributes|labels|tags)$/i
+
 // Collection and redaction must agree on header pairs and inherited credential fields.
-function jsonFields(fields, insideSecret) {
+function jsonFields(fields, insideSecret, inRecordList) {
   if (insideSecret === 'map') return fields.map(({node}) => [node, true])
-  // Resolve a header record as a unit: "name" and "key" describe its "value" in any
-  // order, and are not credentials themselves.
-  const labels = fields.some(({key}) => /^value$/i.test(key.value)) ? [/^name$/i, /^key$/i].flatMap(pattern =>
-    fields.filter(({key, node}) => pattern.test(key.value) && typeof node.value === 'string')) : []
+  // In a header record "name" or "key" describes "value", in any order. Beside a
+  // name, "key" may be a credential instead, unless the record shows otherwise.
+  const strings = pattern => fields.filter(({key, node}) => pattern.test(key.value) && typeof node.value === 'string')
+  const isRecord = fields.some(({key}) => /^value$/i.test(key.value))
+  const names = isRecord ? strings(/^name$/i) : []
+  const nameParts = new Set(names.flatMap(({node}) => nameWords(node.value)))
+  const keys = isRecord ? strings(/^key$/i).filter(({node: {value}}) => isDescriptor(value) &&
+    (!names.length || inRecordList || isSecretKey(value) || names.some(({node}) => isSecretKey(node.value)) ||
+      nameWords(value).every(word => nameParts.has(word)))) : []
+  const labels = [...names, ...keys]
   const label = labels.find(({node}) => isSecretKey(node.value)) ?? labels[0]
   return fields.map(field => {
     const name = label && /^value$/i.test(field.key.value) ? label.node.value : field.key.value
+    if (recordList.test(field.key.value)) field.node.records = true
     return [field.node, !labels.includes(field) && fieldSensitivity(name, insideSecret)]
   })
 }
@@ -281,6 +294,7 @@ export function createRedactor(env = process.env) {
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       const root = parseNodes(trimmed)
       if (root) {
+        root.records = /headers?$/i.test(key)
         // A short value like "[401]" needs a credential label here too.
         if ((explicit || contextual) && !contextualSecrets.has(trimmed)) exactJson.add(canonicalJson(root).get(root))
         walkNodes(root, explicit && fieldSensitivity(key), ({value, forms = [value]}, sensitive) => {

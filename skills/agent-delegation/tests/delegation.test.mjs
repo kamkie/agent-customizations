@@ -540,6 +540,24 @@ describe('agent delegation', {concurrency: 4}, () => {
     }
   })
 
+  test('T3 short credentials are masked in escaped and percent-encoded text', () => {
+    const quoted = createRedactor({T3CODE_PASSWORD: 'a1"b'})
+    assert.equal(quoted('err "a1\\"b" a1"b'), 'err "[REDACTED]" [REDACTED]')
+    for (const secret of ['x7Q!9', 'x7Qz9', '000000']) {
+      const redact = createRedactor({T3CODE_PASSWORD: secret})
+      for (const prefix of ['body=\\n', '\\t', '\\u0020', '%3D', '%20']) assert.equal(redact(prefix + secret), prefix + '[REDACTED]')
+    }
+    const short = createRedactor({T3CODE_PASSWORD: 'abc', T3CODE_PIN: '4400'})
+    assert.equal(short('{\\"pin\\":4400,\\"password\\":\\"abc\\"} a\\npin=4400\\nkey=abc\\n'),
+      '{\\"pin\\":[REDACTED],\\"password\\":\\"[REDACTED]\\"} a\\npin=[REDACTED]\\nkey=[REDACTED]\\n')
+    for (const secret of ['a1"b', 'back\\slash-secret']) {
+      const truncated = value => JSON.stringify(JSON.stringify({password: value, next: 1})).slice(0, -4)
+      assert.equal(createRedactor({T3CODE_PASSWORD: secret})(truncated(secret)), truncated('[REDACTED]'))
+    }
+    const padded = createRedactor({T3CODE_TOKEN: ' padded-secret-1\n'})
+    assert.equal(padded('x padded-secret-1 y'), 'x [REDACTED] y')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

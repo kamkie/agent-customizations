@@ -217,10 +217,13 @@ export function createRedactor(env = process.env) {
     const trimmed = value.trim()
     if (!trimmed) return
     if (explicit) known.add(trimmed)
+    // Truncated logs can hold JSON, or JSON inside a JSON string, that no longer parses.
+    const escape = text => JSON.stringify(text).slice(1, -1)
+    const forms = [trimmed, escape(trimmed), escape(escape(trimmed))]
     // Long zero-padded numbers and short values mixing letters and digits are
     // distinctive enough to mask anywhere, but not inside a longer number or word.
     if (/^0\d{5,}$/.test(trimmed) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(trimmed)) {
-      if (explicit) boundedSecrets.add(trimmed)
+      if (explicit) for (const form of forms) boundedSecrets.add(form)
       return
     }
     // PINs, short words and diagnostic keywords may also occur in ordinary
@@ -228,12 +231,10 @@ export function createRedactor(env = process.env) {
     // redact these at credential boundaries.
     const core = trimmed.replace(/^[-"'(\[]+|[.,;:!?)\]"']+$/g, '')
     if (trimmed.length < 4 || trimmed.length <= 7 && core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticWord.test(trimmed)) {
-      if (explicit) contextualSecrets.add(trimmed)
+      if (explicit) for (const form of forms) contextualSecrets.add(form)
       return
     }
-    const escaped = JSON.stringify(value).slice(1, -1)
-    longSecrets.push(value)
-    if (escaped !== value) longSecrets.push(escaped)
+    longSecrets.push(...forms)
   }
 
   for (const [key, raw] of Object.entries(env ?? {})) {
@@ -291,15 +292,18 @@ export function createRedactor(env = process.env) {
 
   const exactLimit = Math.max(0, ...[...exactJson].map(text => text.length))
   const uniqueLong = [...new Set(longSecrets)]
-  const bounded = boundedSecrets.size && new RegExp([...boundedSecrets]
-    .map(s => /^\d+$/.test(s) ? `(?<!\\d\\.?)${s}(?!\\d)` : `(?<!\\w)${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
+  // An escaped delimiter such as "\n" or "%3D" ends in a letter or digit.
+  const escapedDelimiter = String.raw`(?<=\\[bfnrt]|\\u[\da-fA-F]{4}|%[\da-fA-F]{2})`
+  const bounded = boundedSecrets.size && new RegExp([...boundedSecrets].sort((a, b) => b.length - a.length)
+    .map(s => /^\d+$/.test(s) ? `(?:(?<!\\d\\.?)|${escapedDelimiter})${s}(?!\\d)`
+      : `(?:(?<!\\w)|${escapedDelimiter})${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
   const alternatives = [...contextualSecrets].sort((a, b) => b.length - a.length)
     .map(escapeRegExp).join('|')
   // Recognize assignments, phrases such as "API key provided: abc" or "token 'abc'",
   // CLI flags and authorization schemes. A sentence
   // terminator after the value is distinct from a longer token like abc.def.
   const assignment = contextualSecrets.size && new RegExp(
-    String.raw`(?<![\w.-])((?:["']?([\w.-]+)["']?(?:[ \t]+(?:${givenWords})){0,2}(?:[ \t]*[:=][ \t]*|[ \t]+(?=["'`+'`'+String.raw`]))|(--?\w[\w.-]*)(?:["']?\s*,\s*|[ \t]+)|(?:Bearer|Basic)[ \t]+)["'`+'`'+String.raw`]?)(${alternatives})(?=$|[\s"'`+'`'+String.raw`,;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
+    String.raw`((?:\\[nrt]|(?<![\w.-]))(?:\\?["']?([\w.-]+)\\?["']?(?:[ \t]+(?:${givenWords})){0,2}(?:[ \t]*[:=][ \t]*|[ \t]+(?=["'\x60]))|(--?\w[\w.-]*)(?:\\?["']?\s*,\s*|[ \t]+)|(?:Bearer|Basic)[ \t]+)\\?["'\x60]?)(${alternatives})(?=$|\\[nrt"]|[\s"'\x60,;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
   // Every rule reads the original text, so masking one value cannot hide the
   // label that identifies another.
   const plainEdits = text => {

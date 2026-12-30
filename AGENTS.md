@@ -24,7 +24,7 @@ Else start clean at verified origin/main as `<target>/<slug>` (codex, claude, co
 
 ### Implement, validate, and commit
 
-One problem per PR with affected docs and tests. Separate distinct skills by commit when practical. Before commit run `git diff --check` and affected maintenance behavioral checks. Run `pwsh ./scripts/test.ps1` before commit except for small changes going straight to a new or existing PR. For those, first confirm the Verify workflow covers the planned PR event and leave the suite to CI. If coverage is uncertain, run it before commit. If the event falls through or Verify never starts, run it locally and report the missing CI check. Inspect drift via `pwsh ./scripts/status.ps1`. Record results, skips and risk. Commit and push.
+One problem per PR with affected docs and tests. Separate distinct skills by commit when practical. Before commit run `git diff --check` and affected maintenance behavioral checks. Leave `pwsh ./scripts/test.ps1` to Verify when it covers the planned PR event. Otherwise run it before commit. If the event falls through or Verify never starts, run it locally and report the missing CI check. Inspect drift via `pwsh ./scripts/status.ps1`. Record results, skips and risk. Commit and push.
 
 Before PR mutations verify `gh api user --jq .login` returns `kamkie`. Use the shared GitHub App workflow for agent PRs and verify the returned bot author. Stop on access or identity failure. Never switch credentials.
 

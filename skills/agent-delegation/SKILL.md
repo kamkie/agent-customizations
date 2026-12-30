@@ -17,6 +17,8 @@ For an explicit CLI request or a session that must appear in a desktop app, use 
 
 The scripts never call T3 Code tools. A local delegate inherits your environment, including any T3 Code access, except with `diff-only`, which removes the T3 Code token and all `GIT_*` variables.
 
+Receipts, answers, output files and logs show `[REDACTED]` in place of T3 Code's own credentials: the token in `T3_ACP_MCP_AUTHORIZATION` or `T3_MCP_BEARER_TOKEN`, other `T3_*` and `T3CODE_*` variables ending in `AUTHORIZATION`, `TOKEN`, `SECRET`, `PASSWORD` or `API_KEY`, and Bearer or Basic tokens in `HEADERS` variables. Only exact values of 8 or more characters are masked, as written, JSON-escaped or percent-encoded. This is not a general secret scanner, so keep other secrets out of prompts and output.
+
 ## Pick the access
 
 `auto` is the default. A client that cannot enforce a profile refuses it.

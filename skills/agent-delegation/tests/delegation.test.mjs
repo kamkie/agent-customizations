@@ -310,6 +310,32 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(nested('shared-token-longer shared-token'), '[REDACTED] [REDACTED]')
   })
 
+  test('T3 tokens in escaped and nested JSON keep surrounding source intact', () => {
+    const token = 'A0_bcdefghijk-LMNOPQRSTuvwxYZ0123456789abcd'
+    const redact = createRedactor({T3_MCP_BEARER_TOKEN: token})
+    const escaped = token.replace('A', '\\u0041').replace('-', '\\u002D')
+    const event = value => '{"id":"\\u0041","t":1.00, "text":"x' + value + 'y ' + value + '"}'
+    assert.equal(redact(event(escaped)), event('[REDACTED]'))
+    const log = value => JSON.stringify({result: 'ECONNRESET ' + event(value)})
+    assert.equal(redact(log(escaped)), log('[REDACTED]'))
+    const other = event(escaped.replace('abcd', 'abce'))
+    assert.equal(redact(other), other)
+    // The final hex digit of a neighboring escape is not part of a token.
+    const boundary = event('\\u004' + token)
+    assert.equal(redact(boundary), boundary)
+    assert.equal(redact(log('\\u004' + token)), log('\\u004' + token))
+  })
+
+  test('JSON slash escapes in a T3 token do not change the cause of a Claude failure', async () => {
+    const token = 'Abcdefg/unauthorizedZyxwv9876'
+    const error = 'ECONNRESET {"authorization":"Bearer ' + token.replace('/', '\\/') + '"}'
+    const {receipt} = await run('claude', {}, {error}, {T3_ACP_MCP_AUTHORIZATION: 'Bearer ' + token})
+    assert.equal(receipt.failureKind, 'transient')
+    assert.equal(receipt.error, 'ECONNRESET {"authorization":"Bearer [REDACTED]"}')
+    const events = readFileSync(receipt.diagnosticLog, 'utf8').trim().split('\n').map(JSON.parse)
+    assert.equal(events.at(-1).result, receipt.error)
+  })
+
   test('T3 metadata, short values and other variables stay readable', () => {
     const env = {T3CODE_THREAD_ID: 'thread:delegated-1', T3CODE_CLI_PATH: 'C:/tools/t3.cmd', T3CODE_DESKTOP_HOST_SCOPE: 'desktop-scope', T3_ACP_MCP_ENDPOINT: 'http://127.0.0.1:4400/mcp',
       T3_ACP_MCP_CALL: 'C:/tools/acp-mcp-call.cmd', T3_ACP_MCP_NODE: 'C:/tools/node.exe', T3CODE_CONTEXT_HANDOFF_TOKEN_CAP: '20000000', T3CODE_CLERK_PUBLISHABLE_KEY: 'publishable-1',

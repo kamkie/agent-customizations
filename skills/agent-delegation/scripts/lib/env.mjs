@@ -21,15 +21,57 @@ const headersName = /^T3(?:CODE)?_(?:\w+_)?HEADERS$/i
 // A shorter value could be an ordinary word or number in the output.
 const minSecretLength = 8
 
+// A diagnostic can contain JSON inside a JSONL string. Decode up to both layers
+// for matching, but splice the original so unrelated escapes and formatting survive.
+function maskTokens(source, secrets) {
+  const spans = [], insideEscape = new Set()
+  let text = source, offsets
+  for (let depth = 0; depth <= 2; depth++) {
+    for (const secret of secrets) {
+      for (let i = text.indexOf(secret); i !== -1; i = text.indexOf(secret, i + secret.length)) {
+        const end = i + secret.length
+        spans.push([offsets?.[i] ?? i, offsets?.[end] ?? end])
+      }
+    }
+    if (depth === 2 || !text.includes('\\')) break
+    const starts = new Uint32Array(text.length + 1)
+    let cursor = 0, count = 0, quoted = false
+    const copyUntil = end => {
+      for (; cursor <= end; cursor++) starts[count++] = offsets?.[cursor] ?? cursor
+    }
+    const decoded = text.replace(/["\r\n]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4})/g, (part, i) => {
+      if (part.length === 1) {
+        quoted = part === '"' && !quoted
+        // Only escaped quotes can delimit a string at the next layer.
+        return '\0'
+      }
+      if (!quoted) return part
+      copyUntil(i)
+      for (; cursor < i + part.length; cursor++) insideEscape.add(offsets?.[cursor] ?? cursor)
+      return JSON.parse('"' + part + '"')
+    })
+    if (decoded.length === text.length) break
+    copyUntil(text.length)
+    text = decoded
+    offsets = starts
+  }
+  let result = '', cursor = 0
+  for (const [start, end] of spans.sort(([a], [b]) => a - b)) {
+    if (insideEscape.has(start) || insideEscape.has(end)) continue
+    if (start >= cursor) result += source.slice(cursor, start) + '[REDACTED]'
+    cursor = Math.max(cursor, end)
+  }
+  return result + source.slice(cursor)
+}
+
 // Return a function that masks these credentials wherever they appear: as written,
 // JSON-escaped or percent-encoded. It matches exact values and guesses nothing else.
 export function createRedactor(env = process.env) {
   const secrets = new Set()
   const add = value => {
     if (value.length < minSecretLength) return
-    // A JSONL log can hold JSON inside a JSON string.
-    const escaped = JSON.stringify(value).slice(1, -1), nested = JSON.stringify(escaped).slice(1, -1)
-    for (const form of [value, escaped, nested, encodeURIComponent(value.toWellFormed())]) secrets.add(form)
+    secrets.add(value)
+    secrets.add(encodeURIComponent(value.toWellFormed()))
   }
   for (const [name, value] of Object.entries(env)) {
     if (typeof value !== 'string') continue
@@ -37,9 +79,7 @@ export function createRedactor(env = process.env) {
     if (secretName.test(name)) add(value.trim().replace(/^(?:Bearer|Basic)\s+/i, ''))
     else if (headersName.test(name)) for (const match of value.matchAll(/\b(?:Bearer|Basic)(?:\s|%20)+([^\s"',;]+)/gi)) add(match[1])
   }
-  // Longest first, so one credential inside another leaves no remainder.
-  const ordered = [...secrets].sort((a, b) => b.length - a.length)
-  return text => ordered.reduce((clean, secret) => clean.replaceAll(secret, '[REDACTED]'), String(text))
+  return secrets.size ? text => maskTokens(String(text), secrets) : String
 }
 
 export function childEnv(transport, {env = process.env, access, cwd = process.cwd(), clientName = 'agent-delegation'} = {}) {

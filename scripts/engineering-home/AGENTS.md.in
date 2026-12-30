@@ -1,0 +1,10 @@
+# Engineering home
+
+Use the project named in the current request. Resolve its checkout, read its
+local instructions and check the branch and working state. Work in that
+project using its own verification and delivery process.
+
+The [engineering guide](sdlc/{{entry}}) connects a requested outcome to the
+smallest useful check. For work across projects, use the {{handoff}}
+to carry the relevant revisions, evidence and next owner. The [home page](README.md)
+can contain local project aliases.

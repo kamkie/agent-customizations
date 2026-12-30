@@ -234,6 +234,9 @@ try {
     & python -B -X utf8 (Join-Path $PSScriptRoot '../skills/explain-test/tests/test_explain.py') $resolvedSandbox
     if ($LASTEXITCODE -ne 0) { throw 'Test explanation checks failed.' }
 
+    & node --test (Join-Path $PSScriptRoot '../tests/engineering-home.test.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Engineering home distribution tests failed.' }
+
     $panelTests = Join-Path $PSScriptRoot '../skills/cross-agent-review/tests'
     & node --test (Join-Path $panelTests 'panel.test.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'Review policy tests failed.' }

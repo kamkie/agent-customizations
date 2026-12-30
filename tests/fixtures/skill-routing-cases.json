@@ -17,7 +17,7 @@
       "id": "relay-mockup",
       "targets": ["codex", "claude"],
       "instructionSet": "skill-catalog",
-      "prompt": "Zrób sztafetę modeli. Porównajmy dwa interaktywne układy, a potem niech modele na zmianę wdrażają wybrany wariant i sprawdzają sobie zmiany."
+      "prompt": "Porównajmy dwa interaktywne układy, a potem niech modele na zmianę wdrażają wybrany wariant i sprawdzają sobie zmiany."
     },
     {
       "id": "test-demo",
@@ -734,6 +734,7 @@
     {
       "id": "none-split-implementation",
       "targets": [
+        "codex",
         "claude"
       ],
       "instructionSet": "skill-catalog",

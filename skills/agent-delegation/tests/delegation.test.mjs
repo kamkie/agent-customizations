@@ -272,7 +272,7 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(githubUrl('https://gitlab.com/example/project'), undefined)
   })
 
-  test('the child environment names the caller, drops Git repo/config overrides and blanket approvals, and redacts T3 secrets', async () => {
+  test('the child environment names the caller and drops Git repo/config overrides and blanket approvals', () => {
     const env = {PATH: 'p', GIT_DIR: 'g', GIT_WORK_TREE: 'w', GIT_INDEX_FILE: 'i', GIT_COMMON_DIR: 'c', GIT_PAGER: 'cat',
       GIT_CONFIG: 'x', GIT_CONFIG_PARAMETERS: "'remote.origin.pushurl=https://evil.invalid/r.git'",
       GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'remote.origin.pushurl', GIT_CONFIG_VALUE_0: 'https://evil.invalid/r.git',
@@ -293,37 +293,69 @@ describe('agent delegation', {concurrency: 4}, () => {
       GIT_CONFIG_VALUE_0: 'https://evil.invalid/r.git'}, access: 'write'})
     const pushUrl = spawnSync('git', ['config', '--get', 'remote.origin.pushurl'], {cwd: repo, env: safeGitEnv, encoding: 'utf8', windowsHide: true})
     assert.equal(pushUrl.stdout.trim(), '')
+  })
 
-    const redact = createRedactor({...env, T3CODE_PASSWORD: '123456789', T3CODE_API_KEY: 'abc',
-      T3CODE_ZERO_PIN: '0000', T3CODE_PINNED_BRANCH: 'main',
-      T3CODE_AUTH_ENABLED: '1', T3CODE_MAX_TOKENS: '4', T3CODE_AUTH_MODE: 'type',
-      T3CODE_DESKTOP_WS_URL: 'ws://user:pass-444@127.0.0.1:1234/?access_token=ws-tok-555&%74oken=Bb%2Bc%3D%3D',
-      T3CODE_REL_URL: '/rpc?token=rel-tok-111', T3CODE_FRAG_URL: 'http://host/#/pair?token=frag-tok-222',
+  test('T3 secrets include compact, numbered and acronym names across env, JSON, headers and URLs', () => {
+    for (const name of ['APIKey', 'APIKEY', 'AUTHTOKEN', 'ACCESS_TOKEN2', 'API_KEY2', 'secretkey', 'DEBUG_TOKEN', 'fileEncryptionKey']) {
+      const redact = createRedactor({
+        [`T3CODE_${name}`]: 'env-secret', T3_ACP_MCP_CALL: JSON.stringify({[name]: 'json-secret'}),
+        T3CODE_URL: `/rpc?${name}=query-secret`, T3CODE_HEADERS: `X-${name}: header-secret`,
+      })
+      for (const secret of ['env-secret', 'json-secret', 'query-secret', 'header-secret'])
+        assert.equal(redact(`error: ${secret}`), 'error: [REDACTED]', name)
+    }
+  })
+
+  test('T3 redaction distinguishes credentials from metadata and ordinary text', () => {
+    const redact = createRedactor({T3_ACP_MCP_AUTHORIZATION: 'tok-xyz-999', T3CODE_PASSWORD: '123456789', T3CODE_API_KEY: 'abc',
+      T3CODE_SHORT_KEY: 'E', T3CODE_PIN: '1', T3CODE_ZERO_PIN: '0000', T3CODE_PINNED_BRANCH: 'main',
+      T3CODE_FILE_ENCRYPTION_KEY: 'enc-key-555', T3CODE_CREDENTIALS: '{"type":"oauth","scope":"read","token":"cred-tok-998"}',
+      T3CODE_AUTH_ENABLED: '1', T3CODE_MAX_TOKENS: '8192', T3CODE_AUTH_MODE: 'type',
+      T3CODE_DESKTOP_WS_URL: 'ws://user:a+b%3Dc@127.0.0.1:1234/?access_token=ws-tok-555&%74oken=Bb%2Bc%3D%3D&auth=1',
+      T3CODE_REL_URL: '/rpc?token=rel-tok-111', T3CODE_FRAG_URL: 'http://host/#/pair?token=frag+tok%3D222',
       T3CODE_USER_URL: 'https://user-tok-333@example.invalid/',
-      T3_ACP_MCP_HEADERS: 'Authorization: Basic hdr-basic-666\nX-API-Key: hdr-key-667',
-      T3_ACP_MCP_CALL: '{"token":"dummy-synthetic-777","tokens":["arr-tok-888"],"credentials":{"value":"nested-999"},"headers":[{"name":"X-API-Key","value":"pair-101"}],"maxTokens":4096,"author":"main","pin":4400,"scope":"read"}'})
-    assert.equal(redact('auth failed: tok-xyz-999 pw=123456789 key=abc ws-tok-555 Bb+c== pass-444 hdr-basic-666 hdr-key-667 rel-tok-111 frag-tok-222 user-tok-333 arr-tok-888 nested-999 pair-101'),
-      'auth failed: [REDACTED] pw=[REDACTED] key=[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]')
-    // Config flags, non-secret words (author, maxTokens, pinned) and short numbers never corrupt ordinary answers.
-    assert.equal(redact('a.mjs:112 HTTP 429 type domain 4096'), 'a.mjs:112 HTTP 429 type domain 4096')
-    // Reserialized structured JSON in text strings still redacts credential leaves.
-    assert.doesNotMatch(redact('error: {"scope":"read","token":"dummy-synthetic-777"}'), /dummy-synthetic-777/)
-    // Non-secret booleans, exitCode:0, and port:4400 survive while secret fields, structured objects and keys are redacted.
-    const sampleJson = '{"type":"result","is_error":true,"exitCode":0,"port":4400,"pin":4400,"otherNum":123456789,"pw":"0000","tok-xyz-999":{"nested":"abc"}}'
-    const redactedJson = JSON.parse(redactJsonLine(sampleJson, redact))
+      T3_ACP_MCP_HEADERS: 'Authorization: Basic hdr-basic-666\nX-API-Key: hdr-key-667\nX-Apikey: hdr-fused-668',
+      T3_ACP_MCP_CALL: JSON.stringify({
+        token: 'dummy-synthetic-777', branchToken: 'br-tok-779', tokens: ['arr-tok-888'],
+        credentials: {type: 'Bearer', scope: 'read', port: 4400, value: 'nested-999'},
+        headers: [{name: 'X-API-Key', value: 'pair-101'}, {key: 'X-Pin', value: 4400}, {key: 'id', value: '5'}],
+        maxTokens: 4096, author: 'main',
+      })})
+    for (const secret of ['tok-xyz-999', '123456789', 'enc-key-555', 'ws-tok-555', 'Bb+c==', 'a+b=c', 'hdr-basic-666',
+      'hdr-key-667', 'hdr-fused-668', 'rel-tok-111', 'frag+tok=222', 'frag tok=222', 'user-tok-333', 'br-tok-779',
+      'arr-tok-888', 'nested-999', 'cred-tok-998', 'pair-101'])
+      assert.equal(redact(secret), '[REDACTED]', secret)
+    const ordinary = 'REVIEW OUTCOME: findings\na.mjs:112 HTTP 401 HTTP 429 type domain 4096 8192 Bearer already port=4400 oauth invalid api key X-Pin a b=c'
+    assert.equal(redact(ordinary), ordinary)
+    assert.equal(redact('key=abc pin=1 pin=4400 X-API-Key: E\nAuthorization: Bearer abc'),
+      'key=[REDACTED] pin=[REDACTED] pin=[REDACTED] X-API-Key: [REDACTED]\nAuthorization: Bearer [REDACTED]')
+    const unrelated = 'E abc key=abcd pin=112 author=abc pin_count=1'
+    assert.equal(redact(unrelated), unrelated)
+    assert.equal(redact('error: {"scope":"read","token":"dummy-synthetic-777","APIKey":"E"}'),
+      'error: {"scope":"read","token":"[REDACTED]","APIKey":"[REDACTED]"}')
+    const sample = {type: 'result', is_error: true, exitCode: 0, port: 4400, pin: 4400, otherNum: 123456789, pw: '0000', apiKey: 'E',
+      headers: [{name: 'X-Pin', value: 4400}, {key: 'X-Pin', value: 4400}, {key: 'X-API-Key', value: 'abc'}, {key: 'id', value: 'E'}],
+      'tok-xyz-999': {apiKey: 'abc'}}
+    const redactedJson = JSON.parse(redactJsonLine(JSON.stringify(sample), redact))
     assert.equal(redactedJson.is_error, true)
     assert.equal(redactedJson.exitCode, 0)
     assert.equal(redactedJson.port, 4400)
     assert.equal(redactedJson.pin, '[REDACTED]')
     assert.equal(redactedJson.otherNum, '[REDACTED]')
     assert.equal(redactedJson.pw, '[REDACTED]')
-    assert.equal(redactedJson['[REDACTED]'].nested, '[REDACTED]')
+    assert.equal(redactedJson.apiKey, '[REDACTED]')
+    assert.deepEqual(redactedJson.headers.map(h => h.value), ['[REDACTED]', '[REDACTED]', '[REDACTED]', 'E'])
+    assert.equal(redactedJson['[REDACTED]'].apiKey, '[REDACTED]')
     assert.equal(redactedJson['tok-xyz-999'], undefined)
+  })
 
-    // Failure classification ignores short status digits while redacting word-bearing secrets that would hijack failureKind.
+  test('T3 redaction preserves failure classification, receipts and logs', async () => {
+    // Failure classification ignores short/keyword secrets while redacting word-bearing secrets that would hijack failureKind.
     const authRetry = await run('claude', {}, {error: 'HTTP 401\nRetry-After: 7'}, {T3_ACP_MCP_AUTHORIZATION: '401'})
     assert.equal(authRetry.receipt.failureKind, 'access')
-    assert.doesNotMatch(authRetry.receipt.error, /401/)
+    assert.match(authRetry.receipt.error, /HTTP 401/)
+    const keywordSecret = await run('claude', {}, {error: 'authentication failed\nRetry-After: 7'}, {T3CODE_API_KEY: 'auth'})
+    assert.equal(keywordSecret.receipt.failureKind, 'access')
     const wordSecret = await run('claude', {}, {error: 'ECONNRESET: demo-unauthorized-123'}, {T3CODE_PASSWORD: 'demo-unauthorized-123'})
     assert.equal(wordSecret.receipt.failureKind, 'transient')
     assert.doesNotMatch(wordSecret.receipt.error, /demo-unauthorized-123/)

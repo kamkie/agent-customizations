@@ -15,30 +15,68 @@ export const withoutGit = env => without(env, /^GIT_/i)
 // silently redirect Git operations or push URLs inside a delegated worktree.
 const gitRepoOverrides = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|SUPER_PREFIX|CONFIG($|_))/i
 const secretWords = new Set(['auth', 'authorization', 'token', 'tokens', 'secret', 'secrets', 'key', 'keys',
-  'password', 'passwords', 'passphrase', 'cookie', 'cookies', 'credential', 'credentials', 'bearer', 'jwt', 'pin', 'pins'])
-const configWords = new Set(['enabled', 'disabled', 'mode', 'count', 'limit', 'max', 'min', 'timeout', 'port',
+  'password', 'passwords', 'passphrase', 'cookie', 'cookies', 'credential', 'credentials', 'bearer', 'jwt', 'pin', 'pins',
+  'apikey', 'authtoken', 'accesstoken', 'refreshtoken', 'idtoken', 'secretkey', 'privatekey', 'sessionkey',
+  'clientsecret', 'authkey', 'passkey'])
+const configSuffixWords = new Set(['enabled', 'disabled', 'mode', 'count', 'limit', 'max', 'min', 'timeout', 'port',
   'level', 'debug', 'verbose', 'format', 'length', 'size', 'window', 'budget', 'usage', 'type', 'kind',
-  'name', 'names', 'path', 'dir', 'file', 'branch', 'author'])
+  'name', 'names', 'path', 'dir', 'file', 'branch', 'author', 'scope', 'scopes', 'scheme', 'algorithm',
+  'issuer', 'audience', 'ttl', 'expiry', 'expires', 'expiresin', 'header', 'headers', 'param', 'params',
+  'field', 'fields', 'prefix', 'suffix', 'id', 'ids'])
+const tokenCountPrefixes = new Set(['max', 'min', 'total', 'input', 'output', 'prompt', 'completion', 'context', 'cache', 'cached', 'reasoning'])
 const genericUsers = new Set(['user', 'root', 'admin', 'git'])
 const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
 const trivialBoolNull = /^(true|false|null)$/i
 const trivialLiteral = /^(true|false|null|\d+)$/i
+const bareClassifyWord = /^(?:unauthenticated|authentication|unauthori[sz]ed|forbidden|billing|status|retry-after|reached|credits|timed? ?out|ECONNRESET|temporar(?:y|ily)?|unavailable)$/i
 
 function nameWords(name) {
-  return String(name ?? '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  return String(name ?? '')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .map(w => w.replace(/\d+$/, ''))
+    .filter(Boolean)
 }
 
-function isSecretKey(name) {
+function isSecretKey(name, insideSecret = false) {
   const words = nameWords(name)
-  return words.some(w => secretWords.has(w)) && !words.some(w => configWords.has(w))
+  const last = words.at(-1)
+  if (configSuffixWords.has(last)) return false
+  if ((last === 'token' || last === 'tokens') && tokenCountPrefixes.has(words.at(-2))) return false
+  return insideSecret || words.some(w => secretWords.has(w))
 }
 
 function isExplicitT3Secret(name) {
   return /^T3_ACP_MCP_AUTHORIZATION$/i.test(name) || (/^(T3_|T3CODE_)/i.test(name) && isSecretKey(name))
 }
 
-function safeDecode(text) {
-  try { return decodeURIComponent(text.replace(/\+/g, ' ')) } catch { return text }
+// Both passes must agree on header pairs and on inherited credential fields.
+function isSecretField(node, key, insideSecret) {
+  if (Object.hasOwn(node, 'value')) {
+    const label = typeof node.name === 'string' ? 'name' : typeof node.key === 'string' ? 'key' : null
+    if (key === label) return false
+    if (key === 'value' && label && isSecretKey(node[label])) return true
+  }
+  return isSecretKey(key, insideSecret)
+}
+
+function decodePercent(text) {
+  try { return decodeURIComponent(text) } catch { return text }
+}
+
+function decodeQueryValue(text) {
+  return decodePercent(text.replace(/\+/g, ' '))
+}
+
+function makeReplacer(list) {
+  const unique = [...new Set(list)].sort((a, b) => b.length - a.length)
+  return text => {
+    let clean = String(text)
+    for (const secret of unique) clean = clean.replaceAll(secret, '[REDACTED]')
+    return clean
+  }
 }
 
 function canonicalJson(value) {
@@ -49,53 +87,49 @@ function canonicalJson(value) {
 }
 
 export function createRedactor(env = process.env) {
-  const secrets = []
+  const longSecrets = []
+  const shortSecrets = new Set()
   const classifySecrets = []
   const exactJson = new Set()
   const explicitNumbers = new Set()
+
   const addTextSecret = (value, {explicit = false} = {}) => {
     if (typeof value !== 'string') return
     const trimmed = value.trim()
     if (!trimmed || trivialBoolNull.test(trimmed)) return
-    if (!explicit && trimmed.length < 4) return
-    secrets.push(value)
-    const escaped = JSON.stringify(value).slice(1, -1)
-    if (escaped !== value) secrets.push(escaped)
-    // Short 1-3 digit numbers (like "1" or "401") stay out of pre-classification
-    // redaction so they cannot erase HTTP status codes or Retry-After delays.
-    if (!/^\d{1,3}$/.test(trimmed)) {
-      classifySecrets.push(value)
-      if (escaped !== value) classifySecrets.push(escaped)
-    }
     // Only promote a string to a numeric JSON secret when its canonical number
     // form matches the original string verbatim (so "0000" never registers 0).
     if (explicit && /^-?\d+(?:\.\d+)?$/.test(trimmed)) {
       const num = Number(trimmed)
-      if (Number.isFinite(num) && String(num) === trimmed) explicitNumbers.add(num)
+      if (Number.isFinite(num) && String(num) === trimmed) {
+        explicitNumbers.add(num)
+        // A short PIN can also be a port, line number or HTTP status.
+        if (String(Math.abs(num)).length < 6) return shortSecrets.add(value)
+      }
     }
-  }
-  const collectJsonLeaves = (node, insideSecret = false) => {
-    if (typeof node === 'string') {
-      if (insideSecret) addTextSecret(node, {explicit: true})
+    if (trimmed.length < 4) {
+      if (explicit) shortSecrets.add(value)
       return
     }
-    if (typeof node === 'number') {
-      if (insideSecret && Number.isFinite(node)) {
-        explicitNumbers.add(node)
-        if (String(node).length >= 4) addTextSecret(String(node), {explicit: true})
-      }
+    const escaped = JSON.stringify(value).slice(1, -1)
+    longSecrets.push(value)
+    if (escaped !== value) longSecrets.push(escaped)
+    if (trimmed.length >= 6 && !bareClassifyWord.test(trimmed)) {
+      classifySecrets.push(value)
+      if (escaped !== value) classifySecrets.push(escaped)
+    }
+  }
+
+  const collectJsonLeaves = (node, insideSecret = false) => {
+    if (typeof node === 'string' || Number.isFinite(node)) {
+      if (insideSecret) addTextSecret(String(node), {explicit: true})
       return
     }
     if (Array.isArray(node)) { for (const item of node) collectJsonLeaves(item, insideSecret); return }
     if (!node || typeof node !== 'object') return
-    // Handle header/setting pair objects like {"name": "X-API-Key", "value": "..."}.
-    const pairName = typeof node.name === 'string' ? node.name : typeof node.key === 'string' ? node.key : null
-    const pairSecret = pairName !== null && isSecretKey(pairName) && Object.hasOwn(node, 'value')
-    for (const [k, v] of Object.entries(node)) {
-      const childSecret = insideSecret || isSecretKey(k) || (pairSecret && k === 'value')
-      collectJsonLeaves(v, childSecret)
-    }
+    for (const [k, v] of Object.entries(node)) collectJsonLeaves(v, isSecretField(node, k, insideSecret))
   }
+
   for (const [key, raw] of Object.entries(env ?? {})) {
     if (typeof raw !== 'string' || !raw) continue
     const explicit = isExplicitT3Secret(key)
@@ -105,27 +139,28 @@ export function createRedactor(env = process.env) {
     // Extract Bearer / Basic tokens and credential-named HTTP headers.
     for (const match of raw.matchAll(/\b(?:Bearer|Basic)\s+([^\s"',;]+)/gi)) addTextSecret(match[1], {explicit: true})
     for (const line of raw.split(/\r?\n/)) {
-      const header = /^\s*([A-Za-z0-9-]+)\s*:\s*(.+?)\s*$/.exec(line)
+      const header = /^\s*([\w.-]+)\s*:\s*(.+?)\s*$/.exec(line)
       if (header && isSecretKey(header[1])) addTextSecret(header[2], {explicit: true})
     }
     // Extract query/fragment parameters on absolute, relative, scheme-less, or fragment URLs.
     for (const match of raw.matchAll(/[?&#]([^=&?#\s"',;]+)=([^&#\s"',;]+)/g)) {
-      const decodedKey = safeDecode(match[1])
+      const decodedKey = decodeQueryValue(match[1])
       if (isSecretKey(decodedKey)) {
         addTextSecret(match[2], {explicit: true})
-        addTextSecret(safeDecode(match[2]), {explicit: true})
+        addTextSecret(decodePercent(match[2]), {explicit: true})
+        addTextSecret(decodeQueryValue(match[2]), {explicit: true})
       }
     }
-    // Parse absolute URLs for userinfo (password and token-style username) and query params.
+    // Parse absolute URLs for userinfo (preserving literal '+' via decodeURIComponent) and query params.
     for (const urlMatch of raw.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi)) {
       try {
         const parsedUrl = new URL(urlMatch[0])
         if (parsedUrl.password) {
           addTextSecret(parsedUrl.password, {explicit: true})
-          addTextSecret(safeDecode(parsedUrl.password), {explicit: true})
+          addTextSecret(decodePercent(parsedUrl.password), {explicit: true})
         } else if (parsedUrl.username && parsedUrl.username.length >= 6 && !genericUsers.has(parsedUrl.username.toLowerCase())) {
           addTextSecret(parsedUrl.username, {explicit: true})
-          addTextSecret(safeDecode(parsedUrl.username), {explicit: true})
+          addTextSecret(decodePercent(parsedUrl.username), {explicit: true})
         }
         for (const [paramKey, paramVal] of parsedUrl.searchParams.entries()) {
           if (isSecretKey(paramKey)) {
@@ -146,25 +181,30 @@ export function createRedactor(env = process.env) {
       } catch { /* not JSON */ }
     }
   }
-  const makeReplacer = list => {
-    const unique = [...new Set(list)].sort((a, b) => b.length - a.length)
-    return unique.length
-      ? text => {
-          let clean = String(text)
-          for (const secret of unique) clean = clean.replaceAll(secret, '[REDACTED]')
-          return clean
-        }
-      : text => String(text)
+
+  const replaceLong = makeReplacer(longSecrets)
+  // Match exact short values at assignments or header boundaries only. Reuse
+  // the field classifier so that e.g. "author" and "pin_count" stay ordinary.
+  const alternatives = [...shortSecrets].map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+  const assignment = shortSecrets.size && new RegExp(
+    String.raw`(?<![\w.-])((?:["']?([\w.-]+)["']?[ \t]*[:=][ \t]*|(?:Bearer|Basic)[ \t]+)["']?)(${alternatives})(?=$|[\s"',;})\]&#])`, 'gi')
+  const redact = text => {
+    const clean = replaceLong(text)
+    return assignment ? clean.replace(assignment, (match, prefix, name, value) =>
+      (!name || isSecretKey(name)) && shortSecrets.has(value) ? prefix + '[REDACTED]' : match) : clean
   }
-  const redact = makeReplacer(secrets)
   redact.forClassify = makeReplacer(classifySecrets)
+  redact.exactShortStrings = shortSecrets
   redact.exactJson = exactJson
   redact.explicitNumbers = explicitNumbers
   return redact
 }
 
 function redactJsonValue(value, redact, insideSecret = false) {
-  if (typeof value === 'string') return redact(value)
+  if (typeof value === 'string') {
+    if (insideSecret && redact.exactShortStrings?.has(value)) return '[REDACTED]'
+    return redact(value)
+  }
   if (typeof value === 'number') {
     if (redact.explicitNumbers?.has(value) && (insideSecret || String(Math.abs(value)).length >= 6)) return '[REDACTED]'
     return value
@@ -173,7 +213,7 @@ function redactJsonValue(value, redact, insideSecret = false) {
     if (redact.exactJson?.size && redact.exactJson.has(canonicalJson(value))) return '[REDACTED]'
     if (Array.isArray(value)) return value.map(item => redactJsonValue(item, redact, insideSecret))
     const out = {}
-    for (const [k, v] of Object.entries(value)) out[redact(k)] = redactJsonValue(v, redact, insideSecret || isSecretKey(k))
+    for (const [k, v] of Object.entries(value)) out[redact(k)] = redactJsonValue(v, redact, isSecretField(value, k, insideSecret))
     return out
   }
   return value

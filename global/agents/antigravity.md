@@ -18,4 +18,4 @@ Reserve `ask_question` for blocking input only the user can provide. When availa
 
 ## Closing lines
 
-Markdown joins adjacent lines into one paragraph. In every final answer, end the `**Done:**` and `**Not done:**` lines with two spaces, a hard line break, so all three closing lines render separately. Add no blank lines, bullets or visible characters.
+Render `**Done:**`, `**Not done:**` and `**Next:**` on three consecutive lines, in that order. End each of the first two lines with two spaces to create a Markdown hard break.

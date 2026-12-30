@@ -452,11 +452,48 @@ test('a title or rule may precede the outcome with a blank separator within six 
   }
 })
 
+test('only the complete text of a Setext title can declare an outcome', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const example = 'REVIEW OUTCOME: no findings'
+  const actual = 'REVIEW OUTCOME: findings'
+  for (const underline of ['===', '--', '---']) {
+    for (const title of ['Expected fixture output:\n' + example, example + '\nExample only']) {
+      const preamble = '# Review\n\n' + title + '\n' + underline + '\n\n'
+      await assert.rejects(receive(preamble), /review outcome/)
+      await assert.rejects(receive(preamble + 'REVIEW OUTCOME: unable to review'), /review outcome/)
+      await assert.rejects(receive(preamble + actual + '\n' + example), /review outcome/)
+      assert.equal((await receive(preamble + actual)).verdict, preamble + actual)
+      await assert.rejects(receive('# A\n# B\n' + preamble + actual), /review outcome/)
+    }
+    for (const title of [actual, 'REVIEW OUTCOME:\n**findings**']) {
+      const text = title + '\n' + underline + '\n\nDetails'
+      assert.equal((await receive(text)).verdict, text)
+    }
+  }
+})
+
+test('inline formatting and line breaks preserve visible conflicts in the opening block', async () => {
+  const receive = text => invoke(request, context, () => ({...completed, text}))
+  const header = 'REVIEW OUTCOME: no findings'
+  const conflict = 'REVIEW OUTCOME: unable to review'
+  for (const line of ['<strong>' + conflict + '</strong>', '<i><b>' + conflict + '</b></i><br>',
+    'REVIEW <em class="note">OUTCOME</em>: **unable to review**', conflict + '<BR />',
+    '<span data-note="a > b">' + conflict + '</span>', 'Details<br/>' + conflict]) {
+    await assert.rejects(receive('# Review\n\n' + header + '\n' + line), /review outcome/)
+    const body = header + '\n\n' + line
+    assert.equal((await receive(body)).verdict, body)
+  }
+  await assert.rejects(receive(header + '<br>' + conflict), /review outcome/)
+  const text = '<strong>' + header + '</strong><br/>'
+  assert.equal((await receive(text)).verdict, text)
+})
+
 test('standalone HTML tags start a block only outside an open paragraph', async () => {
   const receive = text => invoke(request, context, () => ({...completed, text}))
   const header = 'REVIEW OUTCOME: no findings'
   const conflict = 'REVIEW OUTCOME: findings'
-  for (const tag of ['<svg>', '<code>', '  <span title="a > b">', '<my-element/>', '</span>', '<br>']) {
+  for (const tag of ['<svg>', '<code>', '  <span title="a > b">', '<my-element/>', '</span>', '<br>',
+    '<x custom-attr checked data-id = test aria:x=\'X\' />']) {
     await assert.rejects(receive(tag + '\n' + header), /review outcome/)
     await assert.rejects(receive('# Title\n' + tag + '\n' + header), /review outcome/)
     await assert.rejects(receive(header + '\n' + tag + '\n' + conflict), /review outcome/)
@@ -464,7 +501,8 @@ test('standalone HTML tags start a block only outside an open paragraph', async 
     assert.equal((await receive(body)).verdict, body)
   }
   await assert.rejects(receive('Summary\n===\n\n<code>\n' + header + '\n</code>\n\nREVIEW OUTCOME: unable to review'), /review outcome/)
-  for (const line of ['<strong>Summary</strong>', '<a href="x">Link</a>', '<https://example.org>']) {
+  for (const line of ['<strong>Summary</strong>', '<a href="x">Link</a>', '<https://example.org>',
+    '<x + y>', '<x = y>', '<x attr=>', '<x a="b"c="d">', '</x attr>', '<x_bad>', '<div + y>']) {
     const text = line + '\n' + header
     assert.equal((await receive(text)).verdict, text)
     await assert.rejects(receive('## ' + header + '\n' + line + '\n' + conflict), /review outcome/)
@@ -479,7 +517,7 @@ test('only the opening prose block can declare a review outcome or contradict it
   for (const boundary of [...preambles, '', ' \t', '```text', '  ~~~markdown', '- Example', '-', '*', '  1) Example', '> Quote',
     '    example', ' \texample', '    ---', '<!--', '  <pre>', '<details open>', '</div>', '<hr/>', '<![CDATA[', '| Example |', '[example]: /reference']) {
     const body = [boundary, conflict, 'REVIEW OUTCOME: unable to review'].join('\r\n')
-    const text = header + '\r\n' + body
+    const text = header + (boundary.includes('\n') ? '\r\n\r\n' : '\r\n') + body
     assert.equal((await receive(text)).verdict, text)
     const opening = ['Example', boundary, conflict].join('\r\n')
     if (preambles.includes(boundary)) assert.equal((await receive(opening)).verdict, opening)

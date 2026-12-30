@@ -72,54 +72,90 @@ function leadingColumns(raw) {
 
 // Block tags and declarations can interrupt a paragraph. Other tags start a
 // block only on a line of their own at a paragraph boundary.
-const htmlBlock = new RegExp('^<(?:[!?]|/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|' +
+const blockTag = new RegExp('^(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|' +
   'details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|' +
   'li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|' +
-  'textarea|tfoot|th|thead|title|tr|track|ul)(?:\\s|/?>|$))', 'i')
+  'textarea|tfoot|th|thead|title|tr|track|ul)$', 'i')
 
-const standaloneTag = /^<\/?[a-z][\w-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>$/i
+// Match a tag name and complete attributes, including quoted values containing >.
+const htmlTag = /<([a-z][a-z0-9-]*)(?:\s+[a-z_:][a-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>|<\/([a-z][a-z0-9-]*)\s*>/i
+const inlineTags = new RegExp(htmlTag.source, 'gi')
 
-function startsBody(line, paragraphOpen) {
-  return /^(?:[>|]|`{3,}|~{3,}|(?:[-*+]|\d+[.)])(?:\s|$))/.test(line) ||
-    htmlBlock.test(line) || (!paragraphOpen && standaloneTag.test(line)) ||
-    /^\[[^\]]+\]:/.test(line)
+function headerKind(raw, line, paragraphOpen) {
+  if (!line) return 'blank'
+  if (leadingColumns(raw) >= 4) return 'body'
+  if (paragraphOpen && /^(?:=+|-{2,})$/.test(line)) return 'underline'
+  if (/^#{1,6}(?:\s|$)/.test(line)) return 'heading'
+  if (/^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)) return 'rule'
+  if (/^(?:[>|]|`{3,}|~{3,}|(?:[-*+]|\d+[.)])(?:\s|$))/.test(line) ||
+      /^\[[^\]]+\]:/.test(line) || /^<(?:!--|\?|!\[CDATA\[|![a-z])/i.test(line)) return 'body'
+  if (line.startsWith('<')) {
+    const tag = htmlTag.exec(line)
+    if (tag?.index === 0 && (blockTag.test(tag[1] || tag[2]) || (!paragraphOpen && tag[0] === line))) return 'body'
+  }
+  return 'prose'
 }
 
-// Allow a short preamble, including headings and rules, then check the whole opening prose block for conflicts.
+// Wait for the end of a paragraph: a Setext underline makes the entire
+// paragraph one heading, even when a line inside it looks like a declaration.
+function* openingHeader(verdict) {
+  let paragraph = []
+  for (const raw of (String(verdict ?? '') + '\n').split(/\r\n?|\n/)) {
+    const text = raw.trim()
+    const kind = headerKind(raw, text, paragraph.length > 0)
+    if (kind === 'prose') {
+      paragraph.push(text)
+      continue
+    }
+    if (kind === 'underline') {
+      yield {kind:'heading', text:paragraph.join(' '), count:paragraph.length}
+      yield {kind:'rule'}
+    } else {
+      for (const line of paragraph) yield {kind:'prose', text:line}
+      if (kind === 'body') return
+      yield {kind, text}
+    }
+    paragraph = []
+  }
+}
+
+function declarations(text, heading) {
+  const clean = text.replace(inlineTags, (tag, open, close) => {
+    const name = (open || close).toLowerCase()
+    if (name === 'br') return '\n'
+    return /^(?:a|b|strong|i|em|u|span|code|mark|small|sub|sup|ins)$/.test(name) ? '' : tag
+  }).replace(/[*_`#]/g, '')
+  const match = line => /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i
+    .exec(line.trim().replace(/\s+/g, ' '))?.[1].toLowerCase()
+  const whole = match(clean)
+  if (whole) return [whole]
+  return heading ? [] : clean.split('\n').map(match).filter(Boolean)
+}
+
+// The first declaration must fit in six nonblank lines. Check the rest of the
+// opening prose for conflicts, stopping before examples in the body.
 function reviewOutcome(verdict) {
   let headerLines = 0
   let declared = null
-  let paragraphOpen = false
   let hadProse = false
-  for (const raw of String(verdict ?? '').split(/\r?\n/)) {
-    const trimmed = raw.trim()
-    if (!trimmed) {
-      if (declared || paragraphOpen || hadProse) break
+  for (const {kind, text, count = 1} of openingHeader(verdict)) {
+    if (kind === 'blank') {
+      if (declared || hadProse) break
       continue
     }
-    if (leadingColumns(raw) >= 4) break
-    headerLines++
+    headerLines += count
     if (!declared && headerLines > 6) return null
-    const heading = /^#{1,6}(?:\s|$)/.test(trimmed)
-    const underline = paragraphOpen && /^(?:=+|-{2,})$/.test(trimmed)
-    const rule = /^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(trimmed)
-    if (heading || underline || rule) {
-      // A Setext underline turns the preceding paragraph into a heading.
-      if (paragraphOpen && !underline) hadProse = true
-      paragraphOpen = false
-    } else {
-      if (startsBody(trimmed, paragraphOpen)) break
-      paragraphOpen = true
-    }
-    const clean = trimmed.replace(/[*_`#]/g, '').trim()
-    const match = /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(clean)
-    if (!match) {
-      if (declared && !paragraphOpen) break
+    if (kind === 'rule') {
+      if (declared) break
       continue
     }
-    const outcome = match[1].toLowerCase()
-    if (declared && declared !== outcome) return null
-    declared = outcome
+    const outcomes = declarations(text, kind === 'heading')
+    if (declared && kind === 'heading' && !outcomes.length) break
+    if (kind === 'prose') hadProse = true
+    for (const outcome of outcomes) {
+      if (declared && declared !== outcome) return null
+      declared = outcome
+    }
   }
   return declared
 }

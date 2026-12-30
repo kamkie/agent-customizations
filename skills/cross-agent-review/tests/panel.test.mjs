@@ -506,6 +506,10 @@ test('wrapped declarations retain physical line numbers and stay inside their pa
   await assert.rejects(receive('Intro\n' + sixth), /review outcome/)
   await assert.rejects(receive(sixth + '\nREVIEW OUTCOME: no\nfindings'), /review outcome/)
   await assert.rejects(receive('REVIEW OUTCOME:\n\nfindings'), /review outcome/)
+  for (const prefix of ['REVIEW', 'REVIEW OUTCOME:', 'REVIEW OUTCOME: no', 'REVIEW OUTCOME: unable\n    to']) {
+    const example = header + '\n' + prefix + '\n    console.log("fixture")\nREVIEW OUTCOME: findings'
+    assert.equal((await receive(example)).verdict, example)
+  }
 })
 
 test('literal markup in code spans cannot create a declaration or a conflict', async () => {
@@ -549,6 +553,9 @@ test('a later block cannot close an unmatched delimiter and hide a conflict', as
     await assert.rejects(receive(header + '\n' + example), /review outcome/)
     const mention = 'Check the ' + open + ' delimiter.\n'
     const note = 'See ' + open + 'notes' + close
+    const completed = conflict + '<br>' + mention + '\n' + note
+    assert.equal((await receive(completed)).verdict, completed)
+    await assert.rejects(receive(header + '\n' + mention + '===\n' + conflict + '\n' + note), /review outcome/)
     const heading = mention + '## ' + header + '\n' + note
     assert.equal((await receive(heading)).verdict, heading)
     for (const boundary of ['', '## Title', '- Item', '> Quote', '```text', '<pre>', '* * *']) {
@@ -570,13 +577,23 @@ test('whole multiline code examples differ from formatting within a declaration'
       await assert.rejects(receive(example), /review outcome/)
       assert.equal((await receive(header + '\n' + example)).verdict, header + '\n' + example)
     }
-    for (const formatted of [open + conflict + close, 'REVIEW OUTCOME: ' + open + 'no\nfindings' + close,
-      'REVIEW OUTCOME: ' + open + '\nfindings\n' + close]) {
+    for (const content of [conflict, 'REVIEW\nOUTCOME: findings', 'REVIEW OUTCOME:\nfindings']) {
+      const formatted = open + content + close
+      assert.equal((await receive(formatted)).verdict, formatted)
+      await assert.rejects(receive(header + '\n' + formatted), /review outcome/)
+    }
+    const sixth = '# Intro\n'.repeat(3) + open + 'REVIEW OUTCOME: no\nfindings' + close + '\n==='
+    assert.equal((await receive(sixth)).verdict, sixth)
+    await assert.rejects(receive('# Intro\n' + sixth), /review outcome/)
+    for (const value of ['no\nfindings', '\nfindings\n']) {
+      const formatted = 'REVIEW OUTCOME: ' + open + value + close
       assert.equal((await receive(formatted)).verdict, formatted)
     }
     await assert.rejects(receive(header + '\nREVIEW OUTCOME: ' + open + '\nunable to review\n' + close), /review outcome/)
   }
   for (const formatted of ['<code><strong>' + conflict + '</strong></code>',
+    'REVIEW OUTCOME: <code><em title="show </code> here">findings</em></code>',
+    'REVIEW OUTCOME: <code><em title="a\n# Heading">findings</em></code>',
     'REVIEW OUTCOME: <code><em title="a > b"><strong>findings</strong></em></code>']) {
     assert.equal((await receive(formatted + '\n---')).verdict, formatted + '\n---')
     await assert.rejects(receive(header + '\n' + formatted), /review outcome/)

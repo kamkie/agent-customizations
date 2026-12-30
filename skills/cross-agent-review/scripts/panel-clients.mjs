@@ -70,8 +70,15 @@ function leadingColumns(raw) {
   return cols
 }
 
+// These line prefixes end the opening prose block. The body may quote other outcomes.
+function startsBody(line) {
+  return /^(?:[>|]|`{3,}|~{3,}|(?:[-*+]|\d+[.)])(?:\s|$))/.test(line) ||
+    /^<(?:[!?]|\/?[a-z][\w-]*(?:\s|\/?>|$))/i.test(line) ||
+    /^\[[^\]]+\]:/.test(line) ||
+    /^(?:=+|-+|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)
+}
+
 // Allow a short preamble, then check the whole opening prose block for conflicts.
-// A blank line or Markdown block starts the body, which may quote other outcomes.
 function reviewOutcome(verdict) {
   let headerLines = 0
   let declared = null
@@ -81,12 +88,16 @@ function reviewOutcome(verdict) {
       if (headerLines) break
       continue
     }
-    if (leadingColumns(raw) >= 4 || /^(?:>|`{3,}|~{3,}|(?:[-*+]|\d+[.)])(?:\s|$))/.test(trimmed)) break
+    if (leadingColumns(raw) >= 4 || startsBody(trimmed)) break
     headerLines++
     if (!declared && headerLines > 6) return null
     const clean = trimmed.replace(/[*_`#]/g, '').trim()
     const match = /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(clean)
-    if (!match) continue
+    if (!match) {
+      // Only a heading that is itself a declaration belongs to the header.
+      if (/^#{1,6}(?:\s|$)/.test(trimmed)) break
+      continue
+    }
     const outcome = match[1].toLowerCase()
     if (declared && declared !== outcome) return null
     declared = outcome

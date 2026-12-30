@@ -57,6 +57,10 @@ export function diffOnlyInput(prompt, patch) {
 
 export function withoutMarker(text, marker) {
   if (!text.includes(marker)) throw Error('The answer does not confirm that the complete patch was received')
-  // First-line indentation can distinguish an example from a review declaration.
-  return text.replaceAll(marker, '').trimEnd()
+  // Drop the confirmation line with its newline. Keep real section breaks and indentation.
+  return text.split(/(?<=\n)/).map(line => {
+    if (!line.includes(marker)) return line
+    const remaining = line.replaceAll(marker, '')
+    return remaining.trim() ? remaining : ''
+  }).join('').trimEnd()
 }

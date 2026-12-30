@@ -361,17 +361,43 @@ test('diff-only marker removal preserves indented examples for the outcome check
   }
 })
 
+test('a patch confirmation line neither creates nor consumes a section break', async () => {
+  const {diffOnlyInput, withoutMarker} = await import(pathToFileURL(join(runtime, 'lib/access.mjs')))
+  const {marker} = diffOnlyInput('Review', context.patch)
+  const header = 'REVIEW OUTCOME: no findings'
+  const conflict = 'REVIEW OUTCOME: findings'
+  const receive = text => invoke(request, context, () => ({...completed, text: withoutMarker(text, marker)}))
+  for (const eol of ['\n', '\r\n']) {
+    const line = marker + eol
+    const start = header + eol
+    await assert.rejects(receive(start + line + conflict), /review outcome/)
+    await assert.rejects(receive(start + '  ' + line + line + conflict), /review outcome/)
+    await assert.rejects(receive(start + marker + ' ' + line + conflict), /review outcome/)
+    assert.equal((await receive(header + ' ' + marker)).verdict, header)
+    await assert.rejects(receive(line + '    ' + header), /review outcome/)
+    for (const separator of [line + eol, eol + line]) {
+      assert.equal((await receive(start + separator + conflict)).verdict, start + eol + conflict)
+    }
+    assert.equal((await receive(line + start + '    ' + conflict)).verdict, start + '    ' + conflict)
+  }
+})
+
 test('only the opening prose block can declare a review outcome or contradict it', async () => {
   const receive = text => invoke(request, context, () => ({...completed, text}))
   const header = 'REVIEW OUTCOME: findings'
   const conflict = '**REVIEW OUTCOME: no findings**'
   for (const boundary of ['', ' \t', '```text', '  ~~~markdown', '- Example', '*', '  1) Example', '> Quote',
-    '    example', ' \texample']) {
+    '    example', ' \texample', '## Examples', '   ###### Details', 'Examples\n===', '---', '***', '_ _ _',
+    '<!--', '  <pre>', '<details open>', '<![CDATA[', '| Example |', '[example]: /reference']) {
     const body = [boundary, conflict, 'REVIEW OUTCOME: unable to review'].join('\r\n')
     const text = header + '\r\n' + body
     assert.equal((await receive(text)).verdict, text)
     await assert.rejects(receive(['Example', boundary, conflict].join('\r\n')), /review outcome/)
   }
+  await assert.rejects(receive('<!--\n' + header + '\n-->'), /review outcome/)
+  await assert.rejects(receive(header + '\n## ' + conflict), /review outcome/)
+  const heading = '## ' + header + ' ##\n## Examples\n' + conflict
+  assert.equal((await receive(heading)).verdict, heading)
   for (const prose of ['Checked.', 'Example with ```inline code```.', 'Details\n'.repeat(7) + 'Conclusion']) {
     await assert.rejects(receive([header, prose, conflict].join('\n')), /review outcome/)
   }

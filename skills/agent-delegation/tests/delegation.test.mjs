@@ -533,6 +533,13 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(status('Request failed (403)'), 'Request failed (403)')
   })
 
+  test('T3 longer punctuated credentials are masked anywhere', () => {
+    for (const secret of ['abcde!!!!!', 'Tom!!!!!!!', '?!?!?!?!', 'billing!']) {
+      const redact = createRedactor({T3CODE_PASSWORD: secret})
+      assert.equal(redact(`Rejected ${secret} ${JSON.stringify({note: secret})}`), 'Rejected [REDACTED] {"note":"[REDACTED]"}')
+    }
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

@@ -227,7 +227,7 @@ export function createRedactor(env = process.env) {
     // prose, versions or status codes, with punctuation around them. Only
     // redact these at credential boundaries.
     const core = trimmed.replace(/^[-"'(\[]+|[.,;:!?)\]"']+$/g, '')
-    if (trimmed.length < 4 || core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticWord.test(core)) {
+    if (trimmed.length < 4 || trimmed.length <= 7 && core.length <= 5 && /^(?:\w*|[\d.,:/-]+)$/.test(core) || diagnosticWord.test(trimmed)) {
       if (explicit) contextualSecrets.add(trimmed)
       return
     }

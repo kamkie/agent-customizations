@@ -142,13 +142,18 @@ function parseNodes(text) {
   return root
 }
 
+// In ["--api-key","abc"] the flag names the argument after it.
+const isFlaggedArgument = (flag, argument) => typeof flag === 'string' && /^--?\w[\w.-]*$/.test(flag) &&
+  !/^--[a-z]/i.test(argument) && isSecretKey(flag)
+
 // Visit containers before their children. Return false from visit to skip them.
 function walkNodes(root, insideSecret, visit) {
   const pending = [[root, insideSecret]]
   while (pending.length) {
     const [node, sensitive] = pending.pop()
     if (visit(node, sensitive) === false) continue
-    for (const item of node.items ?? []) pending.push([item, sensitive])
+    for (const [i, item] of (node.items ?? []).entries())
+      pending.push([item, sensitive || isFlaggedArgument(node.items[i - 1]?.value, item.value)])
     if (node.fields) for (const field of jsonFields(node.fields, sensitive)) pending.push(field)
   }
 }
@@ -296,7 +301,7 @@ export function createRedactor(env = process.env) {
   // Recognize assignments, CLI flags and authorization schemes. A sentence
   // terminator after the value is distinct from a longer token like abc.def.
   const assignment = contextualSecrets.size && new RegExp(
-    String.raw`(?<![\w.-])((?:["']?([\w.-]+)["']?[ \t]*[:=][ \t]*|(--[\w.-]+)[ \t]+|(?:Bearer|Basic)[ \t]+)["']?)(${alternatives})(?=$|[\s"',;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
+    String.raw`(?<![\w.-])((?:["']?([\w.-]+)["']?[ \t]*[:=][ \t]*|(--?\w[\w.-]*)(?:["']?\s*,\s*|[ \t]+)|(?:Bearer|Basic)[ \t]+)["']?)(${alternatives})(?=$|[\s"',;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
   const redactPlain = text => {
     let clean = replaceLong(text)
     if (bounded) clean = clean.replace(bounded, '[REDACTED]')

@@ -478,6 +478,22 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(direct('prod direct-secret-1'), 'prod [REDACTED]')
   })
 
+  test('T3 credential flags identify the next argument in lists and text', () => {
+    for (const secret of ['billing!', 'abc', '4400', 'billing', 'x7Qz9', 'long-secret-1']) {
+      const redact = createRedactor({T3CODE_PASSWORD: secret})
+      const list = value => JSON.stringify({argv: ['run', '--password', value, '--name', 'abcd'], nested: [['-api-key', value]]})
+      assert.equal(redactJsonLine(list(secret), redact), list('[REDACTED]'))
+      assert.equal(redact('ECONNRESET ' + list(secret)), 'ECONNRESET ' + list('[REDACTED]'))
+      assert.equal(redact(JSON.stringify({message: list(secret)})), JSON.stringify({message: list('[REDACTED]')}))
+      assert.equal(errors.classifyFailure(redact.forClassify('ECONNRESET ' + list(secret))).kind, 'transient')
+      assert.equal(redact(`spawn ['--password', '${secret}'] tool --password ${secret}`), "spawn ['--password', '[REDACTED]'] tool --password [REDACTED]")
+    }
+    const ordinary = '{"argv":["--name","abc","--api-key-file","abc","--api-key","--verbose","abc"]}'
+    assert.equal(createRedactor({T3CODE_PASSWORD: 'abc'})(ordinary), ordinary)
+    const collected = createRedactor({T3_ACP_MCP_CALL: '{"args":["--api-key","listed-secret-1","--token","--verbose"]}'})
+    assert.equal(collected('listed-secret-1 --verbose'), '[REDACTED] --verbose')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

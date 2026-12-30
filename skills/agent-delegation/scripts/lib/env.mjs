@@ -71,6 +71,8 @@ function splitFused(word) {
 }
 
 function findParts(word) {
+  // Only the end of a very long name matters.
+  if (word.length > 128) return [word.slice(0, -128), ...findParts(word.slice(-128))]
   // The dimension after "by" can be any word, as in "apikeysbyprovider".
   for (let by = word.indexOf('by', 1); by > 0 && by + 2 < word.length; by = word.indexOf('by', by + 1)) {
     const head = findKnownParts(word.slice(0, by)), dimension = word.slice(by + 2)
@@ -398,7 +400,7 @@ export function createRedactor(env = process.env) {
     if (bounded) for (const {index, 0: value} of text.matchAll(bounded))
       if (!undecided(index, index + value.length)) mask(index, value)
     // The host, path, query order and percent escapes can change in diagnostics.
-    for (const {index, 1: prefix, 2: value} of text.matchAll(/(\b[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#:\s"'<>]*:)?)([^@/?#\s"'<>]+)@/gi))
+    for (const {index, 1: prefix, 2: value} of text.matchAll(/((?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/(?:[^@/?#:\s"'<>]*:)?)([^@/?#\s"'<>]+)@/gi))
       if (known.has(decodePercent(value))) mask(index + prefix.length, value)
     for (const {index, 1: prefix, 2: name, 3: value} of text.matchAll(/([?&#]([^=&?#\s"',;]+)=)([^&#\s"',;)\]}]+)/g)) {
       if (!isSecretKey(decodeQueryValue(name))) continue

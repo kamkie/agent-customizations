@@ -690,6 +690,17 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(createRedactor({T3CODE_PASSWORD: 'abc'})('Your password is abc.'), 'Your password is [REDACTED].')
   })
 
+  test('T3 redaction stays fast on very long names and words', () => {
+    const redact = createRedactor({T3CODE_API_KEY: 'abc'})
+    const started = performance.now()
+    for (const name of ['by'.repeat(50000), 'keyby'.repeat(20000), 'a-'.repeat(50000)]) {
+      const source = JSON.stringify({[name]: 'abc', [name + 'apikeysbyprovider']: {prod: 'abc'}, text: name})
+      assert.ok(redact(source).endsWith('{"prod":"[REDACTED]"},' + JSON.stringify({text: name}).slice(1)))
+    }
+    // Quadratic scans took many seconds here.
+    assert.ok(performance.now() - started < 3000)
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

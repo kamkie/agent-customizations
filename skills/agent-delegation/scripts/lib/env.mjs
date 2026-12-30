@@ -19,15 +19,19 @@ const gitRepoOverrides = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIREC
 const keyKinds = ['access', 'account', 'admin', 'api', 'app', 'auth', 'client', 'consumer', 'deploy', 'device', 'encryption', 'host',
   'license', 'master', 'pass', 'private', 'project', 'public', 'secret', 'server', 'service', 'session', 'shared', 'signing', 'ssh',
   'ssl', 'tls', 'user', 'webhook']
-const secretWord = /^(?:auth|authorization|pw|passphrase|cookies?|bearer|jwt|pins?|[a-z0-9]*(?:token|secret|password|credential)s?|keys?)$/
+const plurals = words => words.flatMap(word => [word, word + 's'])
+// These identify a credential after any prefix. The others need a known neighbor.
+const strongWords = plurals(['authorization', 'bearer', 'cookie', 'credential', 'jwt', 'passphrase', 'password', 'pw', 'secret', 'token'])
+const keyWords = plurals(['key'])
+const credentialWords = new Set([...strongWords, ...keyWords, ...plurals(['auth', 'pin'])])
+const isSecretWord = word => credentialWords.has(word) || /(?:token|secret|password|credential)s?$/.test(word)
 const configSuffixWords = new Set(['enabled', 'disabled', 'mode', 'count', 'limit', 'max', 'min', 'timeout', 'port',
   'level', 'debug', 'verbose', 'format', 'length', 'size', 'window', 'budget', 'usage', 'type', 'kind',
   'name', 'names', 'path', 'dir', 'file', 'branch', 'author', 'scope', 'scopes', 'scheme', 'algorithm',
   'issuer', 'audience', 'ttl', 'expiry', 'expires', 'expiresin', 'prefix', 'suffix'])
 const tokenCountPrefixes = new Set(['max', 'min', 'total', 'input', 'output', 'prompt', 'completion', 'context', 'cache', 'cached', 'reasoning'])
 // Everything a fused name may be made of, longest first.
-const nameParts = [...new Set([...keyKinds, ...configSuffixWords, ...tokenCountPrefixes, 'authorization', 'bearer', 'jwt', 'pin', 'refresh',
-  'id', 'ids', ...['cookie', 'credential', 'key', 'passphrase', 'password', 'secret', 'token'].flatMap(word => [word, word + 's'])])]
+const nameParts = [...new Set([...keyKinds, ...credentialWords, ...configSuffixWords, ...tokenCountPrefixes, 'refresh', 'id', 'ids'])]
   .sort((a, b) => b.length - a.length)
 const genericUsers = new Set(['user', 'root', 'admin', 'git'])
 const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
@@ -36,10 +40,10 @@ const diagnosticWord = /^(?:unauthenticated|authentication|unauthori[sz]ed|forbi
 
 const fusedCache = new Map()
 
-// Split "secretid" like "secret_id" when known parts cover the whole word.
+// Split "secretid" like "secret_id". An unknown prefix may precede the known parts
+// when they identify a credential on their own, as in "oauthclientsecretid".
 // Keep other words intact, so "monkey" is not a key.
 function splitFused(word) {
-  if (word.length > 64) return [word]
   // JSON repeats the same few field names many times.
   let parts = fusedCache.get(word)
   if (!parts) {
@@ -50,14 +54,19 @@ function splitFused(word) {
 }
 
 function findParts(word) {
-  const splits = [[]]
-  for (let end = 1; end <= word.length; end++) {
-    const part = nameParts.find(part => splits[end - part.length] && word.endsWith(part, end))
-    if (part) splits[end] = [...splits[end - part.length], part]
+  // Only the end of a very long name matters.
+  const first = Math.max(0, word.length - 64)
+  const tails = {[word.length]: []}
+  let found = [word]
+  for (let start = word.length - 1; start >= first; start--) {
+    const part = nameParts.find(part => tails[start + part.length] && word.startsWith(part, start))
+    if (!part) continue
+    const tail = tails[start] = [part, ...tails[start + part.length]]
+    if (start === 0) found = tail
+    else if (tail.some((part, i) => strongWords.includes(part) || keyWords.includes(part) && keyKinds.includes(tail[i - 1])))
+      found = [word.slice(0, start), ...tail]
   }
-  if (splits[word.length]) return splits[word.length]
-  // An unknown prefix may precede a qualified key, as in "fileencryptionkey".
-  return keyKinds.some(kind => /keys?$/.test(word) && word.replace(/keys?$/, '').endsWith(kind)) ? [word, 'key'] : [word]
+  return found
 }
 
 function nameWords(name) {
@@ -78,8 +87,8 @@ function isSecretKey(name, insideSecret = false) {
   if (configSuffixWords.has(last)) return false
   if ((last === 'id' || last === 'ids') && (words.length === 1 || ['key', 'token'].includes(words.at(-2)))) return false
   if ((last === 'token' || last === 'tokens') && tokenCountPrefixes.has(words.at(-2))) return false
-  return insideSecret || words.some(w => secretWord.test(w)) ||
-    name.toLowerCase().split(/[^a-z0-9]+/).some(w => splitFused(w.replace(/\d+$/, '')).some(part => secretWord.test(part)))
+  return insideSecret || words.some(isSecretWord) ||
+    name.toLowerCase().split(/[^a-z0-9]+/).some(w => splitFused(w.replace(/\d+$/, '')).some(isSecretWord))
 }
 
 function isExplicitT3Secret(name) {

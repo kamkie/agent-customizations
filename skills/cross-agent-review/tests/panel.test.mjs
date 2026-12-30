@@ -374,6 +374,12 @@ test('a patch confirmation line neither creates nor consumes a section break', a
     await assert.rejects(receive(start + '  ' + line + line + conflict), /review outcome/)
     await assert.rejects(receive(start + marker + ' ' + line + conflict), /review outcome/)
     assert.equal((await receive(header + ' ' + marker)).verdict, header)
+    for (const wrap of ['*', '**', '***', '_', '__']) {
+      const emphasized = wrap + marker + wrap + eol
+      assert.equal((await receive(emphasized + header)).verdict, header)
+      await assert.rejects(receive(start + emphasized + conflict), /review outcome/)
+    }
+    assert.equal((await receive(start + '**Received** ' + marker)).verdict, start + '**Received**')
     await assert.rejects(receive(line + '    ' + header), /review outcome/)
     for (const separator of [line + eol, eol + line]) {
       assert.equal((await receive(start + separator + conflict)).verdict, start + eol + conflict)
@@ -386,13 +392,22 @@ test('only the opening prose block can declare a review outcome or contradict it
   const receive = text => invoke(request, context, () => ({...completed, text}))
   const header = 'REVIEW OUTCOME: findings'
   const conflict = '**REVIEW OUTCOME: no findings**'
-  for (const boundary of ['', ' \t', '```text', '  ~~~markdown', '- Example', '*', '  1) Example', '> Quote',
-    '    example', ' \texample', '## Examples', '   ###### Details', 'Examples\n===', '---', '***', '_ _ _',
-    '<!--', '  <pre>', '<details open>', '<![CDATA[', '| Example |', '[example]: /reference']) {
+  const preambles = ['# Code review', '   ###### Details', 'Examples\n===', 'Examples\n--', '---', '- - -', '***', '* * *', '_ _ _']
+  for (const boundary of [...preambles, '', ' \t', '```text', '  ~~~markdown', '- Example', '-', '*', '  1) Example', '> Quote',
+    '    example', ' \texample', '    ---', '<!--', '  <pre>', '<details open>', '<![CDATA[', '| Example |', '[example]: /reference']) {
     const body = [boundary, conflict, 'REVIEW OUTCOME: unable to review'].join('\r\n')
     const text = header + '\r\n' + body
     assert.equal((await receive(text)).verdict, text)
-    await assert.rejects(receive(['Example', boundary, conflict].join('\r\n')), /review outcome/)
+    const opening = ['Example', boundary, conflict].join('\r\n')
+    if (preambles.includes(boundary)) assert.equal((await receive(opening)).verdict, opening)
+    else await assert.rejects(receive(opening), /review outcome/)
+  }
+  const titled = '# Code review\n' + header + '\nA defect'
+  assert.equal((await receive(titled)).verdict, titled)
+  await assert.rejects(receive('# Code review\n' + header + '\n' + conflict), /review outcome/)
+  for (const line of ['# Title\n', '---\n']) {
+    assert.equal((await receive(line.repeat(5) + header)).verdict, line.repeat(5) + header)
+    await assert.rejects(receive(line.repeat(6) + header), /review outcome/)
   }
   await assert.rejects(receive('<!--\n' + header + '\n-->'), /review outcome/)
   await assert.rejects(receive(header + '\n## ' + conflict), /review outcome/)

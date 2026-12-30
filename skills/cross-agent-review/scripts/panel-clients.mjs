@@ -74,11 +74,15 @@ function leadingColumns(raw) {
 function startsBody(line) {
   return /^(?:[>|]|`{3,}|~{3,}|(?:[-*+]|\d+[.)])(?:\s|$))/.test(line) ||
     /^<(?:[!?]|\/?[a-z][\w-]*(?:\s|\/?>|$))/i.test(line) ||
-    /^\[[^\]]+\]:/.test(line) ||
-    /^(?:=+|-+|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)
+    /^\[[^\]]+\]:/.test(line)
 }
 
-// Allow a short preamble, then check the whole opening prose block for conflicts.
+// Thematic breaks and the underlines of Markdown headings.
+function isRule(line) {
+  return /^(?:=+|-{2,}|(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)
+}
+
+// Allow a short preamble, including headings and rules, then check the whole opening prose block for conflicts.
 function reviewOutcome(verdict) {
   let headerLines = 0
   let declared = null
@@ -88,14 +92,15 @@ function reviewOutcome(verdict) {
       if (headerLines) break
       continue
     }
-    if (leadingColumns(raw) >= 4 || startsBody(trimmed)) break
+    const rule = isRule(trimmed)
+    if (leadingColumns(raw) >= 4 || (rule ? declared : startsBody(trimmed))) break
     headerLines++
     if (!declared && headerLines > 6) return null
     const clean = trimmed.replace(/[*_`#]/g, '').trim()
     const match = /^REVIEW OUTCOME\s*:\s*(findings|no findings|unable to review)\.?$/i.exec(clean)
     if (!match) {
-      // Only a heading that is itself a declaration belongs to the header.
-      if (/^#{1,6}(?:\s|$)/.test(trimmed)) break
+      // After the declaration, any other heading starts the body.
+      if (declared && /^#{1,6}(?:\s|$)/.test(trimmed)) break
       continue
     }
     const outcome = match[1].toLowerCase()

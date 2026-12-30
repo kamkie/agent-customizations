@@ -650,6 +650,16 @@ describe('agent delegation', {concurrency: 4}, () => {
       assert.equal(call(fields)('alice-operator alice-mail'), 'alice-operator alice-mail', JSON.stringify(fields))
   })
 
+  test('T3 numbered credential names match in every spelling', () => {
+    const masked = name => createRedactor({T3_ACP_MCP_CALL: JSON.stringify({[name]: 'ZZ77opaque'})})('x ZZ77opaque') === 'x [REDACTED]'
+    for (const [secret, names] of [
+      [true, ['api_key2_value', 'apikey2value', 'apiKey2Value', 'APIKEY2VALUE', 'API_KEY_2', 'apikey2']],
+      [true, ['oauth2_client_secret', 'oauth2clientsecret', 'OAuth2ClientSecret', 'oauth2clientsecretid']],
+      [false, ['api_key2_path', 'apikey2path', 'apiKey2Path', 'APIKEY2PATH']],
+      [false, ['monkey2value', 'base64', 'sha256sum', 'x509name', 'key2id', 'maxtokens2']],
+    ]) for (const name of names) assert.equal(masked(name), secret, name)
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

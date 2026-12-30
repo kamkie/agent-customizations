@@ -103,8 +103,8 @@ function nameWords(name) {
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .map(w => w.replace(/\d+$/, ''))
+    // A number separates words like punctuation does, as in "apikey2value".
+    .split(/[^a-z]+/)
     .filter(Boolean)
     .flatMap(splitFused)
 }
@@ -130,7 +130,7 @@ function isSecretKey(name, insideSecret = false, container = false) {
   if ((last === 'id' || last === 'ids') && (words.length === 1 || ['key', 'token'].includes(words.at(-2)))) return false
   if ((last === 'token' || last === 'tokens') && tokenCountPrefixes.has(words.at(-2))) return false
   return Boolean(insideSecret) || words.some(isSecretWord) ||
-    name.toLowerCase().split(/[^a-z0-9]+/).some(w => splitFused(w.replace(/\d+$/, '')).some(isSecretWord))
+    nameWords(name.toLowerCase()).some(isSecretWord)
 }
 
 // The field names in a credential map are arbitrary, so they cannot mark metadata.

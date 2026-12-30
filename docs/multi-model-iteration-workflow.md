@@ -12,6 +12,8 @@ the mockup sentence when you want to explore a UI decision.
 > Coordinate a multi-model iteration on [goal]. Start from [revision and
 > evidence]. Success means [observable outcome], while [invariants] still hold.
 > Use [budget and available models] and deliver through [endpoint].
+> Run panelists, authors and reviewers in separate visible sessions where
+> supported. Link each thread so I can follow and steer the work.
 > Convene Astra, Sol, Fable, Opus and Neon for independent diagnoses. Give them the
 > same evidence. Resolve disagreements with the smallest distinguishing test.
 > Alternate Astra and Opus as author and cross-reviewer. Push each coherent
@@ -58,7 +60,8 @@ family, especially when a judge also generated a candidate.
    rubric changes when attribution matters.
 4. **Deliver in parallel where independent.** Give each writer a branch and
    worktree from the verified base. For dependent changes, record the parent
-   revision and target the parent branch. Keep worker threads accessible.
+   revision and target the parent branch. Keep the session links in the
+   decision record so the user can return to each worker after handoff.
    Label work by feature until the host assigns a number, then link the real
    PR or MR and its parent in each handoff. Open a draft on the first
    coherent push. Start CI and independent review together under the

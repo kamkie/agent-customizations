@@ -82,6 +82,12 @@ the mockup sentence when you want to explore a UI decision.
 Use the model identifiers available in the active runtime. These are example
 assignments at medium effort. Record the actual models and effort used.
 
+In T3 Code, use built-in delegation first. For example, if T3 can run
+Astra and Opus but lacks a route to Neon, keep both T3 tasks and use the
+installed Neon adapter for that seat when available. Link each result
+to its assignment. Use the project's required controller for any review
+that depends on its recorded evidence.
+
 | Role | Starting lineup | Deliverable |
 | --- | --- | --- |
 | Coordinator | Gemini 4 Neon | Plan, assignments, decision record and final recommendation |

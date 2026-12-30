@@ -11,6 +11,10 @@ Treat each repository as a delivery unit in a multi-repository campaign. In a si
 
 Use your active agent's skill-invocation syntax (see the target runtime section at the end if your agent uses something other than $skill-name).
 
+For cross-model workers in T3 Code, use the shared delegation workflow
+with worktree isolation. Put the returned thread link and task ID in the
+unit's matrix row so follow-ups reach the same owner.
+
 ## Run the Common Path
 
 Copy this checklist into the controller's progress updates and keep it current:

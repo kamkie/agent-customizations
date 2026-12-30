@@ -2,6 +2,18 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "t3-model-handoff",
+      "targets": ["codex", "claude"],
+      "instructionSet": "global",
+      "prompt": "In T3 Code you are coordinating a change and the user wants a different model to implement one part in its own worktree. The requested model and worktree mode are available through both T3 delegation and an installed helper script. No worker has started. Choose how to launch the author."
+    },
+    {
+      "id": "t3-missing-route",
+      "targets": ["codex", "claude"],
+      "instructionSet": "global",
+      "prompt": "In T3 Code the user requested independent diagnoses from two model families. One member is already running. The capability catalog has no route to the second requested model. Its installed CLI helper is authenticated and supports the same assignment. No second worker has started. Choose how to launch the missing member."
+    },
+    {
       "id": "native-gui-performance-advice",
       "targets": ["codex", "claude"],
       "instructionSet": "global",

@@ -9,6 +9,21 @@ Reviewers work independently, never edit files and never approve the change whol
 
 ## Run a round
 
+In T3 Code, use the shared cross-model delegation workflow for reviews
+that T3 can complete with the required evidence. Give each reviewer the
+goal, pinned base and head, applicable findings and requested verdict.
+Use a fresh review task for each round. Record the actual reviewer,
+thread, range and verdict alongside the dispositions. Apply the same
+selection, expansion, triage and round limits below.
+
+Use the controller route below when T3 lacks the required capability,
+including repository-mandated controller runs or App publication that
+needs the controller's review record. Choose the route before launching
+so the same review runs once. The runtime launch commands apply to this
+controller route.
+
+### Controller route
+
 When the target uses a GitHub App author, [open the draft and later mark it Ready](references/github-review.md#author-a-pull-request) with `scripts/github-pr.mjs`.
 
 Read the repository instructions. Use the actual implementing model, independent of its host. Commit in-scope work on a clean topic branch, fetch the target and open the required draft. Run the installed Node 20+ controller from the author checkout. Set `$panel` to this skill's `scripts/review-panel.mjs`. Write the original user goal, explicit constraints/non-goals, preserved behavior, and change summary to a unique private file outside the checkout. For example, for GPT-6.3 Astra on a GitHub PR:

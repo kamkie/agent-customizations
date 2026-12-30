@@ -48,17 +48,21 @@ revision, remaining risk and the next owner through the requested endpoint.
 
 ## Launch an author
 
-Use the host's write-capable worker or task session pinned to the author
+In T3 Code use the shared delegation workflow with the implementation
+role and a worktree for an isolated change. Otherwise use the host's
+write-capable worker or task session pinned to the author
 in the assigned worktree. Give it the brief and retain its ID for repairs.
 When using Claude Code with the Codex companion installed, resolve its
 `codex-companion.mjs` and use `task --write --prompt-file` with the brief
 from that worktree. If the planned author has no writing route, report the
 gap and use a capable native author with independent review where available.
 
-For an external Claude author on Windows, load `managed-jobs` to resolve
+For a Claude CLI fallback on Windows, load `managed-jobs` to resolve
 `$jobs` and its sibling launcher. Use the installed `claude-runner` and
 PowerShell 7.4+. Set `$lifetime` to `Session` with hooks or `Persistent` with
-explicit cleanup. The author runs with `acceptEdits`.
+explicit cleanup. The author runs with `acceptEdits`. Pass project-specific
+test and Git rules via `-AllowedTools` when authorized. The coordinator
+runs outstanding checks and commits any remaining work in the author worktree.
 
 ```powershell
 $launch = Join-Path (Split-Path $jobs) 'Start-AgentJob.ps1'

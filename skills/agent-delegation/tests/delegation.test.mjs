@@ -348,6 +348,18 @@ describe('agent delegation', {concurrency: 4}, () => {
     }
   })
 
+  test('T3 fused credential names behave like their separated forms', () => {
+    const masked = name => ['', '2'].map(digit => createRedactor({[`T3CODE_${name}${digit}`]: 'ordinary-value'})('ordinary-value') === '[REDACTED]')
+    for (const [name, secret] of [['SECRET_ID', true], ['CLIENT_KEY', true], ['CLIENT_SECRET_ID', true], ['SSH_KEYS', true],
+      ['REFRESH_TOKEN', true], ['ID_TOKEN', true], ['FILE_ENCRYPTION_KEY', true], ['PASSWORD', true],
+      ['ACCESS_KEY_ID', false], ['TOKEN_LIMIT', false], ['AUTH_MODE', false], ['MAX_OUTPUT_TOKENS', false], ['KEY_PATH', false], ['SECRET_NAME', false]]) {
+      assert.deepEqual(masked(name), [secret, secret], name)
+      assert.deepEqual(masked(name.replaceAll('_', '')), [secret, secret], name)
+    }
+    for (const name of ['monkey', 'turnkey', 'keyboard', 'keynote', 'author', 'tokenizer', 'passport', 'secretary'])
+      assert.deepEqual(masked(name), [false, false], name)
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

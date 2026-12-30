@@ -16,17 +16,38 @@ export const withoutGit = env => without(env, /^GIT_/i)
 const gitRepoOverrides = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|SUPER_PREFIX|CONFIG($|_))/i
 // Compact credential names share their suffix with the separated forms.
 // Qualify "key" to avoid matching unrelated words such as "monkey".
-const secretWord = /^(?:auth|authorization|pw|passphrase|cookies?|bearer|jwt|pins?|[a-z0-9]*(?:token|secret|password|credential)s?|(?:api|access|auth|private|session|secret|signing|encryption|pass)?keys?)$/
+const keyKinds = ['access', 'account', 'admin', 'api', 'app', 'auth', 'client', 'consumer', 'deploy', 'device', 'encryption', 'host',
+  'license', 'master', 'pass', 'private', 'project', 'public', 'secret', 'server', 'service', 'session', 'shared', 'signing', 'ssh',
+  'ssl', 'tls', 'user', 'webhook']
+const secretWord = /^(?:auth|authorization|pw|passphrase|cookies?|bearer|jwt|pins?|[a-z0-9]*(?:token|secret|password|credential)s?|keys?)$/
 const configSuffixWords = new Set(['enabled', 'disabled', 'mode', 'count', 'limit', 'max', 'min', 'timeout', 'port',
   'level', 'debug', 'verbose', 'format', 'length', 'size', 'window', 'budget', 'usage', 'type', 'kind',
   'name', 'names', 'path', 'dir', 'file', 'branch', 'author', 'scope', 'scopes', 'scheme', 'algorithm',
   'issuer', 'audience', 'ttl', 'expiry', 'expires', 'expiresin', 'prefix', 'suffix'])
 const tokenCountPrefixes = new Set(['max', 'min', 'total', 'input', 'output', 'prompt', 'completion', 'context', 'cache', 'cached', 'reasoning'])
+// Everything a fused name may be made of, longest first.
+const nameParts = [...new Set([...keyKinds, ...configSuffixWords, ...tokenCountPrefixes, 'authorization', 'bearer', 'jwt', 'pin', 'refresh',
+  'id', 'ids', ...['cookie', 'credential', 'key', 'passphrase', 'password', 'secret', 'token'].flatMap(word => [word, word + 's'])])]
+  .sort((a, b) => b.length - a.length)
 const genericUsers = new Set(['user', 'root', 'admin', 'git'])
 const t3ContextualSecret = /^(T3_|T3CODE_).*(URL|HEADER|HEADERS|_CALL$)/i
 const trivialBoolNull = /^(true|false|null)$/i
 const trivialLiteral = /^(true|false|null|\d+)$/i
 const diagnosticWord = /^(?:unauthenticated|authentication|unauthori[sz]ed|forbidden|billing|status|retry-after|reached|credits|timed? ?out|ECONNRESET|temporar(?:y|ily)?|unavailable)$/i
+
+// Split "secretid" like "secret_id" when known parts cover the whole word.
+// Keep other words intact, so "monkey" is not a key.
+function splitFused(word) {
+  if (word.length > 64) return [word]
+  const splits = [[]]
+  for (let end = 1; end <= word.length; end++) {
+    const part = nameParts.find(part => splits[end - part.length] && word.endsWith(part, end))
+    if (part) splits[end] = [...splits[end - part.length], part]
+  }
+  if (splits[word.length]) return splits[word.length]
+  // An unknown prefix may precede a qualified key, as in "fileencryptionkey".
+  return keyKinds.some(kind => /keys?$/.test(word) && word.replace(/keys?$/, '').endsWith(kind)) ? [word, 'key'] : [word]
+}
 
 function nameWords(name) {
   return String(name ?? '')
@@ -36,6 +57,7 @@ function nameWords(name) {
     .split(/[^a-z0-9]+/)
     .map(w => w.replace(/\d+$/, ''))
     .filter(Boolean)
+    .flatMap(splitFused)
 }
 
 function isSecretKey(name, insideSecret = false, container = false) {
@@ -45,10 +67,9 @@ function isSecretKey(name, insideSecret = false, container = false) {
     if (configSuffixWords.has(last)) return false
     if ((last === 'id' || last === 'ids') && (words.length === 1 || ['key', 'token'].includes(words.at(-2)))) return false
     if ((last === 'token' || last === 'tokens') && tokenCountPrefixes.has(words.at(-2))) return false
-    if (last?.endsWith('tokens') && tokenCountPrefixes.has(last.slice(0, -6))) return false
   }
   return insideSecret || words.some(w => secretWord.test(w)) ||
-    name.toLowerCase().split(/[^a-z0-9]+/).some(w => secretWord.test(w.replace(/\d+$/, '')))
+    name.toLowerCase().split(/[^a-z0-9]+/).some(w => splitFused(w.replace(/\d+$/, '')).some(part => secretWord.test(part)))
 }
 
 function isExplicitT3Secret(name) {

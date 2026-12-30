@@ -25,7 +25,7 @@ criteria and current owner. Update it when the user steers the work.
    and selection. Exercise the switch before sharing. Turn feedback into
    observable checks. For advice or design,
    deliver the findings or mockup at that endpoint.
-4. For implementation, give each author the scope, baseline, accepted choices,
+4. For implementation, [launch the author](#launch-an-author) with the scope, baseline, accepted choices,
    regression case, CI coverage and project gates. Link visible worker
    sessions where supported. Isolate concurrent edits and identify dependent
    branches by parent revision. Push a coherent draft before review under
@@ -45,6 +45,31 @@ criteria and current owner. Update it when the user steers the work.
 
 Close with the outcome against the success criteria, handoff links, tested
 revision, remaining risk and the next owner through the requested endpoint.
+
+## Launch an author
+
+Use the host's write-capable worker or task session pinned to the author
+in the assigned worktree. Give it the brief and retain its ID for repairs.
+When using Claude Code with the Codex companion installed, resolve its
+`codex-companion.mjs` and use `task --write --prompt-file` with the brief
+from that worktree. If the planned author has no writing route, report the
+gap and use a capable native author with independent review where available.
+
+For an external Claude author on Windows, load `managed-jobs` to resolve
+`$jobs` and its sibling launcher. Use the installed `claude-runner` and
+PowerShell 7.4+. Set `$lifetime` to `Session` with hooks or `Persistent` with
+explicit cleanup. The author runs with `acceptEdits`.
+
+```powershell
+$launch = Join-Path (Split-Path $jobs) 'Start-AgentJob.ps1'
+& $launch -Role ClaudeAuthor -Model opus -Name 'export-repair' -Entrypoint sztafeta `
+    -Lifetime $lifetime -WorkingDirectory '<author-worktree>' `
+    -PromptFile '<absolute-brief-path>' -OutputFile '<new-reply-path>'
+```
+
+Monitor the job through completion. For repairs add `-Resume` with the
+printed Claude session ID and fresh brief and reply paths. Check the actual
+worktree diff and commit against the handoff before starting review.
 
 ## Example
 

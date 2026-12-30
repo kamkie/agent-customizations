@@ -660,6 +660,23 @@ describe('agent delegation', {concurrency: 4}, () => {
     ]) for (const name of names) assert.equal(masked(name), secret, name)
   })
 
+  test('T3 truncated diagnostics decode escapes before checking labels and boundaries', () => {
+    const redact = createRedactor({T3CODE_PASSWORD: 'abc', T3CODE_PIN: '4400', T3CODE_API_KEY: 'x7Qz9', T3CODE_TOKEN: 'long "quoted" secret'})
+    for (const space of ['\t', ' ', '\u00a0', '\u2003', '']) for (const [name, secret] of [['X-API-Key', 'abc'], ['pin', '4400'], ['pin', 'x7Qz9']]) {
+      const message = value => ({message: `failed\n${name}:${space}${value}\n"${name}"${space}=${space}"${value}"\tport:${space}4400`, id: 12})
+      const once = value => JSON.stringify(message(value)).slice(0, -1)
+      const twice = value => JSON.stringify({text: JSON.stringify(message(value))}).slice(0, -1)
+      const ascii = value => once(value).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+      for (const truncated of [once, twice, ascii]) assert.equal(redact(truncated(secret)), truncated('[REDACTED]'))
+    }
+    // An escape is a boundary only when the character it stands for is one.
+    for (const text of ['job=Ax7Qz9', 'job=%41x7Qz9', 'job=\\u0041x7Qz9', 'x7Qz9%41', 'x7Qz9\\u0041', 'x7Qz9%5F']) assert.equal(redact(text), text)
+    for (const [left, right] of [['%3D', '%26'], ['\\n', '\\n'], ['\\u0020', '\\u0020'], ['%20', ''], ['\\\\n', '\\\\"'], ['%C3%97', '%E2%80%93'], ['C:\\dir\\', '\\dir']])
+      assert.equal(redact(left + 'x7Qz9' + right), left + '[REDACTED]' + right)
+    assert.equal(redact('q=long%20%22quoted%22%20secret&b=1 pin%3D4400'), 'q=[REDACTED]&b=1 pin%3D[REDACTED]')
+    assert.equal(redact('100% \\d %zz \\u12 %ff port=4400'), '100% \\d %zz \\u12 %ff port=4400')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

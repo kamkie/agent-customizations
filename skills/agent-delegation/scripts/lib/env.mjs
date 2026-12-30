@@ -296,18 +296,15 @@ export function createRedactor(env = process.env) {
     const needsLabel = labelled || isAmbiguous(trimmed)
     const exact = exactNumber(trimmed)
     if (explicit && exact) numbers.set(exact, numbers.get(exact) || !needsLabel)
-    // Truncated logs can hold JSON, or JSON inside a JSON string, that no longer parses.
-    const escape = text => JSON.stringify(text).slice(1, -1)
-    const forms = [trimmed, escape(trimmed), escape(escape(trimmed))]
     if (needsLabel) {
-      if (explicit) for (const form of forms) contextualSecrets.add(form)
+      if (explicit) contextualSecrets.add(trimmed)
       return
     }
     if (isBounded(trimmed)) {
-      if (explicit) for (const form of forms) boundedSecrets.add(form)
+      if (explicit) boundedSecrets.add(trimmed)
       return
     }
-    longSecrets.push(...forms)
+    longSecrets.push(trimmed)
   }
 
   // Padding does not make a number more distinctive, so every spelling needs a label
@@ -380,26 +377,26 @@ export function createRedactor(env = process.env) {
 
   const exactLimit = Math.max(0, ...[...exactJson].map(text => text.length))
   const uniqueLong = [...new Set(longSecrets)]
-  // An escaped delimiter such as "\n" or "%3D" ends in a letter or digit.
-  const escapedDelimiter = String.raw`(?<=\\[bfnrt]|\\u[\da-fA-F]{4}|%[\da-fA-F]{2})`
   const bounded = boundedSecrets.size && new RegExp([...boundedSecrets].sort((a, b) => b.length - a.length)
-    .map(s => /^-?[\d.]+$/.test(s) ? `(?:(?<!\\d\\.?)|${escapedDelimiter})${escapeRegExp(s)}(?!\\d)`
-      : `(?:(?<!\\w)|${escapedDelimiter})${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
+    .map(s => /^-?[\d.]+$/.test(s) ? `(?<!\\d\\.?)${escapeRegExp(s)}(?!\\d)` : `(?<!\\w)${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
   const alternatives = [...contextualSecrets].sort((a, b) => b.length - a.length)
     .map(escapeRegExp).join('|')
   // Recognize assignments, phrases such as "API key provided: abc" or "token 'abc'",
   // CLI flags and authorization schemes. A sentence
   // terminator after the value is distinct from a longer token like abc.def.
+  const space = String.raw`[^\S\r\n]`
   const assignment = contextualSecrets.size && new RegExp(
-    String.raw`((?:\\[nrt]|(?<![\w.-]))(?:\\?["']?([\w.-]+)\\?["']?(?:[ \t]+(?:${givenWords})){0,2}(?:[ \t]*[:=][ \t]*|[ \t]+(?=["'\x60]))|(--?\w[\w.-]*)(?:\\?["']?\s*,\s*|[ \t]+)|(?:Bearer|Basic)[ \t]+)\\?["'\x60]?)(${alternatives})(?=$|\\[nrt"]|[\s"'\x60,;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
+    String.raw`((?<![\w.-])(?:["']?([\w.-]+)["']?(?:${space}+(?:${givenWords})){0,2}(?:${space}*[:=]${space}*|${space}+(?=["'\x60]))|(--?\w[\w.-]*)(?:["']?\s*,\s*|${space}+)|(?:Bearer|Basic)${space}+)["'\x60]?)(${alternatives})(?=$|[\s"'\x60,;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
   // Every rule reads the original text, so masking one value cannot hide the
   // label that identifies another.
-  const plainEdits = text => {
+  const plainEdits = source => decodedViews(source).flatMap(view => viewEdits(view))
+  const viewEdits = ({text, sourceAt, undecided}) => {
     const edits = []
-    const mask = (start, value) => { edits.push({start, end: start + value.length, clean: '[REDACTED]'}) }
+    const mask = (start, value) => { edits.push({start: sourceAt(start), end: sourceAt(start + value.length), clean: '[REDACTED]'}) }
     for (const secret of uniqueLong)
       for (let i = text.indexOf(secret); i >= 0; i = text.indexOf(secret, i + secret.length)) mask(i, secret)
-    if (bounded) for (const match of text.matchAll(bounded)) mask(match.index, match[0])
+    if (bounded) for (const {index, 0: value} of text.matchAll(bounded))
+      if (!undecided(index, index + value.length)) mask(index, value)
     // The host, path, query order and percent escapes can change in diagnostics.
     for (const {index, 1: prefix, 2: value} of text.matchAll(/(\b[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#:\s"'<>]*:)?)([^@/?#\s"'<>]+)@/gi))
       if (known.has(decodePercent(value))) mask(index + prefix.length, value)
@@ -463,6 +460,69 @@ export function createRedactor(env = process.env) {
   // credential values that would otherwise change the retry decision.
   redact.forClassify = redact
   return redact
+}
+
+const jsonEscape = String.raw`\\(?:["\\/bfnrt]|u[\da-f]{4})`
+const percentEscape = '(?:%[\\da-f]{2})+'
+
+// Decode every escape and remember where each decoded character started.
+function decodeView({text, sourceAt}, escape, decode) {
+  const starts = []
+  let decoded = '', consumed = 0
+  const copy = end => { for (; consumed < end; consumed++) { decoded += text[consumed]; starts.push(sourceAt(consumed)) } }
+  for (const {index, 0: match} of text.matchAll(new RegExp(escape, 'gi'))) {
+    copy(index)
+    for (const [offset, char] of decode(match)) {
+      for (let i = 0; i < char.length; i++) starts.push(sourceAt(index + offset))
+      decoded += char
+    }
+    consumed = index + match.length
+  }
+  copy(text.length)
+  starts.push(sourceAt(text.length))
+  return {text: decoded, sourceAt: i => starts[i]}
+}
+
+function decodeJsonEscape(match) {
+  try { return [[0, JSON.parse(`"${match}"`)]] } catch { return [[0, match]] }
+}
+
+// Decode one UTF-8 character at a time. Keep bytes that are not valid UTF-8.
+function decodePercentRun(run) {
+  const chars = []
+  for (let i = 0; i < run.length;) {
+    const byte = parseInt(run.slice(i + 1, i + 3), 16)
+    const size = 3 * (byte < 0xc0 ? 1 : byte < 0xe0 ? 2 : byte < 0xf0 ? 3 : 4)
+    let char
+    try { char = decodeURIComponent(run.slice(i, i + size)) } catch { /* not UTF-8 */ }
+    chars.push([i, char ?? run.slice(i, i + 3)])
+    i += char === undefined ? 3 : size
+  }
+  return chars
+}
+
+// Truncated logs can hold JSON, or JSON inside a JSON string, that no longer parses.
+// Read such text as written, with its JSON escapes decoded up to three times, and
+// with percent escapes decoded each time. An escape beside a match leaves its
+// boundary undecided until the view that decodes that escape.
+function decodedViews(source) {
+  const views = []
+  let view = {text: source, sourceAt: i => i}
+  for (let depth = 0; ; depth++) {
+    const {text} = view
+    const hasJson = depth < 3 && new RegExp(jsonEscape, 'i').test(text)
+    const hasPercent = new RegExp(percentEscape, 'i').test(text)
+    const pending = [hasJson && jsonEscape, hasPercent && percentEscape].filter(Boolean).join('|')
+    const after = pending && new RegExp(pending, 'iy'), before = pending && new RegExp(`(?:${pending})$`, 'i')
+    views.push({...view, undecided(start, end) {
+      if (!pending) return false
+      after.lastIndex = end
+      return after.test(text) || before.test(text.slice(Math.max(0, start - 6), start))
+    }})
+    if (hasPercent) views.push({...decodeView(view, percentEscape, decodePercentRun), undecided: () => false})
+    if (!hasJson) return views
+    view = decodeView(view, jsonEscape, decodeJsonEscape)
+  }
 }
 
 // Apply edits by source position. Overlapping edits become one redaction.

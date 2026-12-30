@@ -769,6 +769,25 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(createRedactor({T3CODE_PIN: '1234567'})('id-1234567 5-1234567 (1234567)'), 'id-[REDACTED] 5-[REDACTED] ([REDACTED])')
   })
 
+  test('T3 text decodes nested JSON and percent escapes in any order', () => {
+    const json = text => JSON.stringify(text).slice(1, -1), percent = encodeURIComponent
+    const unicode = text => text.replace(/[^]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+    const layers = [json, percent, unicode]
+    const chains = [[], ...layers.map(a => [a]), ...layers.flatMap(a => layers.map(b => [a, b])),
+      ...[json, percent].flatMap(a => [json, percent].flatMap(b => [json, percent].map(c => [a, b, c])))]
+    for (const chain of chains) {
+      const encode = text => chain.reduce((value, layer) => layer(value), text)
+      const short = createRedactor({T3CODE_PASSWORD: 'abc'}), bounded = createRedactor({T3CODE_API_KEY: 'x7Qz9'})
+      for (const source of ['password="abc"', '{"password":"abc","cut', 'password=abc\nport'])
+        assert.equal(short(encode(source)).includes(encode('abc')), false, encode(source))
+      assert.match(bounded(encode('job="x7Qz9" next')), /\[REDACTED\]/)
+      for (const ordinary of ['job=x7Qz9A', 'job=Ax7Qz9', 'job=x7Qz9_1']) assert.equal(bounded(encode(ordinary)), encode(ordinary))
+    }
+    const redact = createRedactor({T3CODE_PASSWORD: 'abc', T3CODE_API_KEY: 'x7Qz9'})
+    assert.equal(redact('password%5Cu003dabc password%3D%22%5Cu0061bc%22'), 'password%5Cu003d[REDACTED] password%3D%22[REDACTED]%22')
+    assert.equal(redact('job=x7Qz9%5Cu0041 job=%5Cu0041x7Qz9'), 'job=x7Qz9%5Cu0041 job=%5Cu0041x7Qz9')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

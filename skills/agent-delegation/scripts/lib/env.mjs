@@ -545,25 +545,23 @@ function boundaryCheck(text, escapes) {
   }
 }
 
-// Truncated logs can hold JSON, or JSON inside a JSON string, that no longer parses.
-// Read such text as written and with its JSON escapes decoded up to three times. Read
-// each of those with percent escapes decoded up to three times.
+// Text can hold JSON strings inside percent-encoded text and the reverse, and
+// truncated JSON no longer parses. Decode both kinds of escape in every order, a few
+// levels deep, and keep each distinct result once.
 function decodedViews(source) {
-  const views = [], maxDepth = 3
-  const has = (escape, view) => new RegExp(escape, 'i').test(view.text)
-  let view = {text: source, sourceAt: i => i}
-  for (let depth = 0; ; depth++) {
-    const hasJson = depth < maxDepth && has(jsonEscape, view)
-    let hasPercent = has(percentEscape, view)
-    views.push({...view, undecided: boundaryCheck(view.text, [hasJson && jsonEscape, hasPercent && percentEscape].filter(Boolean))})
-    for (let i = 1, decoded = view; hasPercent; i++) {
-      decoded = decodeView(decoded, percentEscape, decodePercentRun)
-      hasPercent = i < maxDepth && has(percentEscape, decoded)
-      views.push({...decoded, undecided: boundaryCheck(decoded.text, hasPercent ? [percentEscape] : [])})
+  const escapes = [[jsonEscape, decodeJsonEscape], [percentEscape, decodePercentRun]]
+  const views = [{text: source, sourceAt: i => i, depth: 0}], seen = new Set([source])
+  for (const view of views) {
+    const present = view.depth < 5 ? escapes.filter(([escape]) => new RegExp(escape, 'i').test(view.text)) : []
+    view.undecided = boundaryCheck(view.text, present.map(([escape]) => escape))
+    for (const [escape, decode] of present) {
+      const decoded = decodeView(view, escape, decode)
+      if (seen.has(decoded.text) || views.length >= 24) continue
+      seen.add(decoded.text)
+      views.push({...decoded, depth: view.depth + 1})
     }
-    if (!hasJson) return views
-    view = decodeView(view, jsonEscape, decodeJsonEscape)
   }
+  return views
 }
 
 // Apply edits by source position. Overlapping edits become one redaction.

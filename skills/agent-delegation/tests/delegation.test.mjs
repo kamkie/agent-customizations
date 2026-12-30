@@ -351,12 +351,15 @@ describe('agent delegation', {concurrency: 4}, () => {
   test('T3 fused credential names behave like their separated forms', () => {
     const masked = name => ['', '2'].map(digit => createRedactor({[`T3CODE_${name}${digit}`]: 'ordinary-value'})('ordinary-value') === '[REDACTED]')
     for (const [name, secret] of [['SECRET_ID', true], ['CLIENT_KEY', true], ['CLIENT_SECRET_ID', true], ['SSH_KEYS', true],
-      ['REFRESH_TOKEN', true], ['ID_TOKEN', true], ['FILE_ENCRYPTION_KEY', true], ['PASSWORD', true],
+      ['REFRESH_TOKEN', true], ['SESSION_PW', true], ['DB_PASSPHRASE', true], ['OAUTH_CLIENT_SECRET_ID', true], ['ACME_JWT', true], ['OAUTH_CLIENT_AUTH', true],
+      ['ACME_API_KEY', true], ['ACME_ACCESS_KEY_ID', false], ['ACME_TOKEN_LIMIT', false], ['ACME_CLIENT_SECRET_NAME', false], ['ID_TOKEN', true], ['FILE_ENCRYPTION_KEY', true], ['PASSWORD', true],
       ['ACCESS_KEY_ID', false], ['TOKEN_LIMIT', false], ['AUTH_MODE', false], ['MAX_OUTPUT_TOKENS', false], ['KEY_PATH', false], ['SECRET_NAME', false]]) {
       assert.deepEqual(masked(name), [secret, secret], name)
       assert.deepEqual(masked(name.replaceAll('_', '')), [secret, secret], name)
     }
-    for (const name of ['monkey', 'turnkey', 'keyboard', 'keynote', 'author', 'tokenizer', 'passport', 'secretary'])
+    const nested = createRedactor({T3_ACP_MCP_CALL: '{"oauthclientsecretid":"ordinary-value"}'})
+    assert.equal(nested('x ordinary-value'), 'x [REDACTED]')
+    for (const name of ['monkey', 'turnkey', 'monkeyid', 'donkeypath', 'oauth', 'spin', 'keyboard', 'keynote', 'author', 'tokenizer', 'passport', 'secretary'])
       assert.deepEqual(masked(name), [false, false], name)
   })
 
@@ -381,6 +384,12 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(redact(denied), denied)
     assert.equal(errors.classifyFailure(redact.forClassify('billing-admin not permitted')).kind, 'access')
     for (const secret of ['scoped-token-1', 'actual-secret', 'extra-secret']) assert.equal(redact(secret), '[REDACTED]')
+    const metadata = {statusMessage: 'billing account suspended', token: 'nested-token-123'}
+    for (const env of [{T3CODE_CREDENTIALS: JSON.stringify({metadata})}, {T3CODE_TOKEN_METADATA: JSON.stringify(metadata)}]) {
+      const nested = createRedactor(env)
+      assert.equal(nested('billing account suspended nested-token-123'), 'billing account suspended [REDACTED]')
+      assert.equal(errors.classifyFailure(nested.forClassify('billing account suspended')).kind, 'access')
+    }
   })
 
   test('T3 literal and punctuated short credentials are masked in context without hiding status codes or versions', () => {
@@ -434,6 +443,119 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.ok(redact(fields) === fields.replace('abc', '[REDACTED]'))
     const wide = '[' + '1,'.repeat(200000) + '"abc"]'
     assert.ok(redact(`{"apiKey":${wide}}`) === `{"apiKey":${wide.replace('abc', '[REDACTED]')}}`)
+  })
+
+  test('T3 credential maps keep every value sensitive whatever their field names', () => {
+    for (const name of ['apiKeysByName', 'secretsByPath', 'tokens_by_scope', 'passwordsByType', 'apikeysbyname']) {
+      const map = {prod: 'Zk81-prod-secret', path: 'path-secret-1', nested: {token: 'nested-secret-1', type: 'oauth-device'}}
+      for (const env of [{T3CODE_CREDENTIALS: JSON.stringify({[name]: map})}, {[`T3CODE_${name}`]: JSON.stringify(map)}]) {
+        const redact = createRedactor(env)
+        assert.equal(redact('Zk81-prod-secret path-secret-1 nested-secret-1 oauth-device'), '[REDACTED] [REDACTED] [REDACTED] oauth-device', name)
+      }
+      const short = createRedactor({T3CODE_API_KEY: 'abc'})
+      assert.equal(short(JSON.stringify({[name]: {type: 'abc'}, other: 'abc'})), JSON.stringify({[name]: {type: '[REDACTED]'}, other: 'abc'}))
+    }
+    for (const name of ['maxTokensByModel', 'sortedByName'])
+      assert.equal(createRedactor({T3_ACP_MCP_CALL: JSON.stringify({[name]: {model: 'ordinary-value'}})})('ordinary-value'), 'ordinary-value', name)
+  })
+
+  test('T3 header record labels are never collected as credentials', () => {
+    const configured = headers => [{T3_ACP_MCP_CALL: `{"headers":[${headers}]}`}, {T3CODE_AUTH_HEADERS: `[${headers}]`}].map(createRedactor)
+    for (const redact of configured('{"key":"rate-limit","name":"X-API-Key","value":"pair-secret-1"}')) {
+      assert.equal(redact('rate-limit exceeded: pair-secret-1'), 'rate-limit exceeded: [REDACTED]')
+      assert.equal(errors.classifyFailure(redact.forClassify('rate-limit exceeded')).kind, 'quota')
+    }
+    for (const record of ['{"key":"X-API-Key","name":"X-API-Key","value":"abc"}', '{"key":"X-API-Key","key":"X-API-Key","value":"abc"}',
+      '{"value":"abc","key":"X-Pin","name":"X-API-Key"}']) {
+      for (const redact of configured(record)) {
+        assert.equal(redact('X-API-Key: abc X-Pin: abc'), 'X-API-Key: [REDACTED] X-Pin: [REDACTED]')
+        assert.equal(redact(`sent ${record}`), `sent ${record.replace('"abc"', '"[REDACTED]"')}`)
+      }
+    }
+    const environment = createRedactor({T3_ACP_MCP_CALL: '{"env":[{"key":"environment","name":"Environment","value":"prod"}]}'})
+    assert.equal(environment('environment prod'), 'environment prod')
+    const direct = createRedactor({T3_ACP_MCP_CALL: '{"name":"prod","key":"direct-secret-1"}'})
+    assert.equal(direct('prod direct-secret-1'), 'prod [REDACTED]')
+  })
+
+  test('T3 credential flags identify the next argument in lists and text', () => {
+    for (const secret of ['billing!', 'abc', '4400', 'billing', 'x7Qz9', 'long-secret-1']) {
+      const redact = createRedactor({T3CODE_PASSWORD: secret})
+      const list = value => JSON.stringify({argv: ['run', '--password', value, '--name', 'abcd'], nested: [['-api-key', value]]})
+      assert.equal(redactJsonLine(list(secret), redact), list('[REDACTED]'))
+      assert.equal(redact('ECONNRESET ' + list(secret)), 'ECONNRESET ' + list('[REDACTED]'))
+      assert.equal(redact(JSON.stringify({message: list(secret)})), JSON.stringify({message: list('[REDACTED]')}))
+      assert.equal(errors.classifyFailure(redact.forClassify('ECONNRESET ' + list(secret))).kind, 'transient')
+      assert.equal(redact(`spawn ['--password', '${secret}'] tool --password ${secret}`), "spawn ['--password', '[REDACTED]'] tool --password [REDACTED]")
+    }
+    const ordinary = '{"argv":["--name","abc","--api-key-file","abc","--api-key","--verbose","abc"]}'
+    assert.equal(createRedactor({T3CODE_PASSWORD: 'abc'})(ordinary), ordinary)
+    const collected = createRedactor({T3_ACP_MCP_CALL: '{"args":["--api-key","listed-secret-1","--token","--verbose"]}'})
+    assert.equal(collected('listed-secret-1 --verbose'), '[REDACTED] --verbose')
+  })
+
+  test('T3 numeric credentials keep every serialized digit', () => {
+    for (const env of [{T3_ACP_MCP_CALL: '{"pin":1234567890123456789,"pin":9876543210987654321}'}, {T3CODE_PINS: '[1234567890123456789,9876543210987654321]'}]) {
+      const redact = createRedactor(env)
+      for (const pin of ['1234567890123456789', '9876543210987654321']) {
+        assert.equal(redact(`pin=${pin} ${pin}`), 'pin=[REDACTED] [REDACTED]')
+        assert.equal(redact(`{"pin":${pin},"id":1}`), '{"pin":"[REDACTED]","id":1}')
+        assert.equal(redact(`sent {"pin":"${pin}","id":1}`), 'sent {"pin":"[REDACTED]","id":1}')
+      }
+    }
+    const decimal = createRedactor({T3_ACP_MCP_CALL: '{"pin":12.50}'})
+    assert.equal(decimal('pin=12.50 pin=12.5 {"pin":12.50,"id":1} version 12.50'), 'pin=[REDACTED] pin=[REDACTED] {"pin":"[REDACTED]","id":1} version 12.50')
+  })
+
+  test('T3 redaction reads the original text and leaves unrelated JSON numbers intact', () => {
+    const zero = createRedactor({T3CODE_PIN: '000000'})
+    for (const text of ['timing: {"elapsed":1.000000}', '{"elapsed":1.000000}', 'took 1.000000s', 'at 12:30:01.000000Z [1.000000] done']) assert.equal(zero(text), text)
+    assert.equal(zero('at {"elapsed":1.000000} 000000 {"pin":"000000"}'), 'at {"elapsed":1.000000} [REDACTED] {"pin":"[REDACTED]"}')
+    const long = createRedactor({T3CODE_PIN: '1234567'})
+    assert.equal(long('timing: {"elapsed":0.1234567,"id":1234567}'), 'timing: {"elapsed":0.1234567,"id":"[REDACTED]"}')
+    const spanning = createRedactor({T3CODE_PASSWORD: 'p[123]ss', T3CODE_API_KEY: '[401]'})
+    assert.equal(spanning('x {"a":1} p[123]ss key=[401] HTTP [401]'), 'x {"a":1} [REDACTED] key=[REDACTED] HTTP [401]')
+    const overlap = createRedactor({T3CODE_PASSWORD: 'X-API-Key', T3CODE_API_KEY: 'abc', T3CODE_TOKEN: 'token-one', T3CODE_SECRET: 'one-two'})
+    assert.equal(overlap('X-API-Key: abc token-one-two'), '[REDACTED]: [REDACTED] [REDACTED]')
+  })
+
+  test('T3 credential phrases identify short values without hiding status text', () => {
+    for (const secret of ['(403)', '401.', 'abc', '4400', 'billing', 'true']) {
+      const redact = createRedactor({T3CODE_API_KEY: secret})
+      for (const label of ['Incorrect API key provided: ', 'invalid token: ', 'Password supplied was: ', 'the pin is = ', 'X-API-Key: '])
+        assert.equal(redact(label + secret), label + '[REDACTED]')
+      for (const quote of ['"', "'", '`']) assert.equal(redact(`Invalid API key ${quote}${secret}${quote}`), `Invalid API key ${quote}[REDACTED]${quote}`)
+      assert.equal(redact(JSON.stringify({error: `API key provided: ${secret}`})), JSON.stringify({error: 'API key provided: [REDACTED]'}))
+      for (const text of [`token request status: ${secret}`, `key limit: ${secret}`, `authentication failed ${secret}`, `monkey provided: ${secret}`])
+        assert.equal(redact(text), text)
+    }
+    const status = createRedactor({T3CODE_API_KEY: '(403)'})
+    assert.equal(status('Request failed (403)'), 'Request failed (403)')
+  })
+
+  test('T3 longer punctuated credentials are masked anywhere', () => {
+    for (const secret of ['abcde!!!!!', 'Tom!!!!!!!', '?!?!?!?!', 'billing!']) {
+      const redact = createRedactor({T3CODE_PASSWORD: secret})
+      assert.equal(redact(`Rejected ${secret} ${JSON.stringify({note: secret})}`), 'Rejected [REDACTED] {"note":"[REDACTED]"}')
+    }
+  })
+
+  test('T3 short credentials are masked in escaped and percent-encoded text', () => {
+    const quoted = createRedactor({T3CODE_PASSWORD: 'a1"b'})
+    assert.equal(quoted('err "a1\\"b" a1"b'), 'err "[REDACTED]" [REDACTED]')
+    for (const secret of ['x7Q!9', 'x7Qz9', '000000']) {
+      const redact = createRedactor({T3CODE_PASSWORD: secret})
+      for (const prefix of ['body=\\n', '\\t', '\\u0020', '%3D', '%20']) assert.equal(redact(prefix + secret), prefix + '[REDACTED]')
+    }
+    const short = createRedactor({T3CODE_PASSWORD: 'abc', T3CODE_PIN: '4400'})
+    assert.equal(short('{\\"pin\\":4400,\\"password\\":\\"abc\\"} a\\npin=4400\\nkey=abc\\n'),
+      '{\\"pin\\":[REDACTED],\\"password\\":\\"[REDACTED]\\"} a\\npin=[REDACTED]\\nkey=[REDACTED]\\n')
+    for (const secret of ['a1"b', 'back\\slash-secret']) {
+      const truncated = value => JSON.stringify(JSON.stringify({password: value, next: 1})).slice(0, -4)
+      assert.equal(createRedactor({T3CODE_PASSWORD: secret})(truncated(secret)), truncated('[REDACTED]'))
+    }
+    const padded = createRedactor({T3CODE_TOKEN: ' padded-secret-1\n'})
+    assert.equal(padded('x padded-secret-1 y'), 'x [REDACTED] y')
   })
 
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {

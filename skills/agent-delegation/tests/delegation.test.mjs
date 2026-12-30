@@ -702,6 +702,134 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.ok(performance.now() - started < 3000)
   })
 
+  test('T3 credential maps depend on their structure rather than their dimension', () => {
+    const collects = (name, value) => createRedactor({T3_ACP_MCP_CALL: JSON.stringify({[name]: value})})('x opaque-value-1') === 'x [REDACTED]'
+    const heads = ['apiKeys', 'secretValues', 'tokenMap', 'secretsStore', 'secretsGrouped', 'passwords']
+    const dimensions = ['Name', 'AuthScheme', 'ServiceLevel', 'Path', 'Provider', 'FileFormat', 'UserName', 'ServerPort']
+    for (const head of heads) for (const dimension of dimensions) {
+      const camel = `${head}By${dimension}`, snake = camel.replace(/[A-Z]/g, c => '_' + c.toLowerCase())
+      for (const name of [camel, snake, camel.toLowerCase()]) {
+        assert.equal(collects(name, {prod: 'opaque-value-1'}), true, name)
+        assert.equal(collects(name, [{type: 'opaque-value-1', secret: 'opaque-value-1'}]), true, name)
+      }
+    }
+    for (const name of ['apiKeysByNameMetadata', 'maxTokensByModel', 'tokenCountByModel', 'secretNamesByScope', 'apiKeyIdsByOwner', 'sortedByName'])
+      assert.equal(collects(name, {prod: 'opaque-value-1'}), false, name)
+    for (const attribution of ['Changed', 'Updated', 'Created', 'Rotated']) assert.equal(collects(`secret${attribution}ByName`, {name: 'opaque-value-1'}), false)
+  })
+
+  test('T3 mixed records tell descriptors from credentials by their words and context', () => {
+    const configured = (name, key, list) => {
+      const record = {name, key, value: 'pair-secret-777'}
+      return [record, {value: record.value, key, name}].map(fields => createRedactor({T3CODE_CREDENTIALS: JSON.stringify(list ? {[list]: [fields]} : fields)}))
+    }
+    const visible = (redact, text) => redact(`sent ${text}`) === `sent ${text}` && redact(JSON.stringify({note: text, id: 1})).includes(text)
+    for (const name of ['X-API-Key', 'request', 'production']) {
+      for (const key of ['opal-cascade-copper', 'f7X-3Qm8v', 'opal-secret-copper', 'sk-secret-ab12cd34'])
+        for (const redact of configured(name, key)) assert.deepEqual([visible(redact, key), visible(redact, 'pair-secret-777')], [false, false], key)
+      for (const key of ['X-API-Key-2', 'API_KEY_2_VALUE', 'rate-limit', 'X-Acme-Token', 'content-type', 'x-request-id', 'header-record-id'])
+        for (const redact of configured(name, key)) assert.deepEqual([visible(redact, key), visible(redact, 'pair-secret-777')], [true, false], key)
+      for (const redact of configured(name, 'opal-cascade', 'headers')) assert.equal(visible(redact, 'opal-cascade'), true)
+      for (const redact of configured(name, 'f7X-3Qm8v', 'headers')) assert.equal(visible(redact, 'f7X-3Qm8v'), false)
+    }
+    const numbered = createRedactor({T3_ACP_MCP_CALL: '{"headers":[{"name":"request","key":"X-API-Key-2","value":"synthetic-f499"}]}'})
+    assert.equal(numbered('X-API-Key-2: synthetic-f499'), 'X-API-Key-2: [REDACTED]')
+  })
+
+  test('T3 credentials equal to any failure message keep its classification', () => {
+    const messages = ['Retry-After: 30', 'HTTP 429 Too Many Requests', 'authentication failed', 'HTTP/1.1 401 Unauthorized', 'status code: 503', 'invalid API key',
+      'api key', 'logged in', 'usage limit reached', 'You are out of credits.', 'rate_limit', 'request timed out', 'Service temporarily unavailable', 'read ECONNRESET?']
+    for (const secret of messages) for (const env of [{T3CODE_PASSWORD: secret}, {T3_ACP_MCP_CALL: JSON.stringify({args: ['--password=' + secret]})}]) {
+      const redact = createRedactor(env)
+      for (const message of [...messages, ...messages.map(text => `${text}\nRetry-After: 7`)].filter(text => !/read/.test(secret) || !text.includes(secret))) {
+        assert.equal(redact(message), message)
+        assert.deepEqual(errors.classifyFailure(redact.forClassify(message)), errors.classifyFailure(message))
+      }
+      assert.equal(redact(`ECONNRESET password="${secret}"`), 'ECONNRESET password="[REDACTED]"')
+      assert.equal(errors.classifyFailure(redact.forClassify(`worker crashed ${JSON.stringify({password: secret})}`)).kind, 'failed')
+    }
+    for (const secret of ['demo-unauthorized-123', 'unauthorized-123', 'billing-prod-key', 'correct billing horse'])
+      assert.equal(createRedactor({T3CODE_PASSWORD: secret})(`x ${secret} y`), 'x [REDACTED] y')
+  })
+
+  test('T3 numbers in text match JSON numbers by exact value', () => {
+    const same = {1234567: ['1234567', '1234567.0', '1.234567e6', '12345670E-1'], 429: ['429', '429.0', '4.29e2'], '-1234567': ['-1234567', '-1234567.00'], '12.5': ['12.5', '12.50', '125e-1']}
+    const other = ['1234567.9', '1234567e4', '1234567e2', '1234567.89', '11234567', '12345678', '0.1234567', '1.1234567.2', '-1234567.5', '429.01', '4290', '12.55']
+    for (const [secret, spellings] of Object.entries(same)) for (const env of [{T3CODE_PIN: secret}, {T3_ACP_MCP_CALL: `{"pin":${secret}}`}]) {
+      const redact = createRedactor(env), long = secret.length > 5
+      for (const number of [...spellings, ...other, ...Object.values(same).flat().filter(n => !spellings.includes(n))]) {
+        const equal = spellings.includes(number), shown = masked => masked ? '[REDACTED]' : number
+        assert.equal(redact(`took ${number}, then ${number}.`), `took ${shown(equal && long)}, then ${shown(equal && long)}.`, `${secret} ${number}`)
+        assert.equal(redact(`pin=${number} ECONNRESET`), `pin=${shown(equal)} ECONNRESET`, `${secret} ${number}`)
+        assert.equal(redact(`x {"pin":${number.replace(/^1\.1234567\.2$/, '1')},"id":1}`).includes('REDACTED'), equal)
+      }
+    }
+    const contextual = createRedactor({T3CODE_PIN: '429'})
+    assert.equal(errors.classifyFailure(contextual.forClassify('ECONNRESET pin=429.0')).kind, 'transient')
+    assert.equal(createRedactor({T3CODE_PIN: '1234567'})('id-1234567 5-1234567 (1234567)'), 'id-[REDACTED] 5-[REDACTED] ([REDACTED])')
+  })
+
+  test('T3 text decodes nested JSON and percent escapes in any order', () => {
+    const json = text => JSON.stringify(text).slice(1, -1), percent = encodeURIComponent
+    const unicode = text => text.replace(/[^]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+    const layers = [json, percent, unicode]
+    const chains = [[], ...layers.map(a => [a]), ...layers.flatMap(a => layers.map(b => [a, b])),
+      ...[json, percent].flatMap(a => [json, percent].flatMap(b => [json, percent].map(c => [a, b, c])))]
+    for (const chain of chains) {
+      const encode = text => chain.reduce((value, layer) => layer(value), text)
+      const short = createRedactor({T3CODE_PASSWORD: 'abc'}), bounded = createRedactor({T3CODE_API_KEY: 'x7Qz9'})
+      for (const source of ['password="abc"', '{"password":"abc","cut', 'password=abc\nport'])
+        assert.equal(short(encode(source)).includes(encode('abc')), false, encode(source))
+      assert.match(bounded(encode('job="x7Qz9" next')), /\[REDACTED\]/)
+      for (const ordinary of ['job=x7Qz9A', 'job=Ax7Qz9', 'job=x7Qz9_1']) assert.equal(bounded(encode(ordinary)), encode(ordinary))
+    }
+    const redact = createRedactor({T3CODE_PASSWORD: 'abc', T3CODE_API_KEY: 'x7Qz9'})
+    assert.equal(redact('password%5Cu003dabc password%3D%22%5Cu0061bc%22'), 'password%5Cu003d[REDACTED] password%3D%22[REDACTED]%22')
+    assert.equal(redact('job=x7Qz9%5Cu0041 job=%5Cu0041x7Qz9'), 'job=x7Qz9%5Cu0041 job=%5Cu0041x7Qz9')
+  })
+
+  test('T3 truncated JSON keeps the credential context of every received field', () => {
+    const env = {T3CODE_AUTH_HEADERS: '[{"name":"X-API-Key","key":"rate-limit","value":"abc"}]', T3CODE_PASSWORD: 'billing', T3CODE_PIN: '4400'}
+    const redact = createRedactor(env)
+    const source = value => JSON.stringify({note: 'abc 4400 billing \u0105', headers: [{key: 'rate-limit', value: value('abc'), name: 'X-API-Key'}, {name: 'X-API-Key', key: 'rate-limit', value: value('abc')}],
+      argv: ['tool', '--password', value('billing'), '--port', '4400'], pin: value(4400), port: 4400, tokens: [value('abc')], nested: JSON.stringify({password: value('billing'), scope: 'abc'}), end: true})
+    const original = source(value => value), clean = source(() => '[REDACTED]')
+    assert.equal(redact(original), clean)
+    // Cut at every position: no credential that a complete echo masks may appear.
+    const secretStarts = [...original.matchAll(/"value":"(?=abc)|--password","(?=billing)|"pin":(?=4400)|"tokens":\["(?=abc)|password\\":\\"(?=billing)/g)].map(match => match.index + match[0].length)
+    assert.equal(secretStarts.length, 6)
+    for (let end = 2; end <= original.length; end++) for (const wrap of [text => text, text => 'failed: ' + text, text => text + ' ...[truncated]', text => JSON.stringify({log: text}).slice(0, -2)]) {
+      const cutText = original.slice(0, end), result = redact(wrap(cutText))
+      const expected = secretStarts.filter(start => start < end).length
+      assert.equal(result.split('[REDACTED]').length - 1, expected, result)
+      assert.ok(result.includes('note'.slice(0, Math.max(0, end - 2))))
+      if (end > 30) assert.ok(result.includes('abc 4400 billing \u0105'))
+    }
+    assert.equal(redact('{"headers":[{"name":"X-API-Key","key":"rate-limit","value":"abc","id":1}],"more":'), '{"headers":[{"name":"X-API-Key","key":"rate-limit","value":"[REDACTED]","id":1}],"more":')
+    assert.equal(redact('[12 files] {"port":4400} [2026-01-01 {"pin":4400} x'), '[12 files] {"port":4400} [2026-01-01 {"pin":"[REDACTED]"} x')
+    // Escapes outside a credential stay as written.
+    const escaped = '{"message":"\\u0105 \\/ X-API-Key: abc\\n","id":1'
+    assert.equal(redact(escaped + '}'), escaped.replace('abc', '[REDACTED]') + '}')
+    assert.equal(redact(escaped), escaped.replace('abc', '[REDACTED]'))
+  })
+
+  test('T3 option terminators apply to every form of an argument list', () => {
+    const redact = createRedactor({T3_ACP_MCP_CALL: '{"args":["--pin=4400","--password","abc"]}'})
+    const forms = [argv => JSON.stringify({argv}), argv => 'failed: ' + JSON.stringify({argv}), argv => JSON.stringify({argv}).slice(0, -1), argv => JSON.stringify({log: JSON.stringify({argv})}),
+      argv => argv.join(' '), argv => `[ ${argv.map(arg => `'${arg}'`).join(', ')} ]`]
+    const masked = argv => argv.map(arg => arg.replace(/4400|abc/, '[REDACTED]'))
+    for (const options of [['--pin=4400'], ['--password', 'abc'], ['--password=abc', '--pin', '4400']]) for (const form of forms) {
+      for (const lead of [['tool'], ['tool', '--verbose'], ['kubectl', 'exec', '--', 'tool']]) {
+        assert.equal(redact(form([...lead, ...options])), form([...lead, ...masked(options)]))
+        assert.equal(redact(form([...lead, ...options, '--', ...options])), form([...lead, ...masked(options), '--', ...options]))
+      }
+    }
+    assert.equal(redact('{"argv":["sh","--","-c","tool --password=abc"]}'), '{"argv":["sh","--","-c","tool --password=[REDACTED]"]}')
+    assert.equal(redact('failed -- tool --password abc'), 'failed -- tool --password [REDACTED]')
+    const wrapped = createRedactor({T3_ACP_MCP_CALL: '{"args":["exec","--","tool","--api-key","wrapped-secret-1"]}'})
+    assert.equal(wrapped('x wrapped-secret-1'), 'x [REDACTED]')
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

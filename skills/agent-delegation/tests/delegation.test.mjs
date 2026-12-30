@@ -624,6 +624,19 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(string('{"pin":12.5,"key":0,"version":12.5}'), '{"pin":"[REDACTED]","key":0,"version":12.5}')
   })
 
+  test('T3 padded and embedded numbers are masked only as whole credentials', () => {
+    const padded = createRedactor({T3_ACP_MCP_CALL: '{"pin":1.000000}'})
+    const timing = 'took 1.000000s {"elapsed":1.000000}'
+    assert.equal(padded(timing), timing)
+    assert.equal(padded('pin=1.000000 pin=1 {"pin":1.0,"id":2}'), 'pin=[REDACTED] pin=[REDACTED] {"pin":"[REDACTED]","id":2}')
+    for (const env of [{T3CODE_PIN: '1234567'}, {T3_ACP_MCP_CALL: '{"pin":1234567}'}]) {
+      const redact = createRedactor(env)
+      const ordinary = 'took 0.1234567s id 991234567 12345678 {"elapsed":0.1234567}'
+      assert.equal(redact(ordinary), ordinary)
+      assert.equal(redact('id1234567, 1234567. {"id":1234567}'), 'id[REDACTED], [REDACTED]. {"id":"[REDACTED]"}')
+    }
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

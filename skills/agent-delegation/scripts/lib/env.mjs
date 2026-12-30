@@ -51,7 +51,7 @@ function isAmbiguous(text) {
 
 // Long zero-padded numbers and short values mixing letters and digits are
 // distinctive enough to mask anywhere, but not inside a longer number or word.
-const isBounded = text => /^0\d{5,}$/.test(text) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(text)
+const isBounded = text => /^(?:0\d{5,}|-?\d{6,}(?:\.\d+)?|-?\d+\.\d{4,})$/.test(text) || /^(?=.*[a-z])(?=.*\d)\S{4,5}$/i.test(text)
 
 const givenWords = 'provided|supplied|given|received|entered|submitted|specified|configured|passed|sent|used|value|is|was'
 
@@ -277,7 +277,7 @@ export function createRedactor(env = process.env) {
     if (explicit) known.add(trimmed)
     const needsLabel = labelled || isAmbiguous(trimmed)
     const exact = exactNumber(trimmed)
-    if (explicit && exact && !labelled) numbers.set(exact, numbers.get(exact) || !needsLabel)
+    if (explicit && exact) numbers.set(exact, numbers.get(exact) || !needsLabel)
     // Truncated logs can hold JSON, or JSON inside a JSON string, that no longer parses.
     const escape = text => JSON.stringify(text).slice(1, -1)
     const forms = [trimmed, escape(trimmed), escape(escape(trimmed))]
@@ -292,11 +292,14 @@ export function createRedactor(env = process.env) {
     longSecrets.push(...forms)
   }
 
-  // JavaScript prints large numbers rounded. Only a credential label ties that text to
-  // the credential, because other numbers round to it too.
+  // Padding does not make a number more distinctive, so every spelling needs a label
+  // when the shortest one does. JavaScript prints large numbers rounded: only a label
+  // ties that text to the credential, because other numbers round to it too.
   const addNumberSecret = ({value, raw, exact}) => {
-    addTextSecret(raw, {explicit: true})
-    if (String(value) !== raw) addTextSecret(String(value), {explicit: true, labelled: exactNumber(String(value)) !== exact})
+    const short = String(value), lossy = exactNumber(short) !== exact
+    const labelled = !lossy && isAmbiguous(short)
+    addTextSecret(raw, {explicit: true, labelled})
+    if (short !== raw) addTextSecret(short, {explicit: true, labelled: lossy || labelled})
   }
 
   for (const [key, raw] of Object.entries(env ?? {})) {
@@ -361,7 +364,7 @@ export function createRedactor(env = process.env) {
   // An escaped delimiter such as "\n" or "%3D" ends in a letter or digit.
   const escapedDelimiter = String.raw`(?<=\\[bfnrt]|\\u[\da-fA-F]{4}|%[\da-fA-F]{2})`
   const bounded = boundedSecrets.size && new RegExp([...boundedSecrets].sort((a, b) => b.length - a.length)
-    .map(s => /^\d+$/.test(s) ? `(?:(?<!\\d\\.?)|${escapedDelimiter})${s}(?!\\d)`
+    .map(s => /^-?[\d.]+$/.test(s) ? `(?:(?<!\\d\\.?)|${escapedDelimiter})${escapeRegExp(s)}(?!\\d)`
       : `(?:(?<!\\w)|${escapedDelimiter})${escapeRegExp(s)}(?!\\w)`).join('|'), 'g')
   const alternatives = [...contextualSecrets].sort((a, b) => b.length - a.length)
     .map(escapeRegExp).join('|')

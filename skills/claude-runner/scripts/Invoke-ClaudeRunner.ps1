@@ -4,6 +4,7 @@ param(
     [string]$Prompt,
 
     [string]$PromptFile,
+    [string]$OutputFile,
     [int]$ReviewPr,
 
     [ValidateSet("fable", "haiku", "opus", "sonnet")]
@@ -337,6 +338,11 @@ function Write-ClaudeStreamLine {
             }
         }
         "result" {
+            $script:FinalResult = $null
+            if (($props -contains 'result') -and $event.result -is [string] -and
+                -not (($props -contains 'is_error') -and $event.is_error)) {
+                $script:FinalResult = $event.result
+            }
             if ($script:NeedsNewline) {
                 Write-Host ""
                 $script:NeedsNewline = $false
@@ -555,6 +561,7 @@ if ($DryRun) {
 
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LogPath) | Out-Null
 
+$script:FinalResult = $null
 $script:LastFullText = ""
 $script:RenderedText = $false
 $script:NeedsNewline = $false
@@ -611,5 +618,14 @@ if ($script:NeedsNewline) {
     Write-Host ""
 }
 
+if ($OutputFile -and $exitCode -eq 0) {
+    if ([string]::IsNullOrWhiteSpace($script:FinalResult)) {
+        throw 'Claude returned no successful final text for this invocation.'
+    }
+    $destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputFile)
+    $bytes = $utf8NoBom.GetBytes($script:FinalResult)
+    $stream = [IO.File]::Open($destination, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+}
 Write-Host ("[claude-runner] exit: {0}" -f $exitCode)
 exit $exitCode

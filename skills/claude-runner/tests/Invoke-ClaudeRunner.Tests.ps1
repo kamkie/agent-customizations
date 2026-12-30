@@ -330,6 +330,23 @@ exit $LASTEXITCODE
     $nativeFailure = Invoke-RunnerProcess @('-PromptFile', $promptPath, '-WorkingDirectory', $nativeTarget, '-ClaudeConfigDirectory', $claudeConfig)
     Assert-True ($nativeFailure.ExitCode -eq 23 -and $nativeFailure.Output.Contains('native stderr marker')) 'File prompt lost the native exit code or stderr.'
 
+    $reply = Join-Path $testRoot 'round one.md'
+    $replyArgs = @('-PromptFile',$promptPath,'-WorkingDirectory',$nativeTarget,'-ClaudeConfigDirectory',$claudeConfig,'-OutputFile',$reply)
+    $failed = Invoke-RunnerProcess $replyArgs
+    Assert-True ($failed.ExitCode -eq 23 -and !(Test-Path -LiteralPath $reply)) 'Failed process published a reply.'
+    $env:FAKE_CLAUDE_EXIT = '0'
+    $env:FAKE_CLAUDE_EVENT = '{"type":"result","result":"old"}' + "`n" + '{"type":"result","result":"żółć"}'
+    $ok = Invoke-RunnerProcess $replyArgs
+    Assert-True ($ok.ExitCode -eq 0 -and [IO.File]::ReadAllText($reply) -ceq 'żółć') "Missing last reply: $($ok.Output)"
+    $existing = Invoke-RunnerProcess $replyArgs
+    Assert-True ($existing.ExitCode -ne 0) 'Overwrote an existing reply.'
+    $second = Join-Path $testRoot 'round two.md'
+    $replyArgs[-1] = $second
+    foreach ($event in @('{"type":"result","is_error":true,"result":"failure"}','{"type":"system"}','{"type":"result","result":" "}')) {
+        $env:FAKE_CLAUDE_EVENT = $event
+        $bad = Invoke-RunnerProcess $replyArgs
+        Assert-True ($bad.ExitCode -ne 0 -and !(Test-Path -LiteralPath $second)) 'Invalid reply published.'
+    }
     Write-Host "claude-runner regression tests passed"
 } finally {
     $env:PATH = $oldPath

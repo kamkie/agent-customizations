@@ -94,6 +94,7 @@ function canonicalJson(value) {
 export function createRedactor(env = process.env) {
   const longSecrets = []
   const contextualSecrets = new Set()
+  const boundedSecrets = new Set()
   const known = new Set()
   const exactJson = new Set()
 
@@ -102,9 +103,15 @@ export function createRedactor(env = process.env) {
     const trimmed = value.trim()
     if (!trimmed || trivialBoolNull.test(trimmed)) return
     if (explicit) known.add(trimmed)
+    // Long zero-padded numbers and short values mixing letters and digits are
+    // distinctive enough to mask anywhere, but not inside a longer number or word.
+    if (/^0\d{5,}$/.test(trimmed) || /^(?=\w*[a-z])(?=\w*\d)\w{4,5}$/i.test(trimmed)) {
+      if (explicit) boundedSecrets.add(trimmed)
+      return
+    }
     // PINs, short words and diagnostic keywords may also occur in ordinary
     // prose or status codes. Only redact these at credential boundaries.
-    if (trimmed.length < 4 || /^(?:\w{1,5}|-\d{1,5}|0\d+)$/.test(trimmed) || diagnosticWord.test(trimmed)) {
+    if (trimmed.length < 4 || /^(?:\w{1,5}|-\d{1,5})$/.test(trimmed) || diagnosticWord.test(trimmed)) {
       if (explicit) contextualSecrets.add(trimmed)
       return
     }
@@ -176,6 +183,8 @@ export function createRedactor(env = process.env) {
   }
 
   const replaceLong = makeReplacer(longSecrets)
+  const bounded = boundedSecrets.size && new RegExp([...boundedSecrets]
+    .map(s => /^\d+$/.test(s) ? `(?<!\\d)${s}(?!\\d)` : `(?<!\\w)${s}(?!\\w)`).join('|'), 'g')
   const alternatives = [...contextualSecrets].sort((a, b) => b.length - a.length)
     .map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
   // Recognize assignments, CLI flags and authorization schemes. A sentence
@@ -184,6 +193,7 @@ export function createRedactor(env = process.env) {
     String.raw`(?<![\w.-])((?:["']?([\w.-]+)["']?[ \t]*[:=][ \t]*|(--[\w.-]+)[ \t]+|(?:Bearer|Basic)[ \t]+)["']?)(${alternatives})(?=$|[\s"',;})\]&#]|[.!?:]+(?=\s|$))`, 'gi')
   const redactPlain = text => {
     let clean = replaceLong(text)
+    if (bounded) clean = clean.replace(bounded, '[REDACTED]')
     // The host, path, query order and percent escapes can change in diagnostics.
     clean = clean.replace(/(\b[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#:\s"'<>]*:)?)([^@/?#\s"'<>]+)@/gi,
       (match, prefix, value) => known.has(decodePercent(value)) ? prefix + '[REDACTED]@' : match)

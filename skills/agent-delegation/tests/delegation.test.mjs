@@ -328,6 +328,26 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.equal(padded('port=1000000 pin=000000 p[123]ss'), 'port=1000000 pin=[REDACTED] [REDACTED]')
   })
 
+  test('T3 distinctive short credentials are masked anywhere except inside longer numbers and words', () => {
+    for (const [secret, larger] of [
+      ['x7Qz9', 'x7Qz90 ax7Qz9 x7Qz9_id X7QZ9'], ['a1b2', 'a1b2c 0a1b2'],
+      ['000000', 'port=1000000 0000001'], ['0123456789012345', '10123456789012345 01234567890123456'],
+    ]) {
+      const redact = createRedactor({[/^\d+$/.test(secret) ? 'T3CODE_PIN' : 'T3CODE_PASSWORD']: secret})
+      assert.equal(redact(secret), '[REDACTED]')
+      assert.equal(redact(`Incorrect API key provided: ${secret}. (${secret})`), 'Incorrect API key provided: [REDACTED]. ([REDACTED])')
+      const argv = value => JSON.stringify(['--api-key', value])
+      assert.equal(redact(argv(secret)), argv('[REDACTED]'))
+      assert.equal(redactJsonLine(JSON.stringify({argv: ['--api-key', secret], message: `argv: ${argv(secret)}`}), redact),
+        JSON.stringify({argv: ['--api-key', '[REDACTED]'], message: `argv: ${argv('[REDACTED]')}`}))
+      assert.equal(redact(larger), larger)
+    }
+    for (const secret of ['main', 'oauth', '4400', '0000', '00000', '12345']) {
+      const redact = createRedactor({T3CODE_PASSWORD: secret})
+      assert.equal(redact(`provided: ${secret} password=${secret}`), `provided: ${secret} password=[REDACTED]`)
+    }
+  })
+
   test('T3 receipts and JSONL handle reordered pairs, nested containers and metadata identically', () => {
     const redact = createRedactor({
       T3CODE_CREDENTIALS: JSON.stringify({headers: {'X-Custom': 'custom-secret'}, settings: [

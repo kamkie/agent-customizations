@@ -98,6 +98,7 @@ try {
     foreach ($file in @('AGENTS.md', 'CLAUDE.md', 'README.md', 'LICENSE', 'SECURITY.md', '.github/CODEOWNERS', 'scripts/verify.ps1', 'scripts/AgentCustomization.Common.ps1')) {
         Copy-Item -LiteralPath (Join-Path $repositoryRoot $file) -Destination (Join-Path $fixture $file)
     }
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'scripts/preview-hook-transition.ps1') -Destination (Join-Path $fixture 'scripts')
     # An unscoped Markdown document outside verified roots must not widen the verifier's link scope.
     $unscopedPath = Join-Path $fixture 'scratch/unmanaged.md'
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $unscopedPath) -Force

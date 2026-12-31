@@ -140,6 +140,35 @@ A hash proves file identity, not content review. Pass `-ExpectedInstructionHashe
 
 The installer checks all selected instruction files before writing any target, including during preview, and rechecks each target before replacing files. If a file changed or appeared after review, reread and reconcile it before refreshing its hash. This guard is not an atomic lock; coordinate active writers before activation.
 
+## Preview a hook transition
+
+Removing a hook from a manifest can leave its previous registration and script
+in place while status reports zero drift. Before editing the current manifest,
+compare it with a proposed JSON copy using the [read-only preview](../scripts/preview-hook-transition.ps1).
+The first command compares the files offline. The second also checks the old
+bindings in two example installation directories.
+
+```powershell
+pwsh ./scripts/preview-hook-transition.ps1 -CandidateManifest ./.tmp/candidate.json
+pwsh ./scripts/preview-hook-transition.ps1 -CandidateManifest ./.tmp/candidate.json -CodexHome ./.tmp/codex -ClaudeHome ./.tmp/claude
+```
+
+The JSON lists changes to current Codex and Claude Code bindings by target and ID.
+`Omitted` means the binding disappeared, `Retired` identifies explicit cleanup,
+and `Changed` shows the old and new definitions. Review `Conflict` for duplicate
+IDs, inconsistent retirement details or cleanup that would remove a needed
+script or its containing skill. Moving a binding in the same settings file
+can free the old path for cleanup under a separate ID when no other entry
+uses it. A different settings file leaves the first registration in place. Copilot and
+Antigravity currently have no active bindings. New IDs alone fall outside this comparison.
+
+`previousHomeState` is null for an unspecified home. `InSync` means the previous
+registration or script still matches, even for an omitted hook. `Missing` means
+no recognized match. Check `Different` and `Unknown` for local edits or invalid
+files. A match alone cannot establish ownership or client trust. Review the
+listed instruction sources together, including the shared closing convention
+and Claude Code’s Stop correction when changing `closing-phrase-stop`.
+
 ## Apply hook changes
 
 Codex requires separate review and trust for new or changed personal hook definitions. After a Codex deployment changes hooks, start Codex, open `/hooks`, and trust each reviewed definition. Repository status proves source and registration equality, but it cannot prove Codex's per-definition trust state.

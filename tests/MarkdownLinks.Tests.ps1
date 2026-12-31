@@ -102,6 +102,7 @@ try {
     $unscopedPath = Join-Path $fixture 'scratch/unmanaged.md'
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $unscopedPath) -Force
     [IO.File]::WriteAllText($unscopedPath, '[unmanaged](missing-unmanaged.md)')
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'packages') -Destination $fixture -Recurse
     $verifier = Join-Path $fixture 'scripts/verify.ps1'
     $output = @(& pwsh -NoProfile -File $verifier 2>&1)
     Assert-True ($LASTEXITCODE -eq 0) ('Shipped sources failed verification: ' + ($output -join ' '))
@@ -111,6 +112,7 @@ try {
     $sources = @($codex.instructions.sources[0], $codex.instructions.sources[-1],
         'docs/deployment.md',
         ('skills/' + $codex.skills[0] + '/references/link-fixture.md'))
+    $sources += 'packages/sdlc/handoff.md'
     foreach ($source in $sources) {
         Write-Host "Markdown links: injecting a missing link into $source"
         $path = Join-Path $fixture $source
@@ -124,6 +126,15 @@ try {
         Assert-True (($output -join ' ') -like "*Missing local Markdown link: $source -> missing-fixture.md*") "Verifier did not identify the source and target in $source."
         if ($existed) { [IO.File]::WriteAllText($path, $original) } else { Remove-Item -LiteralPath $path -Force }
     }
+
+    Write-Host 'Markdown links: checking an existing file outside the portable selection'
+    $handoff = Join-Path $fixture 'packages/sdlc/handoff.md'
+    $originalHandoff = [IO.File]::ReadAllText($handoff)
+    [IO.File]::WriteAllText($handoff, '[outside](../../docs/deployment.md)')
+    $output = @(& pwsh -NoProfile -File $verifier 2>&1)
+    Assert-True ($LASTEXITCODE -eq 1) 'Verifier accepted a link that only works inside the authoring checkout.'
+    Assert-True (($output -join ' ') -like '*Link leaves SDLC package*') 'Verifier missed the detached package boundary.'
+    [IO.File]::WriteAllText($handoff, $originalHandoff)
 
     Write-Host 'Markdown links: injecting a missing anchor into AGENTS.md'
     $agentsPath = Join-Path $fixture 'AGENTS.md'

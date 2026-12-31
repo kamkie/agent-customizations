@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "sdlc",
+  "entry": "README.md",
+  "requires": [
+    "handoff.md"
+  ],
+  "examples": {
+    "fix": {
+      "guide": "fix/README.md",
+      "test": "fix/paging.test.mjs"
+    },
+    "http": {
+      "guide": "http/README.md",
+      "test": "http/compatibility.test.mjs"
+    },
+    "remediation": {
+      "guide": "remediation/README.md",
+      "test": "remediation/repair.test.mjs"
+    },
+    "simplify": {
+      "guide": "simplify/README.md",
+      "test": "simplify/simplify.test.mjs"
+    }
+  }
+}

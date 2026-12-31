@@ -15,6 +15,7 @@ $requiredRepositoryFiles = @(
     'README.md',
     'LICENSE',
     'SECURITY.md',
+    'packages/sdlc/workflow.json',
     'config\manifest.json',
     '.github\CODEOWNERS'
 )
@@ -36,6 +37,13 @@ foreach ($docRoot in @('docs', 'global')) {
         foreach ($file in Get-ChildItem -LiteralPath $docRootPath -Recurse -File -Filter '*.md') {
             [void]$markdownFiles.Add($file.FullName)
         }
+    }
+}
+
+$packageRoot = Join-Path $repositoryRoot 'packages'
+if (Test-Path -LiteralPath $packageRoot -PathType Container) {
+    foreach ($file in Get-ChildItem -LiteralPath $packageRoot -Recurse -File -Filter '*.md') {
+        [void]$markdownFiles.Add($file.FullName)
     }
 }
 
@@ -595,6 +603,20 @@ foreach ($file in $markdownFiles | Sort-Object) {
         $errors.Add("Missing local Markdown anchor: $relativeSource -> $($missingAnchor.Target)")
     }
 
+    if ($relativeFile -like 'packages/sdlc/*') {
+        $selection = (Join-Path $packageRoot 'sdlc') + [IO.Path]::DirectorySeparatorChar
+        $html = (ConvertFrom-Markdown -LiteralPath $file).Html
+        foreach ($link in Get-HtmlAnchorHrefValues -Html $html) {
+            if ($link -match '^(https?://|#)') { continue }
+            $path = [Uri]::UnescapeDataString(($link -split '[?#]', 2)[0])
+            $folder = Split-Path -Parent $file
+            if ($path -match '^[a-z][a-z0-9+.-]*:' -or [IO.Path]::IsPathRooted($path) -or
+                -not [IO.Path]::GetFullPath($path, $folder).StartsWith($selection, [StringComparison]::Ordinal)) {
+                $errors.Add("Link leaves SDLC package: $relativeFile -> $link")
+            }
+        }
+    }
+
     if ($relativeFile -match '^skills/([^/]+)/(.+)$') {
         $sourceSkillName = $Matches[1]
         $sourceSkillSubPath = $Matches[2]
@@ -638,6 +660,7 @@ $managedScanTargets = @(
     'skills',
     'plugins',
     'hooks',
+    'packages',
     'tests'
 )
 $forbiddenExtensions = @('.jsonl', '.log', '.key', '.pem')

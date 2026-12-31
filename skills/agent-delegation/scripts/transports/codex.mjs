@@ -2,7 +2,7 @@
 // Desktop lists them under the repository. `codex exec` threads stay hidden.
 import {createInterface} from 'node:readline'
 import {extractDiagnostic} from '../lib/errors.mjs'
-import {formatRouteModel} from '../lib/models.mjs'
+import {formatRouteModel, matchesModel} from '../lib/models.mjs'
 import {startProcess, stopProcess} from '../lib/process.mjs'
 
 const sandboxes = {'read-only': ['read-only', 'readOnly'], write: ['workspace-write', 'workspaceWrite']}
@@ -81,11 +81,26 @@ class AppServer {
   }
 }
 
-async function runTurn(server, threadId, params, receipt, log, redact) {
+async function markRead(server, threadId, expectedRevision, log) {
+  let timer
+  try {
+    await Promise.race([
+      server.request('thread/readState/update', {threadId, operation: {type: 'read'}, expectedRevision}),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(Error('timed out')), 2000) }),
+    ])
+  } catch (error) {
+    // A newer turn or a manual mark can invalidate the revision. Keep the answer.
+    log('Could not mark the Codex reply as read: ' + error.message)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function runTurn(server, threadId, params, receipt, log, redact, acknowledge) {
   const errors = []
   const finalAnswers = []
   let lastMessage = '', reportsPhase = false, turnId = null, queue = []
-  let finish, fail
+  let finish, fail, readRevision
   const done = new Promise((resolve, reject) => { finish = resolve; fail = reject })
   done.catch(() => {})
   const handle = (method, event) => {
@@ -94,7 +109,11 @@ async function runTurn(server, threadId, params, receipt, log, redact) {
     // A resumed thread can still deliver messages from an earlier turn.
     if ((eventThread && eventThread !== threadId) || (eventTurn && turnId && eventTurn !== turnId)) return
     const {item} = event
-    if (method === 'item/started' && item?.type === 'commandExecution') log('Running: ' + shorten(redact(item.command ?? '')))
+    if (method === 'thread/readState/changed' && acknowledge && eventThread === threadId && turnId) {
+      // Pin the first receipt for our own reply. Never advance past an older unread turn.
+      const {firstUnread, revision} = event.readState ?? {}
+      if (firstUnread?.type === 'turn' && firstUnread.turnId === turnId) readRevision ??= revision
+    } else if (method === 'item/started' && item?.type === 'commandExecution') log('Running: ' + shorten(redact(item.command ?? '')))
     else if (method === 'item/completed' && item?.type === 'agentMessage' && typeof item.text === 'string') {
       lastMessage = item.text
       if (item.phase) reportsPhase = true
@@ -126,16 +145,20 @@ async function runTurn(server, threadId, params, receipt, log, redact) {
   }
   // A Stop hook can add a closing message after the answer, so keep every final
   // answer. Older servers report no phase; use their last message.
-  return finalAnswers.join('\n\n') || (reportsPhase ? '' : lastMessage)
+  const answer = finalAnswers.join('\n\n') || (reportsPhase ? '' : lastMessage)
+  if (readRevision && answer.trim() && matchesModel(receipt.requestedModel, receipt.observedModel))
+    await markRead(server, threadId, readRevision, log)
+  return answer
 }
 
 export async function run(request, receipt, {cli, env, log, redact = value => value}) {
   const model = formatRouteModel('codex', request.model)
+  const acknowledge = ['cross-agent-review', 'convene-model-panel'].includes(request.clientName)
   const server = new AppServer(startProcess(cli, buildArgs(), {cwd: request.cwd, env}))
   try {
     await server.request('initialize', {
       clientInfo: {name: request.clientName, title: 'Agent Delegation', version: '1'},
-      capabilities: {experimentalApi: false, optOutNotificationMethods: ['item/agentMessage/delta',
+      capabilities: {experimentalApi: acknowledge, optOutNotificationMethods: ['item/agentMessage/delta',
         'item/reasoning/summaryTextDelta', 'item/reasoning/summaryPartAdded', 'item/reasoning/textDelta']},
     })
     server.notify('initialized', {})
@@ -167,7 +190,7 @@ export async function run(request, receipt, {cli, env, log, redact = value => va
     log(`Thread ready: ${threadId} (listed in Codex Desktop)`)
     return await runTurn(server, threadId, {
       input: [{type: 'text', text: request.prompt, text_elements: []}], model, effort: request.effort,
-    }, receipt, log, redact)
+    }, receipt, log, redact, acknowledge)
   } catch (error) {
     throw Error(extractDiagnostic('codex', {errors: [error]}))
   } finally {

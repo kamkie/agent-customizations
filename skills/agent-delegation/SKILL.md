@@ -71,7 +71,7 @@ Other options:
 - `--from-pr <n>` resumes a Claude session linked to a PR number in place of `--resume`. The session ID comes from Claude after launch.
 - `--allowed-tool <rule>` adds a Claude tool and is repeatable, such as `'Bash(git diff *)'`. Read-only runs refuse rules that could change something.
 - `--configured-sandbox` gives a Codex `write` run the sandbox from the user's Codex config, for example when the work needs the network. Read-only runs refuse it.
-- `--client-name <name>` records the calling workflow in Claude and Codex sessions.
+- `--client-name <name>` records the calling workflow in Claude and Codex sessions. For `cross-agent-review` and `convene-model-panel`, the local Codex runner also marks a completed reply as read when the server reports it as the first unread turn. Older unread turns stay unread.
 
 ## Read the receipt
 

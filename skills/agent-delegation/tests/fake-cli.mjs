@@ -50,6 +50,10 @@ if (args.includes('--version')) {
       const sandbox = fake.sandbox === 'missing' ? undefined : fake.sandbox === 'null' ? null : {type: fake.sandbox ?? type}
       answer(id, {thread: {id: params.threadId ?? 'thread-1'}, model: fake.model, ...(sandbox !== undefined ? {sandbox} : {})})
     } else if (method === 'thread/name/set') answer(id, {})
+    else if (method === 'thread/readState/update') {
+      if (fake.readError) send({id, error: {message: fake.readError}})
+      else if (!fake.ignoreRead) answer(id, {readState: {firstUnread: null, revision: 'new'}})
+    }
     else if (method === 'turn/start') {
       const {threadId} = params
       if (fake.exit) fail()
@@ -63,6 +67,8 @@ if (args.includes('--version')) {
       if (fake.rerouted) send({method: 'model/rerouted', params: {threadId, turnId: 'turn-1', toModel: fake.rerouted}})
       if (fake.turnError) send({method: 'error', params: {threadId, turnId: 'turn-1', error: fake.turnError}})
       else send({method: 'item/completed', params: {threadId, turnId: 'turn-1', item: {type: 'agentMessage', text: fake.text ?? '', phase: 'final_answer'}}})
+      for (const change of fake.changes ?? [])
+        send({method: 'thread/readState/changed', params: {threadId, ...change}})
       send({method: 'turn/completed', params: {threadId, turn: {id: 'turn-1', status: fake.turnError ? 'failed' : 'completed'}}})
     }
   }).on('close', () => { record({calls}); process.exit(0) })

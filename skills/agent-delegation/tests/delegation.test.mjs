@@ -214,6 +214,41 @@ describe('agent delegation', {concurrency: 4}, () => {
     assert.match((await run('codex', {}, {rerouted: 'gpt-6.2-luna'})).receipt.error, /Unexpected model: gpt-6.2-luna/)
   })
 
+  const unread = {readState: {firstUnread: {type: 'turn', turnId: 'turn-1'}, revision: 'seen'}}
+  const updates = launch => launch.calls.filter(c => c.method === 'thread/readState/update').map(c => c.params)
+
+  test('codex acknowledges just the delivered review or panel turn, including on resume', async () => {
+    for (const options of [{clientName: 'cross-agent-review', access: 'read-only'},
+      {clientName: 'convene-model-panel', resume: 'session-9'}]) {
+      const {launch, receipt} = await run('codex', options, {changes: [unread]})
+      assert.equal(receipt.text, polish)
+      assert.equal(launch.calls[0].params.capabilities.experimentalApi, true)
+      assert.deepEqual(updates(launch), [{threadId: options.resume ?? 'thread-1', operation: {type: 'read'}, expectedRevision: 'seen'}])
+    }
+  })
+
+  test('codex leaves other workflows, unrelated unread positions and unsuccessful turns alone', async () => {
+    const ordinary = await run('codex', {title: 'review-pr-1'}, {changes: [unread]})
+    assert.equal(ordinary.launch.calls[0].params.capabilities.experimentalApi, false)
+    assert.deepEqual(updates(ordinary.launch), [])
+    for (const fake of [{changes: []}, {changes: [{...unread, threadId: 'other'}]},
+      {changes: [{readState: {firstUnread: {type: 'turn', turnId: 'older'}, revision: 'old'}}]},
+      {changes: [{readState: {firstUnread: null, revision: 'read'}}]},
+      {turnError: {message: 'failed'}}, {text: ''}, {rerouted: 'wrong-model'}]) {
+      const {launch} = await run('codex', {clientName: 'convene-model-panel', resume: 'session-9'}, {changes: [unread], ...fake})
+      assert.deepEqual(updates(launch), [])
+    }
+  })
+
+  test('codex preserves the reply on a read conflict or unresponsive server without retrying', {timeout: 15000}, async () => {
+    for (const fake of [{readError: 'revision conflict'}, {ignoreRead: true}]) {
+      const {launch, receipt, messages} = await run('codex', {clientName: 'cross-agent-review'}, {changes: [unread], ...fake})
+      assert.equal(receipt.text, polish)
+      assert.equal(updates(launch).length, 1)
+      assert.ok(messages.some(m => m.includes('Could not mark')))
+    }
+  })
+
   test('unsupported access is refused before any client starts', async () => {
     for (const [transport, options, reason] of [
       ['claude', {access: 'diff-only', patch: 'diff'}, /claude does not support diff-only/],

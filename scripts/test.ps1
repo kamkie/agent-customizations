@@ -221,6 +221,9 @@ try {
         -AllowNonMain
     if ($LASTEXITCODE -ne 0) { throw 'Sandbox installation test failed.' }
 
+    & node (Join-Path $PSScriptRoot '../tests/installation-migration.mjs') $resolvedSandbox
+    if ($LASTEXITCODE -ne 0) { throw 'Installation migration baseline failed.' }
+
     & node --test (Join-Path $PSScriptRoot '../skills/publish-pr-evidence/tests/publish.test.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'PR publication tests failed.' }
     & node (Join-Path $PSScriptRoot '../tests/pr-evidence.mjs') $resolvedSandbox

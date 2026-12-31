@@ -30,6 +30,48 @@ pwsh ./scripts/test.ps1
 
 The smoke test installs into temporary sandboxes. It does not write to the live Codex, Claude Code, GitHub Copilot, or Antigravity configuration directories.
 
+### Migration baseline
+
+The [migration test](../tests/installation-migration.mjs) exercises the installed
+files as a consumer. It specifies the expected catalog, instruction paths and
+hook identities independently of the manifest. This catches a lost mapping even
+when the installer and status command agree. For a deliberate change to that
+surface, compare the affected target with its prior selection and update the
+expectation in the same change.
+
+The initial reference is commit `bb88040`. The table records the SHA-256 of
+each compiled instruction file at that revision. Each run prints the current
+hashes and compares the bytes with the shared source followed by the matching
+overlay, so later wording edits can be reviewed without changing the historical
+baseline. The status column counts managed entries reported by
+`status.ps1` at that revision. The Claude plugin is separate from the skill count.
+
+| Target | Status | Skills | Hook registrations | Initial instruction SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Codex | 90 | 25 | 5 | `824f1598bd39f5439b51f3a1c43dfd1c94f18c70e627afe8a3a0a74520dfb916` |
+| Claude Code | 77 | 22 | 6 | `857c96c89e857eac1785db969929cf7f2bff856e65532d13441eeb9999629cec` |
+| Copilot | 68 | 22 | 0 | `4ea9530ce626c97aa6d8ab707e7f3d9dd6265903209aabfa7d94ae7f4ef292e5` |
+| Antigravity | 69 | 22 | 0 | `b3b185abb7e32675391207178076ca14726b3f0f8e1540133486195ab0a5ca2e` |
+
+The test starts with empty homes, checks reviewer helper discovery and sends a
+synthetic payload to each installed launch guard. It then simulates older files,
+checks upgrade backups and unrelated siblings, repeats an unchanged install,
+restores the original bytes and upgrades again. A script shared by two events
+or installed with a skill has one original copy per backup. These checks cover
+the current installation layout. Live client discovery, hook trust and model
+behavior need separate evidence.
+
+#### Future fixture for a clean team checkout
+
+The current installer selects the personal configuration even for empty
+homes. When a team selection exists, repeat this separate case.
+
+| Input or action | Expected observation |
+| --- | --- |
+| Start with empty client homes and a checkout containing a project test command and a local helper | The checkout supplies both paths even when another checkout has a helper with the same name |
+| Ask for a small fix and its verification from that checkout | The client uses its test command and the team reporting format. Personal closing hooks and publication identity stay absent |
+| Update the checkout, rerun the task and return to the previous revision | Each run resolves the helper at that revision. The personal installation retains its original files and registrations |
+
 ## Inspect live drift
 
 Compare live installations with the reviewed source:

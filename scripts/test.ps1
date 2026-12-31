@@ -36,12 +36,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Skill routing evaluation contract test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\tests\InstructionActions.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Instruction action dispatcher and observation test failed.' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\claude-runner\tests\Invoke-ClaudeRunner.Tests.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'Claude runner tests failed.' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\codex-app-review\tests\Invoke-CodexAppReview.Tests.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'Codex app review tests failed.' }
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\cross-agent-review\tests\Invoke-CrossAgentReview.Tests.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'Cross-agent review range-routing test failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\lavish\tests\Invoke-Lavish.Tests.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Lavish tests failed.' }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\skills\managed-jobs\tests\ManagedJobs.Profile.Tests.ps1')
@@ -236,6 +230,16 @@ try {
     & python -B -X utf8 (Join-Path $PSScriptRoot '../skills/explain-test/tests/test_explain.py') $resolvedSandbox
     if ($LASTEXITCODE -ne 0) { throw 'Test explanation checks failed.' }
 
+    & node --test (Join-Path $PSScriptRoot '../skills/agent-delegation/tests/delegation.test.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Agent delegation tests failed.' }
+    foreach ($skillHome in @($codexSandbox, $claudeSandbox, $copilotSandbox, $antigravityBundleSandbox)) {
+        $installedDelegate = Join-Path $skillHome 'skills/agent-delegation/scripts/delegate.mjs'
+        if (-not (Test-Path -LiteralPath $installedDelegate -PathType Leaf)) { throw "Missing $installedDelegate" }
+        $plan = & node $installedDelegate plan --model opus --cwd $skillHome --access read-only --allow-missing-binary | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or $plan.transport -ne 'claude' -or $plan.effectiveAccess -ne 'read-only' -or
+            '--restricted' -notin $plan.argv) { throw "Invalid installed delegation plan: $installedDelegate" }
+    }
+
     $panelTests = Join-Path $PSScriptRoot '../skills/cross-agent-review/tests'
     & node --test (Join-Path $panelTests 'panel.test.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'Review policy tests failed.' }
@@ -364,10 +368,10 @@ try {
     }
 
     $panelTargetExpectations = @{
-        codex = @{ Heading = '## Codex runtime'; Lifetime = '-Lifetime Session'; ExpectClaudeRunner = $true; SkillPath = Join-Path $codexSandbox 'skills\convene-model-panel\SKILL.md' }
-        claude = @{ Heading = '## Claude Code runtime'; Lifetime = '-Lifetime Session'; ExpectClaudeRunner = $false; SkillPath = Join-Path $claudeSandbox 'skills\convene-model-panel\SKILL.md' }
-        copilot = @{ Heading = '## GitHub Copilot runtime'; Lifetime = '-Lifetime Persistent'; ExpectClaudeRunner = $true; SkillPath = Join-Path $copilotSandbox 'skills\convene-model-panel\SKILL.md' }
-        antigravity = @{ Heading = '## Antigravity runtime'; Lifetime = '-Lifetime Persistent'; ExpectClaudeRunner = $true; SkillPath = Join-Path $antigravitySandbox 'plugins\agent-customizations\skills\convene-model-panel\SKILL.md' }
+        codex = @{ Heading = '## Codex runtime'; Lifetime = '-Lifetime Session'; SkillPath = Join-Path $codexSandbox 'skills\convene-model-panel\SKILL.md' }
+        claude = @{ Heading = '## Claude Code runtime'; Lifetime = '-Lifetime Session'; SkillPath = Join-Path $claudeSandbox 'skills\convene-model-panel\SKILL.md' }
+        copilot = @{ Heading = '## GitHub Copilot runtime'; Lifetime = '-Lifetime Persistent'; SkillPath = Join-Path $copilotSandbox 'skills\convene-model-panel\SKILL.md' }
+        antigravity = @{ Heading = '## Antigravity runtime'; Lifetime = '-Lifetime Persistent'; SkillPath = Join-Path $antigravitySandbox 'plugins\agent-customizations\skills\convene-model-panel\SKILL.md' }
     }
     foreach ($panelTarget in $panelTargetExpectations.Keys) {
         $spec = $panelTargetExpectations[$panelTarget]
@@ -378,12 +382,8 @@ try {
         if ($panelText -notmatch [regex]::Escape($spec.Lifetime)) {
             throw "Installed convene-model-panel SKILL.md for $panelTarget is missing '$($spec.Lifetime)'."
         }
-        $hasClaudeRunner = $panelText -match 'claude-runner|Invoke-ClaudeRunner\.ps1'
-        if ($spec.ExpectClaudeRunner -and -not $hasClaudeRunner) {
-            throw "Installed convene-model-panel SKILL.md for $panelTarget must document claude-runner."
-        }
-        if (-not $spec.ExpectClaudeRunner -and $hasClaudeRunner) {
-            throw "Installed convene-model-panel SKILL.md for $panelTarget must not reference claude-runner."
+        if ($panelText -notmatch 'agent-delegation/scripts/delegate\.mjs') {
+            throw "Installed convene-model-panel SKILL.md for $panelTarget must use agent-delegation."
         }
     }
     if (-not (Test-Path -LiteralPath (Join-Path $codexSandbox 'skills\convene-model-panel\agents\openai.yaml') -PathType Leaf)) {

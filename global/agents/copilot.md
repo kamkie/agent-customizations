@@ -10,7 +10,7 @@ For `task` and `create_session` pass base, owned paths, validation and delivery 
 
 ## Long-running work and CI
 
-Use `managed-jobs` for long runs, watchers and `claude-runner`. Without hooks Auto persists and Turn/Session require explicit owners. Wait for or stop each job and `reconcile` after interruption.
+Use `managed-jobs` for long runs, watchers and local `agent-delegation` runs. Without hooks Auto persists and Turn/Session require explicit owners. Wait for or stop each job and `reconcile` after interruption.
 
 ## User interaction and UI tools
 

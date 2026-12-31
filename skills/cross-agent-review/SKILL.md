@@ -7,7 +7,32 @@ description: Have the opposite agent engine attack a committed change, then tria
 
 Reviewers work independently, never edit files and never approve the change wholesale. The implementer resolves each distinct finding on evidence.
 
-## Run a round
+## Choose the route
+
+Choose before the first round and keep the route for the whole cycle. Reviewer selection, triage, repairs and round limits are the same on both.
+
+- **T3 Code** when its `delegate_task` tool can run a model from another family and the repository's gates accept an independent review recorded on the PR. The user can open the reviewer's thread.
+- **Controller** when the repository requires the installed panel, a pinned local client or the panel's recorded state, when the review must be published through the GitHub App, or when an untrusted change needs a reviewer that is technically unable to write. Use it also when T3 Code has no suitable reviewer.
+
+The controller cannot import a T3 Code review. Its `status`, `record` and `publish` commands do not know about one, so never present it as a controller round or edit the controller's state to add it. If neither route can run another family, keep the draft open and report the missing review.
+
+## Run a T3 Code round
+
+1. Commit and push the work, open the required draft and note the full base and head SHAs. Pick the reviewer from the [selection table](references/panel.md).
+2. Write the brief from the [reviewer template](references/reviewer-stance.md#prompt-template). It carries the user's goal, the SHAs, the intent and any open findings.
+3. Start one `delegate_task` per reviewer with `role: "review"`, `isolation: "worktree"`, the chosen model and the whole brief as its task. Use a new task for every round. Follow the returned instructions for its result.
+4. Count the review only if its opening lines give the outcome and the exact range, and T3 Code shows that the requested model ran. T3 Code does not enforce read-only access, so also confirm that your branch, its remote head and your worktree are unchanged.
+5. Record on the PR the round number, range, reviewer model, thread link, outcome, `ANOTHER ROUND` vote and, after triage, each finding's disposition. This record replaces the controller's state. Read it before you start another round.
+
+Later rounds cover the last reviewed head through the current head, plus open findings. The limits below apply: one more reviewer after three completed rounds, and a stop after five.
+
+If a reviewer fails, retry a transient failure once, then try another suitable T3 Code model. Move to the controller only when none is left. First make sure the T3 Code task has ended, using `task_cancel` if needed. Then pass the open findings in `--focus` and the rounds that remain of the five as `--max-rounds`, because the controller starts counting at one. If a T3 Code round was completed, also pass `--base <last reviewed head>` to the first controller round, so that it covers only the later commits. Without a completed round, leave `--base` as usual.
+
+Keep the extra reviewer on schedule after a move. Before each controller round, count the completed rounds on both routes. Once three are complete, pass `--count` as one more than originally requested, up to three. From its own fourth round on, the controller adds that reviewer itself, so pass the original number there.
+
+## Run a controller round
+
+The runtime notes at the end of this skill apply to this route.
 
 When the target uses a GitHub App author, [open the draft and later mark it Ready](references/github-review.md#author-a-pull-request) with `scripts/github-pr.mjs`.
 
@@ -24,7 +49,7 @@ node $panel review --focus $repairFile
 
 - Start with **one** other model family. Honor a user request for two or three independent reviewers from round 1 with `--count 2` or `--count 3`, or adjust `--count`, `--models`, or `--primary` on a later round. **After three completed rounds**, automatically add one reviewer for rounds 4–5, up to three. Every seat sees the same range. Later rounds, including a new seat, cover only the last reviewed head through current HEAD and carried findings. Include each repair and its evidence in the new focus file. A late new issue needs a causal line in the range. Discard invalid coverage.
 - Use `astra`, `sol`, `opus`, `sonnet`, `fable` or `gemini` as author. See [model selection and recovery](references/panel.md) for model targeting, explicit preferences, compulsory routes, transport requirements and failures. Inspect `node $panel plan --author astra --round 4` without launching any reviewer. Keep repository-required primary models and routes pinned. An unavailable optional reviewer degrades coverage. Report it, proceed with the successful primary while making progress and never count an unavailable required reviewer as success.
-- Use the target's long-running mode below. Stream logs, verify startup within three minutes, follow any existing equivalent job and investigate stalls. If the job manager fails, stream the attached process to a private log. Read each verdict from stderr or the JSON report. A failed launch does not count. Record absent votes as absent. The single-engine PowerShell and Bash commands are transport helpers only.
+- Use the target's long-running mode below. Stream logs, verify startup within three minutes, follow any existing equivalent job and investigate stalls. If the job manager fails, stream the attached process to a private log. Read each verdict from stderr or the JSON report. A failed launch does not count. Record absent votes as absent. The controller loads the installed `agent-delegation` runtime outside the checkout. It sends read-only assignments to Claude and Codex and diff-only assignments to Antigravity and Copilot.
 - Calling `record` between rounds is optional when you commit a new repair before the next `review` (the controller advances from triage automatically on a new HEAD and reviews the full branch range while still honoring the round ceiling). Use `record --file $decisionFile` when carrying structured finding IDs across incremental repair-only ranges (for example `{"head":"<reviewed SHA>","progress":"continue","findings":[{"id":"F1","status":"repaired","evidence":"<cause, repair SHA and check>"}]}`), or `record --progress close|stalled` for a quick transition without a temp file. When using a file, include each distinct finding once, retain carried IDs and explain rejections; use `open` or `repaired` to carry an issue and `resolved` or `rejected` to close it. Missing answers do not resolve findings. Remove only your own input files after use.
 - Use `close` when every finding and later commit has a sufficient disposition. Use `continue` for required repair review with a new fix or evidence. Use `stalled` when the same issue persists without new evidence or a viable different repair, especially after expansion or when the extra reviewer is unavailable. Stop the automatic loop on a stall or after **five completed rounds**, even for new findings. Do not launch round six on your own; run additional rounds only when the user explicitly authorizes a higher ceiling with `--max-rounds <n>`. Finish independent work, keep unmet gates in draft, report the blocker and recommend a concrete change of strategy. A limit never waives a review.
 - Resume from `status` on the same branch. Repairs, retries, session changes and side questions never reset the cycle. Only a genuinely new user requirement starts a new cycle. Pass `--new-requirement <unique-id>` with the changed head and new intent. Restart at the initial count, retain open findings and prior evidence.

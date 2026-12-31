@@ -62,19 +62,28 @@ Start every member of a round in parallel with the same brief. No member reads a
 - **Proposals to draft review:** Start fresh when moving from proposals to draft review so each member assesses the shared draft on its merits.
 - **Follow-up review rounds:** Resume the same subagent or CLI session on that model, or start a fresh one on the same model when it can no longer be reached.
 
-**A member on a model this harness runs directly:** start a fresh subagent or worker pinned to that model (following the runtime section below) and save its final message as `round-<n>/reply-<member>.md`. Start a standalone session per member only when the user asks for sessions, and have each session write its own reply file.
+Use `agent-delegation` for each seat. Prefer T3 Code `delegate_task` with the requested model when available. Otherwise use the host's native subagent below when it serves that model. Save the final reply to `round-<n>/reply-<member>.md`. For continuations use `t3_thread_send` with the original child thread ID or the native follow-up tool.
 
-**A member on another provider's CLI:** run it under `managed-jobs` with the lifetime from the runtime section below, a pinned model, and its final message captured as `round-<n>/reply-<member>.md`. Load `managed-jobs` for `$jobs`, set the common round variables, and follow the matching external CLI recipe in the runtime section below:
+For local CLI seats, load `managed-jobs` for `$jobs`. Resolve `$delegate` to the installed `agent-delegation/scripts/delegate.mjs`. Choose `claude`, `codex`, `agy` or `copilot` and pin the requested model. Use `--access auto` by default and `--access read-only` when requested. With `auto` members can edit files, so compare `git status` before and after a shared-checkout round and investigate any changes.
 
 ```powershell
-$n = 1
-$round = "<exchange-folder>/round-$n"
+$round = '<absolute exchange folder>/round-1'
 $member = '<member-name>'
-$workdir = '<repository root when the brief names repository files, otherwise the exchange folder>'
+$workdir = '<repository root or exchange folder>'
+$model = '<model alias or exact ID>'
+$transport = '<client>'
+$lifetime = '<Session or Persistent from the runtime notes>'
+$access = 'auto'
 $prompt = "You are the $member panelist. Read $round/brief.md and reply in the format it asks for. Your final message is your reply."
+$arguments = @($delegate, 'run', '--transport', $transport, '--model', $model,
+    '--access', $access, '--cwd', $workdir, '--client-name', 'convene-model-panel',
+    '--title', "panel-<topic>-$member", '--prompt', $prompt, '--output-file', "$round/reply-$member.md")
+if ($transport -eq 'copilot') { $arguments += @('--add-dir', $round) }
+& $jobs start -Name "panel-$member" -Executable (Get-Command node).Source `
+    -WorkingDirectory $workdir -Lifetime $lifetime -Arguments $arguments
 ```
 
-Give any other CLI the same contract: a pinned model, a recorded session ID for resumed rounds, and the final reply captured to `$round/reply-$member.md`. Start it in `$workdir` too. For Copilot also pass `--name panel-<topic>-$member`. The GitHub Copilot app lists the session when `$workdir` is inside one of its projects.
+Keep the brief within the member's readable workspace. Copilot can read an external round folder via `--add-dir`. Check the exit code, completed receipt, observed model and reply file. Record `sessionId` and add `--resume <sessionId>` to the arguments before launching a continuation. Use a fresh output path for each reply.
 
 ## Run the round
 

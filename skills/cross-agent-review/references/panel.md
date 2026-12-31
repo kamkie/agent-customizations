@@ -4,14 +4,14 @@ Use the implementing model regardless of client. The first column after it is th
 
 | Author | A | B | C |
 | --- | --- | --- | --- |
-| GPT-6.3 Astra | Opus 5.5 | Gemini 4 Neon | GPT-6.2 Sol |
-| GPT-6.2 Sol | Opus 5.5 | Gemini 4 Neon | GPT-6.3 Astra |
-| Claude Opus 5.5 | GPT-6.3 Astra | Gemini 4 Neon | Sonnet 5.5 |
-| Claude Sonnet 5.5 | GPT-6.3 Astra | Gemini 4 Neon | Opus 5.5 |
-| Claude Fable 5.2 | GPT-6.3 Astra | Gemini 4 Neon | Opus 5.5 |
-| Gemini 4 | Opus 5.5 | GPT-6.3 Astra | GPT-6.2 Sol |
+| GPT-6.3 Astra | Opus | Gemini 4 Neon | GPT-6.2 Sol |
+| GPT-6.2 Sol | Opus | Gemini 4 Neon | GPT-6.3 Astra |
+| Claude Opus | GPT-6.3 Astra | Gemini 4 Neon | Sonnet 5.5 |
+| Claude Sonnet 5.5 | GPT-6.3 Astra | Gemini 4 Neon | Opus |
+| Claude Fable 5.2 | GPT-6.3 Astra | Gemini 4 Neon | Opus |
+| Gemini 4 | Opus | GPT-6.3 Astra | GPT-6.2 Sol |
 
-Use lowercase short names, e.g. `--count 2 --models auto,sol`. A named model is preferred. Prefix a required model with `!` (quote the argument), e.g. `--models '!opus,neon'`. Only a different family can hold A. Different clients and reasoning levels do not create different models. Prefer medium, high for an added reviewer when supported. Codex uses the effort from its own config.
+Use lowercase short names, e.g. `--count 2 --models auto,sol`. A named model is preferred. Prefix a required model with `!` (quote the argument), e.g. `--models '!opus,neon'`. Only a different family can hold A. Different clients and reasoning levels do not create different models. Prefer medium, high for an added reviewer when supported.
 
 ## Transports
 
@@ -19,8 +19,9 @@ Use the [reviewer stance](reviewer-stance.md) to check repair coverage. After a 
 
 Use `--primary claude` or `--primary codex` to pin seat A exclusively to that client (no fallback route). For a required model pin both model and client. For Gemini authors `--primary opus-or-codex` confines seat A to native Opus and falls back only to Codex on access or quota failure, or after one retry for other failures.
 
-- Claude Code uses the installed `claude-runner` through PowerShell 7 when available, and otherwise invokes `claude -p` directly in non-interactive read-only mode. Every round runs a prompt-driven read-only review over the resolved `base..head` range with the focus file, goal-fit criteria, and vote request, verifying the remote PR head when `--pr` is supplied and omitting `gh` on `--mr` or bare branches. Codex runs the installed `codex-app-review` script through Node in a read-only sandbox, on a saved thread that Codex Desktop lists under the repository as `review-pr-<number>`. Both run in the clean checkout.
-- Claude Code reviews set `CLAUDE_CODE_ENTRYPOINT=cross-agent-review` so Claude Desktop can list them under the repository as `review-pr-<number>`. Desktop hides the `claude -p` default, `sdk-cli`. Desktop must use the same Claude config directory as the review. This relies on undocumented Desktop behavior. If reviews stop appearing, open one from the repository with `claude --resume <id>`, using the printed session ID and `CLAUDE_CONFIG_DIR` set to the printed config directory (the parent of `native sessions` in runner output). Resuming does not restore permissions, so to continue the review also pass `--permission-mode dontAsk` and the original `--allowedTools` rules.
+The panel uses `agent-delegation` from the same installation or another agent home outside the reviewed checkout. Every seat receives the pinned `base..head` range, intent, carried findings, review criteria and vote request. The first line must say `REVIEW OUTCOME: findings` or `REVIEW OUTCOME: no findings` for a completed review. Treat a missing or unclear `ANOTHER ROUND` line as an absent vote.
+
+- Claude and Codex use `read-only` in the clean checkout. Claude can inspect Git history and, with `--pr`, read the GitHub PR. Codex saves a persistent thread. Both use `review-pr-<number>` for a full PR review. Claude Desktop needs the same config directory and uses the `cross-agent-review` entrypoint to list sessions. Use the printed session ID to locate a review.
 - Antigravity (agy) and GitHub Copilot (copilot) use fresh temporary directories, receive only intent, carried evidence and the committed text diff as a JSON field followed by a separate range marker over stdin, and must echo the range marker. Antigravity uses sandboxed plan mode and checks group quota before starting. Copilot disables tool access. For the GitHub Copilot app, its temporary directory is an empty Git repository carrying only the GitHub URL of the PR, or of `origin` without `--pr`, so the app lists the review as `review-pr-<number>` when that GitHub repository is one of its projects. The Antigravity app keeps CLI conversations out of its sidebar and offers them only in `@` search. The diff transport rejects patches above 1 MiB.
 - Pass `--pr` on GitHub or `--mr` on GitLab and fetch the target branch first; stacked PRs and non-default base branches resolve their merge base from the PR/MR target branch or an explicit `--base <ref>`. Without `--pr`/`--mr`, the controller uses `--base <ref>` or `origin/HEAD`. Check any other host's gates separately.
 

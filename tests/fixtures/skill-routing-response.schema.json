@@ -8,12 +8,11 @@
     "skill": {
       "type": "string",
       "enum": [
-        "claude-runner",
+        "agent-delegation",
         "clean-copy",
         "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
-        "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
         "deep-research",
@@ -31,6 +30,7 @@
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "sztafeta",
         "take-over-work",
         "teams-graph-connector",
         "ux-review",

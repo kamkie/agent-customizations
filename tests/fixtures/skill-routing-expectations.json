@@ -1,6 +1,10 @@
 {
   "schemaVersion": 1,
   "expectations": {
+    "relay-export": { "skill": "sztafeta" },
+    "relay-best-fit": { "skill": "sztafeta" },
+    "relay-rotation": { "skill": "sztafeta" },
+    "relay-mockup": { "skill": "sztafeta" },
     "test-demo": { "skill": "explain-test" },
     "test-failure": { "skill": "explain-test" },
     "test-diagnosis": { "skill": "explain-test" },
@@ -19,14 +23,23 @@
     "evidence-download": { "skill": "none" },
     "code-command": { "skill": "none" },
     "visual-single": { "skill": "none" },
-    "claude-runner-pr-findings": {
-      "skill": "claude-runner"
+    "delegate-readonly-question": {
+      "skill": "agent-delegation"
     },
-    "claude-runner-resume-session": {
-      "skill": "claude-runner"
+    "delegate-worktree-implementation": {
+      "skill": "agent-delegation"
     },
-    "claude-runner-print-mode": {
-      "skill": "claude-runner"
+    "delegate-resume-session": {
+      "skill": "agent-delegation"
+    },
+    "delegate-claude-pr-findings": {
+      "skill": "agent-delegation"
+    },
+    "delegate-claude-resume-session": {
+      "skill": "agent-delegation"
+    },
+    "delegate-claude-print-mode": {
+      "skill": "agent-delegation"
     },
     "copy-form-hints": {
       "skill": "clean-copy"
@@ -37,14 +50,14 @@
     "copy-empty-state": {
       "skill": "clean-copy"
     },
-    "codex-desktop-review-branch": {
-      "skill": "codex-app-review"
+    "delegate-codex-desktop-branch": {
+      "skill": "agent-delegation"
     },
-    "codex-desktop-review-uncommitted": {
-      "skill": "codex-app-review"
+    "delegate-codex-desktop-uncommitted": {
+      "skill": "agent-delegation"
     },
-    "codex-desktop-review-resume": {
-      "skill": "codex-app-review"
+    "delegate-codex-desktop-resume": {
+      "skill": "agent-delegation"
     },
     "panel-review-rounds": {
       "skill": "convene-model-panel"
@@ -220,14 +233,14 @@
     "none-source-review": {
       "skill": "none"
     },
-    "none-single-second-opinion": {
-      "skill": "none"
+    "delegate-single-second-opinion": {
+      "skill": "agent-delegation"
     },
     "none-subagent-search": {
       "skill": "none"
     },
-    "none-split-implementation": {
-      "skill": "none"
+    "delegate-split-implementation": {
+      "skill": "agent-delegation"
     },
     "none-multi-file-change": {
       "skill": "none"

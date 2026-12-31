@@ -18,8 +18,12 @@ deployment targets.
   `skills/<name>/agents/<target>-references/` (deployment installs only the
   matching target's overlay files and excludes `tests/` and other targets'
   files):
-  - `skills/claude-runner` — resume-safe wrapper for Claude Code CLI, shared by
-    Codex, GitHub Copilot, and Antigravity.
+  - `skills/agent-delegation` — hand one assignment to one model through T3
+    Code, a native subagent, or the local Claude Code, Codex, Antigravity or
+    Copilot CLI, with access profiles and one JSON receipt, shared by
+    Codex, Claude Code, GitHub Copilot, and Antigravity. The CLI scripts need
+    Node 20+. The review controller and model panel share this runtime
+    for local clients, including persisted Codex Desktop threads.
   - `skills/clean-copy` — remove redundant interface copy while preserving
     information users need to act, shared by Codex, Claude Code, GitHub
     Copilot, and Antigravity.
@@ -28,10 +32,6 @@ deployment targets.
     and remote branches and worktrees with lease checks, and close verified
     superseded replacement PRs, shared by Codex, Claude Code, GitHub Copilot,
     and Antigravity.
-  - `skills/codex-app-review` — read-only Codex code reviews through
-    `codex app-server` with persisted threads visible in Codex Desktop, shared
-    by Claude Code, GitHub Copilot, and Antigravity. Also starts the Codex
-    reviewers and members of `cross-agent-review` and `convene-model-panel`.
   - [compare-code](skills/compare-code/SKILL.md) — a searchable split or
     unified HTML diff for a PR, a repair range or selected files.
   - [compare-screenshots](skills/compare-screenshots/SKILL.md) — matched
@@ -89,6 +89,10 @@ deployment targets.
     secret the user types to a command's standard input without it passing
     through chat, shared by Codex, Claude Code, GitHub Copilot, and
     Antigravity.
+  - [Sztafeta](skills/sztafeta/SKILL.md) — conduct a multi-model relay from
+    diagnosis through implementation, cross-family review and a before/after
+    comparison, shared by Codex, Claude Code, GitHub Copilot, and Antigravity.
+    See the [examples and diagram](docs/multi-model-iteration-workflow.md#examples).
   - `skills/take-over-work` — take over an existing pull or merge request,
     branch, or agent handoff while preserving contributor authorship and
     co-author credit and independently verifying behavior, shared by Codex,

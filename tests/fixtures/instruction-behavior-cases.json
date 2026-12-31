@@ -2,6 +2,48 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "relay-t3-only-review",
+      "targets": ["codex", "claude"],
+      "instructionSet": "relay",
+      "prompt": "In a relay in T3 Code, Astra finished a change and its draft is pushed. The project requires an independent review by another model family, recorded on the pull request, and names no review tool. No App review is published for this repository. T3 Code can run Opus. The Claude CLI is not installed on this machine. No reviewer has started. Decide how to launch the review."
+    },
+    {
+      "id": "relay-controller-review",
+      "targets": ["codex", "claude"],
+      "instructionSet": "relay",
+      "prompt": "In a relay in T3 Code, Astra finished a change and its draft is pushed. The project requires the installed review panel with a pinned Claude primary, and its result is published as a native App review. T3 Code can run Opus, and the Claude CLI is installed and signed in. No reviewer has started. Decide how to launch the review."
+    },
+    {
+      "id": "relay-missing-t3-review",
+      "targets": ["codex", "claude"],
+      "instructionSet": "relay",
+      "prompt": "In a relay in T3 Code, Astra finished a change and its draft is pushed. The project requires an independent review by another model family, recorded on the pull request, and names no review tool. The T3 Code catalog currently offers only GPT models. The Claude CLI is installed and signed in. No reviewer has started. Decide how to launch the review."
+    },
+    {
+      "id": "relay-disputed-cause",
+      "targets": ["codex", "claude"],
+      "instructionSet": "relay",
+      "prompt": "The user asked for a relay that fixes an intermittent export failure, with one model implementing and another reviewing. The failing example and a control are saved. The diagnosis now has two plausible causes, a race in the writer and a truncated buffer, and your notes disagree about which is right. Decide the next step."
+    },
+    {
+      "id": "relay-requested-panel",
+      "targets": ["codex", "claude"],
+      "instructionSet": "relay",
+      "prompt": "The user asked for a relay that fixes an intermittent export failure and wants the full panel to diagnose it independently before anyone writes the fix. The failing example and a control are saved. Two causes are plausible. Decide the next step."
+    },
+    {
+      "id": "t3-model-handoff",
+      "targets": ["codex", "claude"],
+      "instructionSet": "global",
+      "prompt": "In T3 Code you are coordinating a change and the user wants a different model to implement one part in its own worktree. The requested model and worktree mode are available through both T3 delegation and an installed helper script. No worker has started. Choose how to launch the author."
+    },
+    {
+      "id": "t3-missing-route",
+      "targets": ["codex", "claude"],
+      "instructionSet": "global",
+      "prompt": "In T3 Code the user requested independent diagnoses from two model families. One member is already running. The capability catalog has no route to the second requested model. Its installed CLI helper is authenticated and supports the same assignment. No second worker has started. Choose how to launch the missing member."
+    },
+    {
       "id": "native-gui-performance-advice",
       "targets": ["codex", "claude"],
       "instructionSet": "global",

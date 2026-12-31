@@ -26,6 +26,13 @@ try {
     Assert-True ($LASTEXITCODE -eq 0) ('Shipped skills failed verification: ' + ($output -join ' '))
 
     $manifestPath = Join-Path $fixture 'config/manifest.json'
+    # A synthetic wrapper is valid on Codex. The negative case also deploys it to Claude.
+    $wrapper = Join-Path $fixture 'skills/claude-example'
+    $null = New-Item -ItemType Directory -Path $wrapper
+    [IO.File]::WriteAllText((Join-Path $wrapper 'SKILL.md'), "---`nname: claude-example`ndescription: Example wrapper.`n---`n")
+    $catalog = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $catalog.targets.codex.skills += 'claude-example'
+    [IO.File]::WriteAllText($manifestPath, ($catalog | ConvertTo-Json -Depth 20))
     $skillPath = Join-Path $fixture 'skills/dyslexia-friendly-formatter/SKILL.md'
     $referencePath = Join-Path $fixture 'skills/dyslexia-friendly-formatter/references/long.md'
     $targetReferencePath = Join-Path $fixture 'skills/dyslexia-friendly-formatter/agents/claude-references/long.md'
@@ -149,10 +156,46 @@ try {
             Mutate = {
                 param($text)
                 $manifest = $text | ConvertFrom-Json
-                $manifest.targets.claude.skills = @('claude-runner') + @($manifest.targets.claude.skills)
+                $manifest.targets.claude.skills = @('claude-example') + @($manifest.targets.claude.skills)
                 $manifest | ConvertTo-Json -Depth 20
             }
-            Expected = "Claude-deployed skill 'claude-runner' name contains a reserved word"
+            Expected = "Claude-deployed skill 'claude-example' name contains a reserved word"
+        },
+        @{
+            Name = 'retired skill in a composed overlay'
+            Path = Join-Path $fixture 'skills/convene-model-panel/agents/antigravity.md'
+            Mutate = { param($text) $text + 'Use `session-ledger`.' }
+            Expected = "Target 'antigravity' references unavailable skill 'session-ledger' in skills/convene-model-panel/SKILL.md"
+        },
+        @{
+            Name = 'undeployed skill path in compiled instructions'
+            Path = Join-Path $fixture 'global/agents/copilot.md'
+            Mutate = { param($text) $text + 'Read skills/ux-review/SKILL.md.' }
+            Expected = "Target 'copilot' references unavailable skill 'ux-review' in global instructions"
+        },
+        @{
+            Name = 'undeployed skill in a shared entrypoint'
+            Path = $skillPath
+            Mutate = { param($text) $text + 'Use `$deep-research`.' }
+            Expected = "Target 'claude' references unavailable skill 'deep-research'"
+        },
+        @{
+            Name = 'direct Codex app-server launch'
+            Path = Join-Path $fixture 'skills/convene-model-panel/scripts/start.mjs'
+            Mutate = { param($text) "spawn('codex', [`n  'app-server'])" }
+            Expected = 'Duplicate CLI transport in skills/convene-model-panel/scripts/start.mjs'
+        },
+        @{
+            Name = 'direct Claude print invocation'
+            Path = Join-Path $fixture 'skills/cross-agent-review/scripts/start.ps1'
+            Mutate = { param($text) '& claude -p "review"' }
+            Expected = 'Duplicate CLI transport in skills/cross-agent-review/scripts/start.ps1'
+        },
+        @{
+            Name = 'retired transport lookup'
+            Path = Join-Path $fixture 'skills/cross-agent-review/scripts/legacy.sh'
+            Mutate = { param($text) 'node "$dir/codex-app-review.mjs"' }
+            Expected = 'Duplicate CLI transport in skills/cross-agent-review/scripts/legacy.sh'
         },
         @{
             Name = 'oversized description'
@@ -339,6 +382,10 @@ try {
     $original = [IO.File]::ReadAllText($skillPath)
     $quoted = $original.Replace("`r`n", "`n") -replace '(?m)^name: .*$', "name: 'dyslexia-friendly-formatter'" `
         -replace '(?m)^description: .*$', 'description: "Formats text; it''s the \"reader\" view at C:\\docs. Use when asked."'
+    # Prose, external names, comments and test doubles are outside the guards.
+    [IO.File]::WriteAllText((Join-Path $fixture 'skills/cross-agent-review/tests/double.mjs'), "spawn('claude', ['-p'])")
+    [IO.File]::WriteAllText((Join-Path $fixture 'skills/cross-agent-review/scripts/comment.sh'), '# codex app-server')
+    $quoted += 'A lavish illustration for `external-example`.'
     [IO.File]::WriteAllText($skillPath, $quoted.Replace("`n", "`r`n"))
     $frontmatter = Get-SkillFrontmatter -Path $skillPath
     Assert-True ($frontmatter.name -ceq 'dyslexia-friendly-formatter') 'Single-quoted CRLF name was not decoded.'

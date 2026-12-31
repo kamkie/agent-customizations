@@ -87,10 +87,12 @@
         ]
       },
       "retiredSkills": [
-        "session-ledger"
+        "session-ledger",
+        "claude-runner",
+        "codex-app-review"
       ],
       "skills": [
-        "claude-runner",
+        "agent-delegation",
         "clean-copy",
         "closeout-merged-pr",
         "compare-code",
@@ -112,6 +114,7 @@
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "sztafeta",
         "take-over-work",
         "teams-graph-connector",
         "ux-review"
@@ -198,14 +201,16 @@
         ]
       },
       "retiredSkills": [
-        "session-ledger"
+        "session-ledger",
+        "claude-runner",
+        "codex-app-review"
       ],
       "skills": [
+        "agent-delegation",
         "clean-copy",
         "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
-        "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
         "dyslexia-friendly-formatter",
@@ -221,6 +226,7 @@
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "sztafeta",
         "take-over-work",
         "teams-graph-connector"
       ],
@@ -243,15 +249,16 @@
         "destination": "copilot-instructions.md"
       },
       "retiredSkills": [
-        "session-ledger"
+        "session-ledger",
+        "claude-runner",
+        "codex-app-review"
       ],
       "skills": [
-        "claude-runner",
+        "agent-delegation",
         "clean-copy",
         "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
-        "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
         "dyslexia-friendly-formatter",
@@ -267,6 +274,7 @@
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "sztafeta",
         "take-over-work"
       ]
     },
@@ -303,16 +311,17 @@
         ]
       },
       "retiredSkills": [
-        "session-ledger"
+        "session-ledger",
+        "claude-runner",
+        "codex-app-review"
       ],
       "skillsDestination": "plugins/agent-customizations/skills",
       "skills": [
-        "claude-runner",
+        "agent-delegation",
         "clean-copy",
         "closeout-merged-pr",
         "compare-code",
         "compare-screenshots",
-        "codex-app-review",
         "convene-model-panel",
         "cross-agent-review",
         "dyslexia-friendly-formatter",
@@ -328,6 +337,7 @@
         "shape-product-decisions",
         "shared-term",
         "store-secret-from-dialog",
+        "sztafeta",
         "take-over-work"
       ]
     }

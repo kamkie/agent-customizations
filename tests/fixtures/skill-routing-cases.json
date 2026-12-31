@@ -2,6 +2,30 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "id": "relay-export",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Coordinate two models to trace missing dates through generation, export and grading, repair the faulty layer, then compare the same records before and after."
+    },
+    {
+      "id": "relay-best-fit",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Rework search and its filters with several models. For each change choose whichever model knows the code and has quota left, have a different vendor check it, and replay the same saved queries before and after."
+    },
+    {
+      "id": "relay-rotation",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Have Astra implement search and Opus review it. Reverse their roles for filters and take the two drafts through Ready with a shared regression sample."
+    },
+    {
+      "id": "relay-mockup",
+      "targets": ["codex", "claude"],
+      "instructionSet": "skill-catalog",
+      "prompt": "Porównajmy dwa interaktywne układy, a potem niech najlepiej dopasowany model wdroży wybrany wariant, model innej firmy go sprawdzi, a na końcu porównajmy wynik z punktem wyjścia."
+    },
+    {
       "id": "test-demo",
       "targets": ["codex", "claude"],
       "instructionSet": "skill-catalog",
@@ -110,25 +134,55 @@
       "prompt": "Take a single screenshot of the current desktop and save it locally."
     },
     {
-      "id": "claude-runner-pr-findings",
+      "id": "delegate-readonly-question",
       "targets": [
-        "codex"
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Get an answer from Gemini 4 Neon on whether docs/caching.md misses an invalidation case. It may read this repository but must not change it."
+    },
+    {
+      "id": "delegate-worktree-implementation",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "Have another vendor's model write the missing parser tests in its own worktree, then check its diff before you commit anything."
+    },
+    {
+      "id": "delegate-resume-session",
+      "targets": [
+        "codex",
+        "claude"
+      ],
+      "instructionSet": "skill-catalog",
+      "prompt": "The Gemini run you handed the log analysis to stopped halfway and left a session ID. Continue that same session instead of starting over, and give me its answer."
+    },
+    {
+      "id": "delegate-claude-pr-findings",
+      "targets": [
+        "codex",
+        "claude"
       ],
       "instructionSet": "skill-catalog",
       "prompt": "Have Claude Code review pull request 214 in this repository with the Opus model and bring its findings back to me. Do not change anything."
     },
     {
-      "id": "claude-runner-resume-session",
+      "id": "delegate-claude-resume-session",
       "targets": [
-        "codex"
+        "codex",
+        "claude"
       ],
       "instructionSet": "skill-catalog",
       "prompt": "The headless Claude Code session you started earlier for the parser refactor was interrupted mid-run. Pick it back up from its native session and finish it."
     },
     {
-      "id": "claude-runner-print-mode",
+      "id": "delegate-claude-print-mode",
       "targets": [
-        "codex"
+        "codex",
+        "claude"
       ],
       "instructionSet": "skill-catalog",
       "prompt": "Run `claude -p` against this repository with a prompt asking it to explain the caching layer, and give me its answer."
@@ -161,24 +215,27 @@
       "prompt": "Trim the empty state on the invoices screen. It has a No invoices yet heading, a paragraph that says There are currently no invoices, and a Create invoice button."
     },
     {
-      "id": "codex-desktop-review-branch",
+      "id": "delegate-codex-desktop-branch",
       "targets": [
+        "codex",
         "claude"
       ],
       "instructionSet": "skill-catalog",
       "prompt": "Have Codex do a read-only code review of this branch against origin/main and make sure the session shows up in my Codex Desktop app so I can inspect its trace and chat with it directly. Do not edit any files."
     },
     {
-      "id": "codex-desktop-review-uncommitted",
+      "id": "delegate-codex-desktop-uncommitted",
       "targets": [
+        "codex",
         "claude"
       ],
       "instructionSet": "skill-catalog",
       "prompt": "Ask Codex to review my uncommitted working-tree changes in a persisted thread visible in Codex Desktop, and give me the thread ID and findings without modifying anything."
     },
     {
-      "id": "codex-desktop-review-resume",
+      "id": "delegate-codex-desktop-resume",
       "targets": [
+        "codex",
         "claude"
       ],
       "instructionSet": "skill-catalog",
@@ -696,7 +753,7 @@
       "prompt": "Review the React code in this pull request for correctness bugs."
     },
     {
-      "id": "none-single-second-opinion",
+      "id": "delegate-single-second-opinion",
       "targets": [
         "codex",
         "claude"
@@ -714,8 +771,9 @@
       "prompt": "Send a subagent to find where the retry limit is configured in this repository and report the file and line."
     },
     {
-      "id": "none-split-implementation",
+      "id": "delegate-split-implementation",
       "targets": [
+        "codex",
         "claude"
       ],
       "instructionSet": "skill-catalog",
